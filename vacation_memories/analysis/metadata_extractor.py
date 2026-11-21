@@ -65,6 +65,7 @@ class MediaMetadata:
     rotation: int = 0
     is_vfr: bool = False
     assumed_tz: str | None = None
+    has_audio: bool = False  # a clip with an audio stream
 
     def to_dict(self) -> dict:
         data = asdict(self)
@@ -78,7 +79,7 @@ class MediaMetadata:
 
 def metadata_params(assume_tz: str | None) -> str:
     """Cache parameters that change the extraction result (`fields` changes with the stored fields)."""
-    return f"assume_tz={assume_tz or ''};fields=2"
+    return f"assume_tz={assume_tz or ''};fields=3"
 
 
 def extract_metadata(
@@ -238,7 +239,8 @@ def _extract_video(media: MediaFile, assume_tz: str | None, zone: ZoneInfo | Non
         captured, tz_label = _mtime_fallback(media, zone, assume_tz)
         source = "mtime"
     return MediaMetadata("video", width, height, captured, source, duration=duration,
-                         fps=_fps(video), rotation=rotation, is_vfr=_is_vfr(media, video, runner), assumed_tz=tz_label)
+                         fps=_fps(video), rotation=rotation, is_vfr=_is_vfr(media, video, runner), assumed_tz=tz_label,
+                         has_audio=any(s.get("codec_type") == "audio" for s in info.get("streams", [])))
 
 
 def _first_float(*values) -> float | None:

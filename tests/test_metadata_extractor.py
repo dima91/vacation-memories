@@ -242,3 +242,12 @@ def test_old_cache_entries_are_not_reused_after_the_vfr_field_was_added(tmp_path
     with CacheManager(tmp_path) as cache:
         cache.put_metadata(media, "assume_tz=UTC", {"kind": "video"})  # parameters of the earlier version
         assert cache.get_metadata(media, me.metadata_params("UTC")) is None
+
+
+def test_a_clip_with_an_audio_stream_is_marked_and_a_silent_one_is_not(tmp_path):
+    from render_fakes import solid_clip, sound_clip
+
+    sound_clip(tmp_path / "with.mp4", "0xff0000", 1.0)
+    solid_clip(tmp_path / "without.mp4", "0x00ff00", 1.0)
+    found = {media.rel_path.name: me.extract_metadata(media) for media in scan_media(tmp_path)}
+    assert found["with.mp4"].has_audio is True and found["without.mp4"].has_audio is False
