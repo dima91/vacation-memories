@@ -1,7 +1,7 @@
 import pytest
 
 from vacation_memories.core.config import ConfigError, resolve_settings
-from vacation_memories.planning.selection_config import SelectionConfig
+from vacation_memories.planning.selection_config import SelectionConfig, selection_from_mapping
 
 
 def settings_from(tmp_path, text):
@@ -72,3 +72,10 @@ def test_without_the_table_the_defaults_apply(tmp_path):
 def test_invalid_values_are_configuration_errors(tmp_path, text):
     with pytest.raises(ConfigError):
         settings_from(tmp_path, text)
+
+
+@pytest.mark.parametrize("name", ["audio_weight", "audio_threshold"])
+def test_the_audio_weight_and_threshold_are_between_0_and_1(name):
+    assert selection_from_mapping({name: 0.4}).to_dict()[name] == 0.4
+    with pytest.raises(ValueError, match=f"selection.{name} must be between 0 and 1"):
+        selection_from_mapping({name: 1.5})

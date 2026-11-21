@@ -16,13 +16,14 @@ START = datetime(2023, 7, 14, 8, 0, 0)
 
 
 def candidate(name: str, *, technical: float = 0.8, kind: str = "photo", start: float | None = None,
-              end: float | None = None, motion: float | None = None, black: float = 0.0, seed: int = 0) -> Candidate:
+              end: float | None = None, motion: float | None = None, black: float = 0.0, seed: int = 0,
+              audio: float | None = None) -> Candidate:
     quality = SegmentQuality(sharpness=technical, exposure=technical, contrast=technical, black_fraction=black,
                              technical_score=technical, frames=1)
     rel = Path(name)
     cid = name if start is None else f"{name}#{start:.3f}-{end:.3f}"
     signature = np.random.RandomState(seed).randint(0, 256, (1, 8)).astype(np.uint8)
-    return Candidate(cid, rel, kind, start, end, quality, motion, signature)
+    return Candidate(cid, rel, kind, start, end, quality, motion, signature, audio)
 
 
 def metadata(when: datetime, kind: str = "photo") -> MediaMetadata:
