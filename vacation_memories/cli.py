@@ -61,6 +61,8 @@ def _common_options() -> argparse.ArgumentParser:
     parser.add_argument("--allow-remote-ollama", action="store_const", const=True, default=unset)
     parser.add_argument("--require-ai", action="store_const", const=True, default=unset)
     parser.add_argument("--no-ai", action="store_const", const=True, default=unset)
+    parser.add_argument("--no-audio-analysis", action="store_const", const=True, default=unset,
+                        help="do not analyze the sound of the clips")
     return parser
 
 
