@@ -112,7 +112,7 @@ export const catalog = obj<Catalog>({
 export const waveform = obj<Waveform & { signature: unknown }>({ duration: num, peaks: arr(num), signature: any });
 
 const settings = obj<Settings>({
-  ai: nullable(bool), ai_time_budget: nullable(num), ai_frames: nullable(num), assume_tz: nullable(str), duration: str,
+  ai: nullable(bool), ai_time_budget: nullable(num), ai_frames: nullable(num), audio_analysis: bool, assume_tz: nullable(str), duration: str,
   structure: oneOf("narrative", "chronological"), aspect: str, resolution: str, music: arr(str), jobs: any, hwaccel: str, nice: num, auto_preview: bool,
 });
 const analysis = obj<AnalysisInfo>({

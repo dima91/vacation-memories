@@ -22,6 +22,7 @@ export interface Settings {
   ai: boolean | null; // null: with the AI if it is available
   ai_time_budget: number | null;
   ai_frames: number | null;
+  audio_analysis: boolean; // score the sound of the clips during the analysis
   assume_tz: string | null;
   duration: string;
   structure: Structure;

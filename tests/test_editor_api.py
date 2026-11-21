@@ -461,6 +461,17 @@ class TestWithStandInJobs:
             arguments = self.arguments(work, trip)
             assert "--no-ai" in arguments and "--require-ai" not in arguments
 
+    def test_the_analysis_without_audio_analysis_gets_the_flag(self, stand_in, world, trip):
+        _, work, _ = world
+        with stand_in("ok") as running:
+            running.client.post(f"/api/projects/{trip}/jobs", {"type": "plan"})
+            wait_for_job(running.client, trip)
+            assert "--no-audio-analysis" not in self.arguments(work, trip)
+            running.client.put(f"/api/projects/{trip}/settings", {"audio_analysis": False})
+            running.client.post(f"/api/projects/{trip}/jobs", {"type": "plan"})
+            wait_for_job(running.client, trip)
+            assert "--no-audio-analysis" in self.arguments(work, trip)
+
     def test_the_render_jobs_get_the_name_and_preview(self, stand_in, world, trip):
         _, work, _ = world
         with stand_in("ok") as running:
