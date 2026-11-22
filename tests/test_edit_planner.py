@@ -6,6 +6,7 @@ import pytest
 from selection_fakes import START, ranked, ranking_of, shot, vacation
 
 from vacation_memories.planning.edit_plan import Exclusion, OutputSpec, plan_from_dict
+from vacation_memories.planning.plan_rules import check_plan
 from vacation_memories.planning.edit_planner import candidate_is_excluded, plan_edit, without_excluded
 from vacation_memories.planning.selection_config import SelectionConfig
 from vacation_memories.planning.transitions import TransitionRules
@@ -16,9 +17,9 @@ MOMENTS = ["scenery", "social", "action", "detail", "social", "action", "other"]
 BODY = ("beginning", "development", "finale", "body", "chronological")
 
 
-def plan(items, target, *, structure="narrative", config=CONFIG, ai_used=True):
+def plan(items, target, *, structure="narrative", config=CONFIG, ai_used=True, sound=()):
     return plan_edit(ranking_of(items, ai_used=ai_used), target=target, output=OUTPUT, config=config,
-                     rules=TransitionRules(), structure=structure)
+                     rules=TransitionRules(), structure=structure, audio_interesting=sound)
 
 
 def sections(result) -> dict:
@@ -566,3 +567,62 @@ class TestExclusions:
         again = plan_edit(ranking_of(items), target=300, output=OUTPUT, config=CONFIG, rules=TransitionRules(),
                           excluded=())
         assert again.plan == reference and again.report["excluded_candidates"] == 0
+
+
+class TestSoundOfTheClips:
+    def items(self):
+        return vacation(60, moments=MOMENTS) + ride()
+
+    def sound_of(self, items):
+        return {item.id for item in items if item.candidate.kind == "video"}
+
+    def spans(self, result, kind):
+        return [(e.timestamp, e.timestamp + e.duration) for e in result.plan.elements if e.kind == kind]
+
+    def test_without_interesting_sound_the_clips_are_silent(self):
+        result = plan(self.items(), 180)
+        assert result.plan.audio is None
+        assert result.report["audio_ranges"] == 0 and result.report["audio_seconds"] == 0.0
+        assert all("sound" not in (e.reason or "") for e in result.plan.elements)
+
+    def test_the_ranges_follow_the_clips_with_interesting_sound_in_the_timeline(self):
+        items = self.items()
+        result = plan(items, 180, sound=self.sound_of(items))
+        audio = result.plan.audio
+        assert audio is not None and audio.ranges
+        assert all(r.volume == 1.0 and r.origin == "planner" for r in audio.ranges)
+        for video in self.spans(result, "video"):
+            middle = (video[0] + video[1]) / 2
+            assert any(r.start <= middle <= r.end for r in audio.ranges), "a clip with sound is silent"
+        for photo in self.spans(result, "photo"):
+            middle = (photo[0] + photo[1]) / 2
+            assert not any(r.start <= middle <= r.end for r in audio.ranges), "a photo has sound"
+        assert check_plan(result.plan, TransitionRules()) == []
+        assert result.report["audio_ranges"] == len(audio.ranges)
+        assert result.report["audio_seconds"] == pytest.approx(sum(r.length for r in audio.ranges), abs=1e-3)
+
+    def test_only_the_part_of_a_clip_over_interesting_segments_has_sound(self):
+        items = self.items()
+        everything = plan(items, 180)
+        used = [e for e in everything.plan.elements if e.source == RIDE]
+        assert used
+        elsewhere = {item.id for item in items if item.candidate.kind == "video" and not any(
+            item.candidate.start < e.end and e.start < item.candidate.end for e in used)}
+        result = plan(items, 180, sound=elsewhere)
+        assert result.plan.audio is None  # the sound is in segments the plan does not use
+
+    def test_the_reason_says_when_the_sound_is_why_a_poor_picture_stays(self):
+        poor = ranked("poor.mp4", START + timedelta(days=1), kind="video", technical=0.2, narrative=0.9, moment="social",
+                      value=5)
+        result = plan(vacation(60, moments=MOMENTS) + [poor], 60, sound={poor.id})
+        element = next((e for e in result.plan.elements if e.source == "poor.mp4"), None)
+        assert element is not None and "kept for its sound despite the picture" in element.reason
+        good = ranked("good.mp4", START + timedelta(days=1), kind="video", narrative=0.9, moment="social", value=5)
+        result = plan(vacation(60, moments=MOMENTS) + [good], 60, sound={good.id})
+        element = next((e for e in result.plan.elements if e.source == "good.mp4"), None)
+        assert element is not None and element.reason.endswith("; with interesting sound")
+
+    def test_the_plan_with_ranges_is_written_and_read_back(self):
+        items = self.items()
+        plan_data = plan(items, 180, sound=self.sound_of(items)).plan.to_dict()
+        assert plan_data["audio"]["ranges"] and plan_from_dict(plan_data).audio is not None
