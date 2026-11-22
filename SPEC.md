@@ -352,19 +352,31 @@ When the AI is active, send to the model **only the candidates that passed filte
 - Do not infer identities, personal emotions or specific places that cannot be observed with sufficient reliability.
 - Persistent cache per (file, timestamp, model, prompt, resolution).
 
+### 5b. Audio analysis (optional, clips only)
+The sound of a clip can make a moment worth keeping even when the picture is poor. It is judged by a local classifier, with no network at runtime.
+
+- **Model:** Google's YAMNet (AudioSet, 521 classes) as an ONNX graph run by `onnxruntime`. No official ONNX build exists, so the image build converts the official weights in a throwaway stage (`yamnet-model` of the Dockerfile): the sources and the weights are downloaded once and checked against pinned SHA-256 digests, the converted graph is compared with the official model, and TensorFlow never reaches the runtime image. The files are in `/opt/models` (`VACATION_MEMORIES_MODELS` points elsewhere).
+- **Scores:** the audio of a file is decoded once (FFmpeg, 16 kHz mono) and scored in windows of 0.96 s every 0.48 s. A window scores the highest probability among the interesting classes: speech (including children and conversation), laughter, cheering, applause and shouts, singing and live music. Wind, sea, animals and crowd babble do not count. The `audio_score` (0-1) of a segment is the highest score of the windows that overlap it; it is `null` for photos, for clips without an audio stream and when the analysis is off.
+- **Interesting sound:** a segment whose `audio_score` reaches `audio_threshold` (0.6). In a clip, the segments between the first and the last interesting one count as interesting too: sound with pauses is one continuous piece. The threshold and the gap filling are applied at selection time, so they are not part of the cache of the candidates.
+- **Effect on the selection (section 6):** `audio` is a component of `narrative_score` (weight 0.15, only for clips whose sound was analyzed, the others are scored without it), and an interesting segment is not discarded by the technical threshold, unless it is mostly black. It then competes under the ordinary rules, with no extra budget.
+- **Switch:** on by default. `--no-audio-analysis` (`no_audio_analysis` in the configuration file) and the `audio_analysis` setting of the editor's project turn it off; no model is loaded and the plan gets no sound-driven segment. Changing it needs a new analysis: the cache key carries `audio=yamnet-1` or `audio=off`. If the model files are missing the analysis goes on without audio and says so (`doctor`: `WARN`).
+- **`candidates.json`** (version 2): `files[].has_audio`, `candidates[].audio_score` and `audio_interesting`, and `audio.analyzed`. `has_audio` comes from the metadata pass (FFprobe), not from the classifier.
+- **Scope of this step:** the sound only influences what is chosen. Keeping the original audio in the video (the plan's `audio` block, rendering, the editor's lane) is Milestone 3. The start offset of the audio stream is ignored.
+- **To tune:** weight 0.15, threshold 0.6 and the list of classes are initial values; YAMNet's behavior on real vacation audio (wind, sea, crowds) is unknown until the first real evaluation.
+
 ### 6. Selection
 The score separates **two dimensions**, computed and saved separately:
 
 - **`technical_score` (0-1):** sharpness, exposure, contrast, stability (section 3). Measures how well the shot turned out, regardless of what it shows. Always computed.
-- **`narrative_score` (0-1):** measures how worthwhile it is to tell that moment. Components: the AI's `narrative_value`, uniqueness, contribution to variety (`moment_type`, `category`), motion, temporal distribution. Without AI only the non-semantic components are used (uniqueness, motion, temporal distribution) and the report says so.
+- **`narrative_score` (0-1):** measures how worthwhile it is to tell that moment. Components: the AI's `narrative_value`, uniqueness, contribution to variety (`moment_type`, `category`), motion, temporal distribution and, for clips whose sound was analyzed, the `audio_score` (section 5b). Without AI only the non-semantic components are used (uniqueness, motion, temporal distribution) and the report says so.
 
 Combination rules:
 
-1. **Minimum technical threshold:** below the threshold (blurry, black, badly wrong exposure) the candidate is discarded, whatever its narrative value. The threshold uses the normalization of section 3, so night scenes are not discarded just for being dark.
+1. **Minimum technical threshold:** below the threshold (blurry, black, badly wrong exposure) the candidate is discarded, whatever its narrative value. The threshold uses the normalization of section 3, so night scenes are not discarded just for being dark. The exception is a segment with interesting sound (section 5b), which stays, unless it is mostly black.
 2. **Above the threshold, narrative prevails:** final score as a weighted sum, with greater weight on the narrative (initial values: 0.65 narrative and 0.35 technical, to be tuned). A unique, slightly imperfect moment can beat a perfect but banal shot.
 3. **Redundancy penalty** on candidates similar to those already chosen. In the MVP the similarity comes from the `hash` backend of section 4; with the semantic level (Milestone 2) the penalty becomes proportional to the similarity and to the temporal neighborhood.
 
-Weights, thresholds and shares live in a single configuration that can be edited, not scattered in the code: `planning/selection_config.py` holds the defaults and the `[selection]` table of the configuration file changes them (unknown keys and inconsistent values, such as weights that do not add up to 1 or shares that do not add up to 1, are rejected with code 2). The components of `narrative_score` have initial weights: AI value 0.45, uniqueness 0.15, variety 0.15, motion 0.10, temporal distribution 0.15.
+Weights, thresholds and shares live in a single configuration that can be edited, not scattered in the code: `planning/selection_config.py` holds the defaults and the `[selection]` table of the configuration file changes them (unknown keys and inconsistent values, such as weights that do not add up to 1 or shares that do not add up to 1, are rejected with code 2). The components of `narrative_score` have initial weights: AI value 0.45, uniqueness 0.15, variety 0.15, motion 0.10, temporal distribution 0.15, audio 0.15 (a component that is absent is left out and the others are rescaled, as without AI).
 
 Use of `moment_type` in the edit (initial values to be tuned on the first real dataset). The rules apply to clips with a known `moment_type`, so with partial AI coverage only to the analyzed ones; without AI use the fallbacks described in "Adapting to the available material":
 
