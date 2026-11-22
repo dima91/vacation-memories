@@ -67,7 +67,7 @@ browser (host) ──► nginx ────────────────�
   - `ui/thumbs/`, `ui/waveforms/`, `ui/clips/`: caches of thumbnails, waveforms and per-clip previews, regenerable;
   - the videos: `<name>_preview.mp4` (preview) and `<name>.mp4` (export), default name `memories`.
 - **"Analysis present"**: every readable media file of the folder is in `candidates.json` with the same size and mtime. Otherwise the analysis is incomplete and the editor offers to complete it (the cache makes the files already analyzed immediate). The AI coverage is reported apart: a time budget can leave it partial by design.
-- **Plan regeneration** (full run or `--dry-run` from the CLI, or a change of the settings in the editor): if the existing plan contains user edits (`origin: user`, `duration_origin: user`, effects with `origin: user`, `excluded`, changed music), before overwriting it the pipeline copies it into `plan_history/` and passes `excluded` to the planner, which does not select those moments again. The editor asks for a confirmation first. This rule applies to the CLI too.
+- **Plan regeneration** (full run or `--dry-run` from the CLI, or a change of the settings in the editor): if the existing plan contains user edits (`origin: user`, `duration_origin: user`, effects and audio ranges with `origin: user`, `excluded`, changed music), before overwriting it the pipeline copies it into `plan_history/` and passes `excluded` to the planner, which does not select those moments again. The editor asks for a confirmation first. This rule applies to the CLI too.
 - No absolute host path in the API responses: paths relative to the media root and to the music root, and opaque ids.
 
 ## 6. Jobs
@@ -97,11 +97,11 @@ Shown before the first analysis and reachable later from the top bar. Every fiel
 - Saved in `project.json`. The child process receives them as CLI options, which take precedence over `docker/compose.toml` (precedence of "Headless execution" in `SPEC.md`).
 - The `[selection]` table of the configuration file is not exposed: it stays an expert setting in TOML.
 
-## 8. Data model: `edit_plan.json`, schema 2
+## 8. Data model: `edit_plan.json`, schema 3
 
-The plan moves to **`schema_version: 2`**. A v1 plan is migrated when read and rewritten as v2 at the first save; any other version is rejected (code 2), as today.
+The plan moves to **`schema_version: 2`** with the editor, and to **`schema_version: 3`** with the original audio of the clips (D5). A v1 plan is migrated when read and rewritten as the current schema at the first save; a v2 plan is a v3 plan without the `audio` block and is read as it is; any other version is rejected (code 2), as today.
 
-| Editor | Plan v2 |
+| Editor | Plan v2 and v3 |
 |---|---|
 | Sequence of the timeline (photos and moments in order) | `elements`, as today, in playback order |
 | Identity of a clip (selection, undo, URLs) | `id` in every element, unique in the plan: the candidate id for the planner's clips, `user-<n>` for those added by the user. It does not change when the clip is trimmed |
@@ -120,7 +120,7 @@ The plan moves to **`schema_version: 2`**. A v1 plan is migrated when read and r
 Notes:
 - **Migration v1 → v2**: the `transition_in` of B becomes a `dissolve` in B with `offset: 0` and `origin: planner` (the 25% limit stays, D3); the global fades become the effects of the first and last clip, with the configuration values; the `id` comes from `source` and the extent; `music` is absent (the `--music` of the command line still applies). The rendering of a migrated plan is the same as today.
 - **Music fade-out at the end**: the duration of the final `fade_out` effect if present, otherwise the configuration default (section 9 of `SPEC.md`, "in sync with the music's fade-out").
-- No `audio` block in v2: the original audio of the clips comes with Milestone 3 (D5).
+- **Original audio (v3)**: `audio: { ranges: [ { start, end, volume, origin } ] }`, the stretches of the **timeline** (seconds) where the sound of the clips is heard at `volume` (0 is silence, at most 1.5, in steps of a tenth for the user), `origin: planner|user`. Outside the ranges the clips are silent, so a plan with no block, or with no ranges, has no sound of its own and renders as before. The ranges are in order, do not overlap and stay inside the video (`plan_rules`); a range of the user lasts at least 0.5 s. The planner writes the ranges from the segments with interesting sound (section 5b of `SPEC.md`); regenerating the plan keeps a backup in `plan_history/` when a range has `origin: user`. The ranges follow the timeline, not the clips: moving or removing a clip does not move them.
 - All times in seconds, with a tenth of a second of precision for the user's edits; the renderer rounds to frames.
 - The plan stays **hand-editable** and renderable with `--render-only`, and the loading stays strict (unknown keys → code 2): the limits computed for the editor are never written into the plan, they travel next to it in the API.
 
@@ -335,7 +335,7 @@ All approved as proposed, except D7 (React and TypeScript instead of Preact + ht
 
 **D4 — A single representation of the transitions.** Decided: `effects` replaces `transition_in` (schema v2) and the v1 plans are still read; a dissolve is stored once, in the incoming clip with `offset: 0`; the global fades from and to black become effects of the first and last clip.
 
-**D5 — Original audio of the videos.** The "Video audio" lane needs the original audio, planned for Milestone 3, and section 1 forbids building features the renderer does not support. Decided: no lane and no `audio` block in these steps; both come with Milestone 3 (schema 3, trivial migration).
+**D5 — Original audio of the videos.** The "Video audio" lane needs the original audio, and section 1 forbids building features the renderer does not support. Decided: no lane and no `audio` block in steps U1–U8; both come with Milestone 3 (schema 3, trivial migration). The `audio` block (section 8) is built first, with the planner and the renderer; the lane in the editor comes after. The ranges are free stretches of the timeline, not tied to a clip.
 
 **D6 — Music with several tracks, parts and shift.** `SPEC.md` (Milestone 1) has a single track adapted to the duration. Decided: the renderer supports several tracks, parts and `offset` in U2; a single track without changes keeps the behavior of `SPEC.md` (cut with fade-out, or loop with crossfade). The plan saves the path relative to the music root (`music_dir` setting, `/music` in the compose file), so it stays valid between the development PC and the server.
 

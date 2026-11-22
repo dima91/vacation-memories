@@ -438,13 +438,14 @@ Configuration and CLI:
 
 At plan level: `schema_version`, `requested_duration`, `planned_duration`, `output` (`width`, `height`, `fps`), time zone assumed for dates and the `runtime` block (see "Runtime profile"). A plan with an unsupported `schema_version` is rejected with a clear error (code 2).
 
-**Schema 2** (from U1, details in section 8 of `UI-SPEC.md`), written by the planner and by the editor:
+**Schema 2** (from U1, details in section 8 of `UI-SPEC.md`), written by the planner and by the editor, and **schema 3**, which adds the `audio` block:
 - every element has a stable `id` (the candidate id, or `user-<n>` for an element added by hand) and `origin` (`planner` or `user`); a photo also has `duration_origin`;
 - the transitions are `effects` of the element (`fade_in`, `fade_out`, `dissolve`, `dip`, each with `id`, `offset`, `duration`, `origin`), in place of `transition_in` (section 8);
 - at plan level, `excluded` (moments deleted and photos hidden by the user, which the planner does not select again) and `music` (tracks, parts and `offset`, section 9);
-- a schema 1 plan is migrated when read, renders as before and is rewritten as schema 2 at the first save. The limits computed for the editor are never written into the plan.
+- at plan level, schema 3 adds `audio`: the stretches of the timeline where the sound of the clips is heard, each with a `volume` and an `origin` (no block, or no ranges, means silent clips); a schema 2 plan is read as it is, without the block;
+- a schema 1 plan is migrated when read, renders as before and is rewritten as the current schema at the first save. The limits computed for the editor are never written into the plan.
 
-**Regeneration.** When a full run or `--dry-run` overwrites a plan with user edits (`origin: user`, `duration_origin: user`, effects with `origin: user`, `excluded`, changed music), it first copies it into `<workdir>/plan_history/` (the last 10 copies) and passes `excluded` to the planner.
+**Regeneration.** When a full run or `--dry-run` overwrites a plan with user edits (`origin: user`, `duration_origin: user`, effects and audio ranges with `origin: user`, `excluded`, changed music), it first copies it into `<workdir>/plan_history/` (the last 10 copies) and passes `excluded` to the planner.
 
 ### 8. Rendering
 - FFmpeg via `subprocess` with an argument list, **never `shell=True`**; paths with spaces and special characters handled correctly.
