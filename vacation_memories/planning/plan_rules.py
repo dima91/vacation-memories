@@ -18,7 +18,9 @@ Limits, with the decisions of section 16:
   the clip (the dissolve into the next clip counts, it covers the end of this one), and an effect of
   the user lasts at least `rules.min_seconds` (0.2 s by default); a dissolve must fit in the free space
   of both clips it joins. The dissolves of the planner keep the 25% limit of the specification (D3);
-- the music shift leaves at least a second of music in the video, and a part of a track lasts at least a second.
+- the music shift leaves at least a second of music in the video, and a part of a track lasts at least a second;
+- the ranges of the clips' sound stay inside the video, in order and without overlapping, at a volume of at most
+  `AUDIO_MAX_VOLUME`; a range of the user lasts at least `AUDIO_MIN_RANGE_SECONDS`.
 """
 
 from collections.abc import Mapping, Sequence
@@ -47,6 +49,8 @@ TIME_STEP_SECONDS = 0.1  # the precision of the user's edits
 MOMENT_MIN_SECONDS = 1.0
 MUSIC_MIN_AUDIBLE_SECONDS = 1.0
 MUSIC_MIN_PART_SECONDS = 1.0
+AUDIO_MIN_RANGE_SECONDS = 0.5
+AUDIO_MAX_VOLUME = 1.5  # above 1 the sound of a quiet clip is raised; more than this would clip
 TOLERANCE = 1e-3  # seconds: what the values of a saved plan may differ from the exact geometry
 
 Window = tuple[float, float]
@@ -327,6 +331,8 @@ def check_plan(
         _check_effects(elements, index, where, rules, violations)
     if plan.music is not None:
         _check_music(plan, rules, track_durations or {}, violations)
+    if plan.audio is not None:
+        _check_audio(plan, rules, violations)
     return violations
 
 
@@ -447,3 +453,21 @@ def _check_music(
             "music.offset",
             f"the shift of the music is between {limits.minimum:g} and {limits.maximum:g} s, got {music.offset:g}",
         ))
+
+
+def _check_audio(plan: EditPlan, rules: TransitionRules, violations: list[Violation]) -> None:
+    video_duration = plan_duration(plan, rules)
+    previous_end = 0.0
+    for number, audio_range in enumerate(plan.audio.ranges):
+        here = f"audio.ranges[{number}]"
+        if audio_range.start < previous_end - TOLERANCE:
+            violations.append(Violation(here, "the ranges of the sound are in order and do not overlap"))
+        previous_end = max(previous_end, audio_range.end)
+        if audio_range.end > video_duration + TOLERANCE:
+            violations.append(Violation(f"{here}.end", f"the range ends after the video, which lasts {video_duration:g} s"))
+        if audio_range.volume > AUDIO_MAX_VOLUME + TOLERANCE:
+            violations.append(Violation(
+                f"{here}.volume", f"the volume is at most {AUDIO_MAX_VOLUME:g}, got {audio_range.volume:g}",
+            ))
+        if audio_range.origin == USER and audio_range.length < AUDIO_MIN_RANGE_SECONDS - TOLERANCE:
+            violations.append(Violation(here, f"a range of the sound lasts at least {AUDIO_MIN_RANGE_SECONDS:g} s"))

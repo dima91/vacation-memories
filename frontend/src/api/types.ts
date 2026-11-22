@@ -225,8 +225,20 @@ export interface MusicPlan {
   offset: number;
 }
 
+/** A stretch of the timeline (seconds) where the sound of the clips is heard at `volume`; 0 is silence. */
+export interface AudioRange {
+  start: number;
+  end: number;
+  volume: number;
+  origin: Origin;
+}
+
+export interface AudioPlan {
+  ranges: AudioRange[];
+}
+
 export interface Plan {
-  schema_version: 2;
+  schema_version: 3;
   requested_duration: number | null;
   planned_duration: number | null;
   output: { width: number; height: number; fps: number };
@@ -235,6 +247,7 @@ export interface Plan {
   elements: PlanElement[];
   excluded: Exclusion[];
   music?: MusicPlan;
+  audio?: AudioPlan;
 }
 
 // --- limits, computed by the server (plan_rules) ---

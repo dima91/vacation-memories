@@ -10,7 +10,10 @@ from vacation_memories.core.config import ConfigError
 from vacation_memories.planning.edit_plan import (
     HISTORY_DIR,
     HISTORY_KEEP,
+    NO_AUDIO_SCHEMA_VERSION,
     SCHEMA_VERSION,
+    AudioPlan,
+    AudioRange,
     EdgeFades,
     EditPlan,
     Effect,
@@ -73,7 +76,19 @@ def valid() -> dict:
             ]}],
             "offset": -1.5,
         },
+        "audio": {"ranges": [
+            {"start": 1.0, "end": 3.5, "volume": 0.8, "origin": "user"},
+            {"start": 5, "end": 6},
+        ]},
     }
+
+
+def without_audio() -> dict:
+    """A schema 2 plan: the same as `valid`, from before the `audio` block."""
+    data = valid()
+    data["schema_version"] = NO_AUDIO_SCHEMA_VERSION
+    del data["audio"]
+    return data
 
 
 def legacy() -> dict:
@@ -93,7 +108,7 @@ def legacy() -> dict:
 
 def test_a_valid_plan_loads_with_all_its_fields():
     plan = plan_from_dict(valid())
-    assert plan.schema_version == 2
+    assert plan.schema_version == SCHEMA_VERSION
     assert plan.output == OutputSpec(1920, 1080, 30.0)
     assert plan.requested_duration == 30 and plan.planned_duration == 9.2
     assert plan.assumed_tz == "Europe/Rome" and plan.runtime == {"jobs": 2}
@@ -108,6 +123,35 @@ def test_a_valid_plan_loads_with_all_its_fields():
     assert plan.excluded == (Exclusion("day1/IMG_0009.jpg"),)
     assert plan.music == MusicPlan(
         (MusicTrack("calm/song.mp3", (MusicPart(0, 30, False, 2, 0), MusicPart(40, 60, True, 0, 3))),), -1.5)
+    assert plan.audio == AudioPlan((AudioRange(1.0, 3.5, 0.8, "user"), AudioRange(5.0, 6.0, 1.0, "planner")))
+
+
+def test_the_sound_of_the_clips_is_silent_without_an_audio_block(tmp_path):
+    data = valid()
+    del data["audio"]
+    assert plan_from_dict(data).audio is None
+    path = tmp_path / "plan.json"
+    save_plan(plan_from_dict(data), path)
+    assert "audio" not in json.loads(path.read_text())
+    data["audio"] = {}
+    assert plan_from_dict(data).audio == AudioPlan()  # a block with no ranges is silent as well
+    save_plan(plan_from_dict(data), path)
+    assert json.loads(path.read_text())["audio"] == {"ranges": []}
+
+
+def test_a_schema_2_plan_is_read_as_it_is_and_written_as_schema_3(tmp_path):
+    path = tmp_path / "edit_plan.json"
+    path.write_text(json.dumps(without_audio()))
+    plan = load_plan(path)
+    assert plan.audio is None and plan.music is not None and plan.excluded
+    save_plan(plan, path)
+    written = json.loads(path.read_text())
+    assert written["schema_version"] == SCHEMA_VERSION and "audio" not in written
+
+
+def test_a_schema_2_plan_has_no_audio_block():
+    with pytest.raises(PlanError, match="unknown key.*audio"):
+        plan_from_dict(mutate(lambda d: d.update(audio={"ranges": []}), without_audio))
 
 
 def test_round_trip_through_a_file(tmp_path):
@@ -233,6 +277,18 @@ def mutate(change, base=valid) -> dict:
         (lambda d: d["music"]["tracks"][0]["parts"][0].update(muted="yes"), "'muted' must be true or false"),
         (lambda d: d["music"]["tracks"][0]["parts"][0].update(fade_in=-1), "'fade_in'"),
         (lambda d: d["music"].update(volume=2), "unknown key"),
+        # schema 3: audio
+        (lambda d: d.update(audio=[]), "'audio' must be an object"),
+        (lambda d: d["audio"].update(ranges={}), "'audio.ranges' must be a list"),
+        (lambda d: d["audio"].update(mute=True), "unknown key.*mute"),
+        (lambda d: d["audio"]["ranges"].append(3), r"audio.ranges\[2\] must be an object"),
+        (lambda d: d["audio"]["ranges"][0].pop("end"), "a range needs 'end'"),
+        (lambda d: d["audio"]["ranges"][0].update(start=-1), "'start' must be at least 0"),
+        (lambda d: d["audio"]["ranges"][0].update(end=1.0), "'end' must be greater than 1"),
+        (lambda d: d["audio"]["ranges"][0].update(volume=-0.1), "'volume' must be at least 0"),
+        (lambda d: d["audio"]["ranges"][0].update(volume="loud"), "'volume' must be a number"),
+        (lambda d: d["audio"]["ranges"][0].update(origin="robot"), "'origin' must be one of planner, user"),
+        (lambda d: d["audio"]["ranges"][0].update(fade=1), "unknown key"),
     ],
 )
 def test_invalid_plans_are_rejected_with_the_place_of_the_problem(change, message):
@@ -315,7 +371,7 @@ class TestMigration:
     def test_transition_in_becomes_a_dissolve_effect_of_the_incoming_clip(self):
         plan = plan_from_dict(legacy())
         photo, video = plan.elements
-        assert plan.schema_version == 2
+        assert plan.schema_version == SCHEMA_VERSION
         dissolve = [effect for effect in video.effects if effect.type == "dissolve"]
         assert dissolve == [Effect("fx-1", "dissolve", 0.0, 0.8, "planner")]  # origin planner: the 25% limit stays
         assert video.transition_in == TransitionRequest(DISSOLVE, 0.8)
@@ -381,13 +437,13 @@ class TestMigration:
         assert [p.dissolve_frames for p in got.placements] == [p.dissolve_frames for p in expected.placements]
         assert got.duration == expected.duration
 
-    def test_the_migrated_plan_is_written_as_schema_2(self, tmp_path):
+    def test_the_migrated_plan_is_written_as_the_current_schema(self, tmp_path):
         path = tmp_path / "edit_plan.json"
         path.write_text(json.dumps(legacy()))
         plan = load_plan(path)
         save_plan(plan, path)
         written = json.loads(path.read_text())
-        assert written["schema_version"] == 2
+        assert written["schema_version"] == SCHEMA_VERSION
         assert "transition_in" not in written["elements"][1]
         assert written["elements"][1]["id"] == "b.mp4#1.000-7.000"
         assert load_plan(path) == plan  # and it reads back as it is
@@ -516,6 +572,12 @@ class TestUserEdits:
         plan = plain_plan()
         assert has_user_edits(EditPlan(plan.output, plan.elements, excluded=(Exclusion("c.jpg"),)))
         assert has_user_edits(EditPlan(plan.output, plan.elements, music=MusicPlan()))
+
+    def test_only_a_range_of_the_sound_written_by_the_user_counts(self):
+        plan = plain_plan()
+        assert not has_user_edits(EditPlan(plan.output, plan.elements, audio=AudioPlan()))
+        assert not has_user_edits(EditPlan(plan.output, plan.elements, audio=AudioPlan((AudioRange(0, 3),))))
+        assert has_user_edits(EditPlan(plan.output, plan.elements, audio=AudioPlan((AudioRange(0, 3, 0.0, USER),))))
 
 
 NOW = datetime(2026, 11, 14, 10, 0, 0, tzinfo=timezone.utc)

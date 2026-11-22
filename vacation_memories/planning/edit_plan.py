@@ -1,4 +1,4 @@
-"""`edit_plan.json`: the hand-editable plan the renderer works from (schema 2, section 8 of `UI-SPEC.md`).
+"""`edit_plan.json`: the hand-editable plan the renderer works from (schema 3, section 8 of `UI-SPEC.md`).
 
 Times of a clip (`start`, `end`) are seconds from its first frame, that is relative to the stream
 as FFprobe exposes it (a container whose first timestamp is not zero does not shift them).
@@ -8,13 +8,15 @@ Every element carries what the planner knows (scores, moment type, category, sec
 reason, and the capture date with its source and, for the `mtime` fallback, the assumed time zone),
 a stable `id`, its `origin` (`planner` or `user`) and its `effects` (`fade_in`, `fade_out`,
 `dissolve`, `dip`). At plan level, `excluded` lists the moments the user deleted, which the planner
-does not choose again, and `music` the tracks with their parts and the `offset`. The renderer needs
+does not choose again, `music` the tracks with their parts and the `offset`, and `audio` the stretches of
+the timeline where the clips' own sound is heard (no block, or no ranges: it is silent). The renderer needs
 only `source`, `type`, the extent and the dissolve of each element (`PlanElement.transition_in`): a
 transition written by hand is not trusted, the renderer reduces it to the limits of section 8.
 Unknown keys are rejected, so a typo in a hand-edited plan is an error and not a silent no-op.
 
 A schema 1 plan is migrated when it is read (`transition_in` becomes a `dissolve` effect, the global
-fades become the effects of the first and last element) and is written as schema 2 at the next save.
+fades become the effects of the first and last element) and is written as schema 3 at the next save; a
+schema 2 plan is the same without the `audio` block, so it is read as it is.
 Whatever is a limit of the editor lives in `plan_rules`, never in the plan.
 """
 
@@ -46,9 +48,10 @@ from vacation_memories.planning.transitions import (
 
 logger = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 LEGACY_SCHEMA_VERSION = 1
-SUPPORTED_VERSIONS = (LEGACY_SCHEMA_VERSION, SCHEMA_VERSION)
+NO_AUDIO_SCHEMA_VERSION = 2  # the last one without the `audio` block
+SUPPORTED_VERSIONS = (LEGACY_SCHEMA_VERSION, NO_AUDIO_SCHEMA_VERSION, SCHEMA_VERSION)
 PHOTO = "photo"
 VIDEO = "video"
 FADE_IN = "fade_in"  # from black, at the start of a clip
@@ -71,7 +74,8 @@ _ELEMENT_KEYS = _COMMON_ELEMENT_KEYS | {"id", "origin", "duration_origin", "effe
 _LEGACY_PLAN_KEYS = {
     "schema_version", "requested_duration", "planned_duration", "output", "assumed_tz", "runtime", "elements",
 }
-_PLAN_KEYS = _LEGACY_PLAN_KEYS | {"excluded", "music"}
+_NO_AUDIO_PLAN_KEYS = _LEGACY_PLAN_KEYS | {"excluded", "music"}
+_PLAN_KEYS = _NO_AUDIO_PLAN_KEYS | {"audio"}
 _EFFECT_ID = re.compile(r"fx-(\d+)$")
 _EPSILON = 1e-6
 
@@ -178,6 +182,33 @@ class MusicPlan:
         return {"tracks": [track.to_dict() for track in self.tracks], "offset": self.offset}
 
 
+@dataclass(frozen=True)
+class AudioRange:
+    """A stretch of the video's timeline (seconds) where the sound of the clips is heard at `volume` (0 is silence)."""
+
+    start: float
+    end: float
+    volume: float = 1.0
+    origin: str = PLANNER
+
+    @property
+    def length(self) -> float:
+        return self.end - self.start
+
+    def to_dict(self) -> dict:
+        return {"start": self.start, "end": self.end, "volume": self.volume, "origin": self.origin}
+
+
+@dataclass(frozen=True)
+class AudioPlan:
+    """The sound of the clips: heard in the ranges and silent everywhere else, music apart."""
+
+    ranges: tuple[AudioRange, ...] = ()
+
+    def to_dict(self) -> dict:
+        return {"ranges": [audio_range.to_dict() for audio_range in self.ranges]}
+
+
 def default_element_id(source: str, start: float | None, end: float | None) -> str:
     """The id of an element that has none: the source, and for a clip its extent (as a candidate id)."""
     return source if start is None else f"{source}#{start:.3f}-{end:.3f}"
@@ -258,6 +289,7 @@ class EditPlan:
     schema_version: int = SCHEMA_VERSION
     excluded: tuple[Exclusion, ...] = ()
     music: MusicPlan | None = None  # None: the music of `--music`, if any
+    audio: AudioPlan | None = None  # None: the sound of the clips is not heard
 
     def to_dict(self) -> dict:
         data: dict = {
@@ -273,6 +305,8 @@ class EditPlan:
         data["excluded"] = [exclusion.to_dict() for exclusion in self.excluded]
         if self.music is not None:
             data["music"] = self.music.to_dict()
+        if self.audio is not None:
+            data["audio"] = self.audio.to_dict()
         return data
 
 
@@ -306,7 +340,8 @@ def plan_from_dict(data: object, *, fades: EdgeFades | None = None) -> EditPlan:
         supported = " and ".join(map(str, SUPPORTED_VERSIONS))
         raise PlanError(f"unsupported schema_version {version!r}: this version supports {supported}")
     legacy = version == LEGACY_SCHEMA_VERSION
-    _reject_unknown(data, _LEGACY_PLAN_KEYS if legacy else _PLAN_KEYS, "the plan")
+    keys = _LEGACY_PLAN_KEYS if legacy else _NO_AUDIO_PLAN_KEYS if version == NO_AUDIO_SCHEMA_VERSION else _PLAN_KEYS
+    _reject_unknown(data, keys, "the plan")
 
     output = _output(data.get("output"))
     elements_data = data.get("elements")
@@ -333,6 +368,7 @@ def plan_from_dict(data: object, *, fades: EdgeFades | None = None) -> EditPlan:
         runtime=runtime,
         excluded=() if legacy else _exclusions(data.get("excluded")),
         music=None if legacy else _music(data.get("music")),
+        audio=_audio(data.get("audio")),
     )
 
 
@@ -424,6 +460,7 @@ def has_user_edits(plan: EditPlan) -> bool:
     return bool(
         plan.excluded
         or plan.music is not None
+        or (plan.audio is not None and any(audio_range.origin == USER for audio_range in plan.audio.ranges))
         or any(
             element.origin == USER or element.duration_origin == USER
             or any(effect.origin == USER for effect in element.effects)
@@ -768,6 +805,34 @@ def _music_part(data: object, where: str) -> MusicPart:
         _number(data.get("fade_in", 0), f"{where}: 'fade_in'", minimum=0),
         _number(data.get("fade_out", 0), f"{where}: 'fade_out'", minimum=0),
     )
+
+
+def _audio(data: object) -> AudioPlan | None:
+    if data is None:
+        return None
+    if not isinstance(data, dict):
+        raise PlanError("'audio' must be an object with ranges")
+    _reject_unknown(data, {"ranges"}, "'audio'")
+    ranges_data = data.get("ranges", [])
+    if not isinstance(ranges_data, list):
+        raise PlanError("'audio.ranges' must be a list")
+    ranges = []
+    for number, item in enumerate(ranges_data):
+        where = f"audio.ranges[{number}]"
+        if not isinstance(item, dict):
+            raise PlanError(f"{where} must be an object")
+        _reject_unknown(item, {"start", "end", "volume", "origin"}, where)
+        for key in ("start", "end"):
+            if item.get(key) is None:
+                raise PlanError(f"{where}: a range needs '{key}'")
+        start = _number(item["start"], f"{where}: 'start'", minimum=0)
+        ranges.append(AudioRange(
+            start,
+            _number(item["end"], f"{where}: 'end'", minimum=start, exclusive=True),
+            _number(item.get("volume", 1), f"{where}: 'volume'", minimum=0),
+            _origin(item.get("origin", PLANNER), where),
+        ))
+    return AudioPlan(tuple(ranges))
 
 
 def _score(data: object, where: str) -> dict | None:
