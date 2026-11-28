@@ -139,7 +139,7 @@ class TestAnalysisAndPlanJob:
     def test_the_plan_comes_with_its_revision_and_limits(self, editor, trip):
         status, _, body = editor.client.get(f"/api/projects/{trip}/plan")
         plan = body["plan"]
-        assert status == 200 and plan["schema_version"] == 2 and len(body["revision"]) == 16
+        assert status == 200 and plan["schema_version"] == 3 and len(body["revision"]) == 16
         assert set(body["limits"]["elements"]) == {element["id"] for element in plan["elements"]}
         assert body["duration"] == pytest.approx(plan["planned_duration"], abs=0.1)
 
@@ -231,13 +231,13 @@ class TestPlansOfTheCli:
         path = work / "projects" / project / "edit_plan.json"
         path.write_text(json.dumps(plan))
         status, _, body = editor.client.get(f"/api/projects/{project}/plan")
-        assert status == 200 and body["plan"]["schema_version"] == 2
+        assert status == 200 and body["plan"]["schema_version"] == 3
         # the dissolve is stored in the incoming clip, and the global fade to black is an effect of the last one
         assert [effect["type"] for effect in body["plan"]["elements"][1]["effects"]] == ["dissolve", "fade_out"]
         assert body["duration"] == pytest.approx(7.5, abs=0.1)
         status, _, saved = editor.client.put(f"/api/projects/{project}/plan", body["plan"],
                                              {"If-Match": body["revision"]})
-        assert status == 200 and json.loads(path.read_text())["schema_version"] == 2
+        assert status == 200 and json.loads(path.read_text())["schema_version"] == 3
 
     def test_a_plan_on_disk_that_is_not_valid_says_so(self, editor, world):
         _, work, _ = world
@@ -460,6 +460,17 @@ class TestWithStandInJobs:
             wait_for_job(running.client, trip)
             arguments = self.arguments(work, trip)
             assert "--no-ai" in arguments and "--require-ai" not in arguments
+
+    def test_the_analysis_without_audio_analysis_gets_the_flag(self, stand_in, world, trip):
+        _, work, _ = world
+        with stand_in("ok") as running:
+            running.client.post(f"/api/projects/{trip}/jobs", {"type": "plan"})
+            wait_for_job(running.client, trip)
+            assert "--no-audio-analysis" not in self.arguments(work, trip)
+            running.client.put(f"/api/projects/{trip}/settings", {"audio_analysis": False})
+            running.client.post(f"/api/projects/{trip}/jobs", {"type": "plan"})
+            wait_for_job(running.client, trip)
+            assert "--no-audio-analysis" in self.arguments(work, trip)
 
     def test_the_render_jobs_get_the_name_and_preview(self, stand_in, world, trip):
         _, work, _ = world

@@ -8,6 +8,7 @@ import sqlite3
 
 import pytest
 from fake_ollama import FakeOllama
+from render_fakes import sound_clip
 
 from vacation_memories import cli, pipeline
 from vacation_memories.analysis import runner, technical_analysis
@@ -222,7 +223,7 @@ class TestRegeneration:
     def test_the_plan_is_written_as_schema_2(self, few, work):
         assert run(few, work, "--no-ai", "--dry-run", "--duration", "20") == exit_codes.OK
         plan = json.loads(self.plan_file(work).read_text())
-        assert plan["schema_version"] == 2 and plan["excluded"] == [] and "music" not in plan
+        assert plan["schema_version"] == 3 and plan["excluded"] == [] and "music" not in plan
         assert all(element["id"] and element["origin"] == "planner" for element in plan["elements"])
 
     def test_a_plan_without_user_edits_is_overwritten_without_a_copy(self, few, work):
@@ -267,7 +268,7 @@ class TestRegeneration:
         }))
         assert run(few, work, "--no-ai", "--dry-run", "--duration", "20") == exit_codes.OK
         assert self.history(work) == []
-        assert json.loads(self.plan_file(work).read_text())["schema_version"] == 2
+        assert json.loads(self.plan_file(work).read_text())["schema_version"] == 3
 
     def test_a_plan_that_cannot_be_read_is_copied_before_it_is_replaced(self, few, work):
         work.mkdir()
@@ -299,6 +300,41 @@ class TestRegeneration:
         assert run(few, work, "--render-only", "--output", "old.mp4") == exit_codes.OK
         assert duration_of(work / "old.mp4") == pytest.approx(3 + 3 - 0.5, abs=0.2)
         assert json.loads(self.plan_file(work).read_text())["schema_version"] == 1  # rendering does not rewrite it
+
+
+class TestSoundOfTheClips:
+    VOICE = ("aevalsrc=0.25*sin(2*PI*180*t+3*sin(2*PI*5*t))+0.125*sin(2*PI*360*t+3*sin(2*PI*5*t))"
+             "+0.083*sin(2*PI*540*t+3*sin(2*PI*5*t))+0.0625*sin(2*PI*720*t+3*sin(2*PI*5*t))")
+
+    @pytest.fixture
+    def media(self, tmp_path):
+        root = tmp_path / "media"
+        populate_vacation(root, photos=6, videos=0, days=1, first_scene=500)
+        sound_clip(root / "voice.mp4", "gray", 8, audio=self.VOICE)  # a flat picture: the technical score is 0
+        config = tmp_path / "config.toml"
+        config.write_text("[selection]\naudio_threshold = 0.02\n")  # synthetic sound scores far below a real voice
+        return root, config
+
+    def plan_of(self, work):
+        return json.loads((work / "edit_plan.json").read_text())
+
+    def test_a_poor_clip_with_interesting_sound_is_kept_and_its_sound_is_in_the_plan(self, media, tmp_path, capsys):
+        root, config = media
+        code = run(root, tmp_path / "work", "--config", str(config), "--no-ai", "--dry-run", "--duration", "20")
+        assert code == exit_codes.OK
+        plan = self.plan_of(tmp_path / "work")
+        clip = [element for element in plan["elements"] if element["source"] == "voice.mp4"]
+        assert clip and "kept for its sound despite the picture" in clip[0]["reason"]
+        assert plan["audio"]["ranges"] and plan["runtime"]["audio_ranges"] == len(plan["audio"]["ranges"])
+        assert "sound of the clips:" in capsys.readouterr().out
+
+    def test_without_the_audio_analysis_the_clip_is_left_out_and_the_plan_has_no_sound(self, media, tmp_path):
+        root, config = media
+        code = run(root, tmp_path / "work", "--config", str(config), "--no-ai", "--no-audio-analysis", "--dry-run",
+                   "--duration", "20")
+        assert code == exit_codes.OK
+        plan = self.plan_of(tmp_path / "work")
+        assert all(element["source"] != "voice.mp4" for element in plan["elements"]) and "audio" not in plan
 
 
 class TestPaths:

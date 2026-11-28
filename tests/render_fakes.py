@@ -40,6 +40,16 @@ def solid_clip(path: Path, color: str, seconds: float, size=(320, 180), fps: int
     return path
 
 
+def sound_clip(path: Path, color: str, seconds: float, size=(320, 180), fps: int = 30, *, audio: str = "sine=frequency=440") -> Path:
+    """H.264 clip of one color with an AAC audio track made by the FFmpeg source `audio` (a sine tone by default)."""
+    ffmpeg(
+        "-f", "lavfi", "-i", f"color=c={color}:s={size[0]}x{size[1]}:r={fps}:d={seconds}",
+        "-f", "lavfi", "-i", f"{audio}:sample_rate=44100:duration={seconds}",
+        "-vf", BT709_FILTER, *X264, "-c:a", "aac", "-shortest", str(path),
+    )
+    return path
+
+
 def scenes_clip(path: Path, colors: list[str], seconds_each: float, size=(320, 180), fps: int = 30, *, extra=()) -> Path:
     """One clip made of consecutive solid-color scenes, to check which frames a cut picked."""
     inputs = []

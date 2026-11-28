@@ -6,7 +6,13 @@ from selection_fakes import START, candidate, metadata, vision
 from vacation_memories.analysis.duplicate_detector import HashBackend, find_duplicates
 from vacation_memories.planning.edit_plan import OutputSpec
 from vacation_memories.planning.edit_planner import plan_edit
-from vacation_memories.planning.scene_ranker import BELOW_THRESHOLD, MOSTLY_BLACK, rank_candidates, technical_filter
+from vacation_memories.planning.scene_ranker import (
+    BELOW_THRESHOLD,
+    MOSTLY_BLACK,
+    interesting_audio,
+    rank_candidates,
+    technical_filter,
+)
 from vacation_memories.planning.selection_config import SelectionConfig
 from vacation_memories.planning.transitions import TransitionRules
 
@@ -115,3 +121,64 @@ class TestWithoutAi:
     def test_a_field_the_model_left_empty_is_simply_missing(self):
         ranking, _ = rank([candidate("a.jpg", seed=1)], {"a.jpg": vision(None, None, None)})
         assert set(ranking.ranked[0].components) == {"uniqueness", "motion", "temporal"}
+
+
+def segments(name, scores, *, technical=0.8, black=0.0):
+    """Consecutive 5 s segments of one clip with the given audio scores."""
+    return [candidate(name, kind="video", start=5.0 * n, end=5.0 * n + 5, technical=technical, black=black, seed=n,
+                      audio=score) for n, score in enumerate(scores)]
+
+
+class TestInterestingAudio:
+    def test_a_segment_counts_from_the_threshold(self):
+        found = segments("a.mp4", [0.1, CONFIG.audio_threshold, 0.59])
+        assert interesting_audio(found, CONFIG) == {found[1].id}
+
+    def test_stretches_with_gaps_between_them_are_one_continuous_sound(self):
+        found = segments("a.mp4", [0.1, 0.8, 0.1, 0.0, 0.9, 0.1])
+        assert interesting_audio(found, CONFIG) == {c.id for c in found[1:5]}
+
+    def test_each_video_is_judged_on_its_own(self):
+        first, second = segments("a.mp4", [0.9, 0.1, 0.1]), segments("b.mp4", [0.1, 0.1, 0.9])
+        assert interesting_audio(first + second, CONFIG) == {first[0].id, second[2].id}
+
+    def test_unanalyzed_audio_and_photos_never_count(self):
+        assert interesting_audio(segments("a.mp4", [None, None]) + [candidate("p.jpg")], CONFIG) == set()
+
+
+class TestAudioAndTheTechnicalThreshold:
+    def poor(self, scores, **kwargs):
+        return segments("a.mp4", scores, technical=CONFIG.technical_threshold - 0.1, **kwargs)
+
+    def test_good_sound_saves_a_poor_video_segment(self):
+        found = self.poor([0.9, 0.1])
+        passed, discarded = technical_filter(found, CONFIG)
+        assert passed == [found[0]] and [d.id for d in discarded] == [found[1].id]
+        assert discarded[0].reason == BELOW_THRESHOLD
+
+    def test_a_poor_segment_between_interesting_ones_is_kept_too(self):
+        found = self.poor([0.9, 0.1, 0.9])
+        assert technical_filter(found, CONFIG)[0] == found
+
+    def test_without_audio_analysis_nothing_is_saved(self):
+        assert technical_filter(self.poor([None, None]), CONFIG)[0] == []
+
+    def test_a_black_segment_is_discarded_whatever_it_sounds_like(self):
+        passed, discarded = technical_filter(self.poor([0.9], black=0.9), CONFIG)
+        assert passed == [] and discarded[0].reason == MOSTLY_BLACK
+
+
+class TestAudioInTheNarrativeScore:
+    def ranked_with(self, audio):
+        found = [candidate("a.mp4", kind="video", start=0.0, end=5.0, motion=0.05, audio=audio),
+                 candidate("p.jpg", seed=3)]
+        ranking, _ = rank(found)
+        return by_id(ranking)
+
+    def test_interesting_sound_raises_the_score_and_is_listed_as_a_component(self):
+        loud, quiet = self.ranked_with(0.95)["a.mp4#0.000-5.000"], self.ranked_with(0.05)["a.mp4#0.000-5.000"]
+        assert loud.components["audio"] == 0.95
+        assert loud.narrative_score > quiet.narrative_score
+
+    def test_a_clip_without_analyzed_sound_is_scored_without_the_component(self):
+        assert "audio" not in self.ranked_with(None)["a.mp4#0.000-5.000"].components

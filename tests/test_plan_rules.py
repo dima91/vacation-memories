@@ -5,6 +5,8 @@ import json
 import pytest
 
 from vacation_memories.planning.edit_plan import (
+    AudioPlan,
+    AudioRange,
     EditPlan,
     Effect,
     MusicPart,
@@ -18,6 +20,8 @@ from vacation_memories.planning.edit_plan import (
     plan_layout,
 )
 from vacation_memories.planning.plan_rules import (
+    AUDIO_MAX_VOLUME,
+    AUDIO_MIN_RANGE_SECONDS,
     MOMENT_MIN_SECONDS,
     MUSIC_MIN_AUDIBLE_SECONDS,
     MUSIC_MIN_PART_SECONDS,
@@ -487,3 +491,42 @@ class TestChecks:
         plan = plan_of(photo(4.0), photo(4.0, dissolve(2.0, USER), name="q.jpg"), moment(0.0, 6.0, dissolve(1.0)))
         assert problems(plan) == []
         assert plan_layout(plan, RULES).duration == pytest.approx(plan_duration(plan, RULES))
+
+
+# --- the sound of the clips ---------------------------------------------------------------------------------------------
+
+
+def with_sound(*ranges, length=10.0):
+    return EditPlan(OUTPUT, [photo(length)], audio=AudioPlan(tuple(ranges)))
+
+
+class TestAudio:
+    def test_ranges_inside_the_video_pass(self):
+        assert problems(with_sound(AudioRange(0, 3), AudioRange(3, 6, 0.5), AudioRange(7, 10, 0.0, USER))) == []
+
+    def test_no_block_and_an_empty_block_pass(self):
+        assert problems(plan_of(photo(5.0))) == [] and problems(with_sound()) == []
+
+    def test_a_range_stays_inside_the_video(self):
+        assert problems(with_sound(AudioRange(8, 12))) == [
+            "audio.ranges[0].end: the range ends after the video, which lasts 10 s"]
+
+    def test_ranges_are_in_order_and_do_not_overlap(self):
+        message = "audio.ranges[1]: the ranges of the sound are in order and do not overlap"
+        assert problems(with_sound(AudioRange(0, 4), AudioRange(3, 6))) == [message]
+        assert problems(with_sound(AudioRange(5, 8), AudioRange(0, 2))) == [message]
+
+    def test_the_volume_is_at_most_one_and_a_half(self):
+        assert problems(with_sound(AudioRange(0, 3, AUDIO_MAX_VOLUME))) == []
+        assert problems(with_sound(AudioRange(0, 3, 1.6))) == ["audio.ranges[0].volume: the volume is at most 1.5, got 1.6"]
+
+    def test_a_range_of_the_user_lasts_at_least_half_a_second_and_one_of_the_planner_may_not(self):
+        short = AudioRange(1, 1 + AUDIO_MIN_RANGE_SECONDS / 2)
+        assert problems(with_sound(short)) == []
+        assert problems(with_sound(AudioRange(short.start, short.end, 1.0, USER))) == [
+            "audio.ranges[0]: a range of the sound lasts at least 0.5 s"]
+
+    def test_the_end_follows_the_dissolves_of_the_plan(self):
+        plan = EditPlan(OUTPUT, [photo(4.0), photo(4.0, dissolve(2.0, USER), name="q.jpg")],
+                        audio=AudioPlan((AudioRange(0, 7),)))
+        assert problems(plan) == ["audio.ranges[0].end: the range ends after the video, which lasts 6 s"]

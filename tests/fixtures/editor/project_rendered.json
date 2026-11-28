@@ -60,6 +60,7 @@
     "ai_time_budget": 600,
     "aspect": "16:9",
     "assume_tz": null,
+    "audio_analysis": true,
     "auto_preview": true,
     "duration": "0:30",
     "hwaccel": "none",

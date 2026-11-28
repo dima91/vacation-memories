@@ -13,6 +13,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
+from vacation_memories.analysis.audio_classifier import CLASS_MAP_FILE, MODEL_FILE, models_dir
 from vacation_memories.analysis.media_scanner import heic_available as _heic_available
 from vacation_memories.core.config import Settings
 from vacation_memories.core.runtime_profile import GIB, MIB, FFmpegInfo, RuntimeProfile, format_profile
@@ -71,6 +72,7 @@ def run_doctor(
     checks += _check_workdir(settings.workdir, profile)
     checks.append(_check_limits(profile))
     checks.append(_check_ollama(settings, profile))
+    checks.append(_check_audio_classifier(settings))
     return checks
 
 
@@ -221,3 +223,13 @@ def _check_ollama(settings: Settings, profile: RuntimeProfile) -> Check:
         return Check("ollama", problem_status, f"model {ollama.model} is not installed{consequence}")
     where = f", loaded and running on {ollama.placement.upper()}" if ollama.model_loaded else ""
     return Check("ollama", OK, f"model {ollama.model} present{where}")
+
+
+def _check_audio_classifier(settings: Settings) -> Check:
+    if settings.no_audio_analysis:
+        return Check("audio-classifier", OK, "not checked (--no-audio-analysis)")
+    missing = [name for name in (MODEL_FILE, CLASS_MAP_FILE) if not (models_dir() / name).is_file()]
+    if missing:
+        return Check("audio-classifier", WARN,
+                     f"missing {', '.join(missing)} in {models_dir()}: the sound of the clips will not be analyzed")
+    return Check("audio-classifier", OK, f"YAMNet in {models_dir()}")

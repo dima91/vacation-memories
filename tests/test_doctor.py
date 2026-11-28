@@ -216,3 +216,20 @@ def test_report_of_a_healthy_machine_says_ok(tmp_path):
     checks, profile = doctor(tmp_path)
     lines = format_report(list(checks.values()), profile)
     assert lines[-1].endswith("ok")
+
+
+class TestAudioClassifier:
+    def test_it_is_found_in_the_image(self, tmp_path):
+        checks, _ = doctor(tmp_path)
+        assert checks["audio-classifier"].status == "ok" and "YAMNet" in checks["audio-classifier"].message
+
+    def test_missing_files_warn_without_blocking(self, tmp_path, monkeypatch):
+        monkeypatch.setenv("VACATION_MEMORIES_MODELS", str(tmp_path / "nowhere"))
+        checks, _ = doctor(tmp_path)
+        assert checks["audio-classifier"].status == "warn" and "yamnet.onnx" in checks["audio-classifier"].message
+        assert not has_blocking_failures(checks.values())
+
+    def test_it_is_not_checked_without_audio_analysis(self, tmp_path, monkeypatch):
+        monkeypatch.setenv("VACATION_MEMORIES_MODELS", str(tmp_path / "nowhere"))
+        checks, _ = doctor(tmp_path, no_audio_analysis=True)
+        assert checks["audio-classifier"].status == "ok" and "not checked" in checks["audio-classifier"].message

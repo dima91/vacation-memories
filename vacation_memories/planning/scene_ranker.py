@@ -94,16 +94,39 @@ class Ranking:
     discarded: list[Discarded] = field(default_factory=list)
 
 
+def interesting_audio(candidates: list[Candidate], config: SelectionConfig) -> set[str]:
+    """Ids of the clip segments whose sound is worth keeping.
+
+    A segment counts when its `audio_score` reaches `audio_threshold`. In a video, the segments between the first and
+    the last of those count too: interesting stretches with others in between are one continuous sound.
+    """
+    by_file: dict[Path, list[Candidate]] = {}
+    for candidate in candidates:
+        if candidate.audio_score is not None:
+            by_file.setdefault(candidate.rel_path, []).append(candidate)
+    interesting: set[str] = set()
+    for segments in by_file.values():
+        segments.sort(key=lambda segment: segment.start)
+        loud = [number for number, segment in enumerate(segments) if segment.audio_score >= config.audio_threshold]
+        if loud:
+            interesting.update(segment.id for segment in segments[loud[0]:loud[-1] + 1])
+    return interesting
+
+
 def technical_filter(
     candidates: list[Candidate], config: SelectionConfig
 ) -> tuple[list[Candidate], list[Discarded]]:
-    """Rule 1: below the threshold (blurred, black, badly exposed) a candidate is out, whatever it shows."""
+    """Rule 1: below the threshold (blurred, black, badly exposed) a candidate is out, whatever it shows.
+
+    Interesting sound (see `interesting_audio`) saves a segment from the technical threshold, but not from being black.
+    """
     passed, discarded = [], []
+    saved_by_sound = interesting_audio(candidates, config)
     for candidate in candidates:
         quality = candidate.quality
         if quality.black_fraction > config.max_black_fraction:
             discarded.append(Discarded(candidate.id, MOSTLY_BLACK, f"black for {quality.black_fraction:.0%} of the frames"))
-        elif quality.technical_score < config.technical_threshold:
+        elif quality.technical_score < config.technical_threshold and candidate.id not in saved_by_sound:
             discarded.append(Discarded(
                 candidate.id, BELOW_THRESHOLD,
                 f"technical_score {quality.technical_score:.2f} below {config.technical_threshold:.2f}",
@@ -149,6 +172,8 @@ def rank_candidates(
         ai = ai_results.get(candidate.id)
         motion_level = _motion_level(candidate, config)
         components = {"uniqueness": uniqueness[number], "motion": motion_level, "temporal": temporal[number]}
+        if candidate.audio_score is not None:
+            components["audio"] = candidate.audio_score
         if ai is not None and ai.narrative_value is not None:
             components["ai_value"] = (ai.narrative_value - 1) / 4
         if ai is not None and (variety := rarity(ai)) is not None:
@@ -185,6 +210,7 @@ def _weighted(components: dict[str, float], config: SelectionConfig) -> float:
         "variety": config.variety_weight,
         "motion": config.motion_weight,
         "temporal": config.temporal_weight,
+        "audio": config.audio_weight,
     }
     total = sum(weights[name] for name in components)
     if total <= 0:

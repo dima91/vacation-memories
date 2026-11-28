@@ -5,7 +5,7 @@ import * as shapes from "./shapes";
 
 test("the fixtures of the server match the API types", () => {
   // `fixtures.ts` throws at load if one does not; these are the facts the other tests rely on.
-  assert.equal(planDocument.plan.schema_version, 2);
+  assert.equal(planDocument.plan.schema_version, 3);
   assert.ok(planDocument.plan.elements.length > 5);
   assert.ok(Object.keys(planDocument.refs).length === planDocument.plan.elements.length);
   assert.ok(catalog.photos.length > 0 && catalog.videos.length > 0);

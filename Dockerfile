@@ -5,6 +5,25 @@ ARG PLAYWRIGHT_IMAGE=mcr.microsoft.com/playwright:v1.65.1-noble
 # An old glibc on purpose: a PyInstaller binary runs only on a glibc at least as new as the one it was built on.
 ARG LAUNCHER_BUILD_IMAGE=python:3.12-slim-bullseye
 
+# The audio classifier (SPEC.md, section 5b): Google's official YAMNet, converted to ONNX in this throwaway stage. The files
+# are downloaded once at build time and checked against pinned digests; TensorFlow never reaches the other stages.
+FROM python:3.11-slim-bookworm AS yamnet-model
+ARG YAMNET_SOURCE=https://raw.githubusercontent.com/tensorflow/models/master/research/audioset/yamnet
+ARG YAMNET_WEIGHTS=https://storage.googleapis.com/audioset/yamnet.h5
+RUN pip install --no-cache-dir tensorflow-cpu==2.16.2 tf_keras==2.16.0 tf2onnx==1.16.1 onnx==1.16.2 \
+        onnxruntime==1.20.1 numpy==1.26.4 "protobuf<5"
+RUN --mount=type=bind,source=scripts/fetch_yamnet.py,target=/fetch.py python /fetch.py /yamnet \
+    "${YAMNET_SOURCE}/params.py=925bb1e62461016031f98aea09aeac28975dd516f5747513767de5d1b06b6145" \
+    "${YAMNET_SOURCE}/features.py=e6cd53f81d072c7c43be4c7fff2b9dd0c5ccc7d64f2fbcfc85b44013d6d2ed5e" \
+    "${YAMNET_SOURCE}/yamnet.py=7ef3df32b7ecb782490b5a04d7581a23cfcf701dbf476bc4d03deefe22cdb040" \
+    "${YAMNET_SOURCE}/yamnet_class_map.csv=cdf24d193e196d9e95912a2667051ae203e92a2ba09449218ccb40ef787c6df2" \
+    "${YAMNET_WEIGHTS}=13c3308955bbfaef262f175ac9c40e47b134573a93984f009220dd7cc12a1744"
+RUN --mount=type=bind,source=scripts/convert_yamnet.py,target=/convert.py python /convert.py /yamnet /yamnet/yamnet.h5 /out
+
+# `docker buildx build --target yamnet-export -o <folder> .` writes the files of the stage, e.g. the reference scores.
+FROM scratch AS yamnet-export
+COPY --from=yamnet-model /out /
+
 FROM ${PYTHON_IMAGE} AS base
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
@@ -23,6 +42,8 @@ RUN ffmpeg -hide_banner -encoders 2>/dev/null | grep -q libx264 \
     && for f in xfade zoompan fps scale boxblur overlay format setsar afade acrossfade anullsrc; do \
          ffmpeg -hide_banner -filters 2>/dev/null | grep -qE "^ [A-Z.]+ +$f " || { echo "missing FFmpeg filter: $f" >&2; exit 1; }; \
        done
+# The audio classifier and its class names (read by analysis/audio_classifier.py, `VACATION_MEMORIES_MODELS` overrides the folder).
+COPY --from=yamnet-model /out/yamnet.onnx /out/yamnet_class_map.csv /opt/models/
 RUN useradd --uid 10001 --no-create-home --home-dir /work --shell /usr/sbin/nologin app \
     && mkdir /work \
     && chown app:app /work

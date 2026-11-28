@@ -3,7 +3,7 @@
 // have, or with a value of the wrong kind, fails the test. So the types, the shared fixtures
 // (`tests/fixtures/editor/`) and the server (checked by `tests/test_editor_fixtures.py`) stay in agreement.
 import type {
-  AiCoverage, AiStatus, AiUsage, AnalysisInfo, Catalog, CatalogItem, CatalogVideo, Effect, EffectRoom, ElementLimits, ElementRefs,
+  AiCoverage, AiStatus, AiUsage, AnalysisInfo, AudioPlan, AudioRange, Catalog, CatalogItem, CatalogVideo, Effect, EffectRoom, ElementLimits, ElementRefs,
   ExitInfo, Exclusion, FolderEntry, FoldersResponse, JobInfo, LibraryTransition, Limits, MusicLibraryTrack, MusicPart, MusicPlan, MusicTrack,
   Plan, PlanDocument, PlanElement, PlanInfo, PlanLimits, PlanWarning, PreviewInfo, Progress, ProjectState, Score, Settings, StatusResponse,
   TrimLimits, Waveform,
@@ -78,10 +78,12 @@ const exclusion = obj<Exclusion>({ source: str, start: nullable(num), end: nulla
 const musicPart = obj<MusicPart>({ start: num, end: num, muted: bool, fade_in: num, fade_out: num });
 const musicTrack = obj<MusicTrack>({ file: str, parts: arr(musicPart) });
 const musicPlan = obj<MusicPlan>({ tracks: arr(musicTrack), offset: num });
+const audioRange = obj<AudioRange>({ start: num, end: num, volume: num, origin });
+const audioPlan = obj<AudioPlan>({ ranges: arr(audioRange) });
 export const plan = obj<Plan>({
-  schema_version: oneOf(2), requested_duration: nullable(num), planned_duration: nullable(num),
+  schema_version: oneOf(3), requested_duration: nullable(num), planned_duration: nullable(num),
   output: obj({ width: num, height: num, fps: num }), assumed_tz: nullable(str), runtime: opt(any),
-  elements: arr(planElement), excluded: arr(exclusion), music: opt(musicPlan),
+  elements: arr(planElement), excluded: arr(exclusion), music: opt(musicPlan), audio: opt(audioPlan),
 });
 const effectRoom = obj<EffectRoom>({ type: effectType, windows: arr(tuple2) });
 const trim = obj<TrimLimits>({ start_min: num, end_max: nullable(num), min_length: num });
@@ -112,7 +114,7 @@ export const catalog = obj<Catalog>({
 export const waveform = obj<Waveform & { signature: unknown }>({ duration: num, peaks: arr(num), signature: any });
 
 const settings = obj<Settings>({
-  ai: nullable(bool), ai_time_budget: nullable(num), ai_frames: nullable(num), assume_tz: nullable(str), duration: str,
+  ai: nullable(bool), ai_time_budget: nullable(num), ai_frames: nullable(num), audio_analysis: bool, assume_tz: nullable(str), duration: str,
   structure: oneOf("narrative", "chronological"), aspect: str, resolution: str, music: arr(str), jobs: any, hwaccel: str, nice: num, auto_preview: bool,
 });
 const analysis = obj<AnalysisInfo>({

@@ -108,6 +108,7 @@ class RunParams:
     aspect: str | None
     structure: str
     no_ai: bool
+    no_audio_analysis: bool
     model: str
     ai_resolution: int
     ai_frames: int | None
@@ -227,6 +228,7 @@ def _params(settings: Settings, request: RunRequest) -> tuple[RunParams, set[str
         aspect=settings.aspect,
         structure=settings.structure,
         no_ai=settings.no_ai,
+        no_audio_analysis=settings.no_audio_analysis,
         model=settings.model,
         ai_resolution=settings.ai_resolution,
         ai_frames=settings.ai_frames,
@@ -241,8 +243,8 @@ def _params(settings: Settings, request: RunRequest) -> tuple[RunParams, set[str
             "fade_out_seconds": settings.fade_out_seconds,
         },
     )
-    explicit = {key for key in ("input", "output", "music", "duration", "structure", "no_ai", "model",
-                                "ai_resolution", "ai_frames", "ai_time_budget", "assume_tz")
+    explicit = {key for key in ("input", "output", "music", "duration", "structure", "no_ai", "no_audio_analysis",
+                                "model", "ai_resolution", "ai_frames", "ai_time_budget", "assume_tz")
                 if sources.get(key, "default") != "default"}
     explicit |= {"selection", "rendering"}  # from the configuration file, which a resume normally shares
     if size_given:
@@ -361,7 +363,7 @@ class _Run:
         request = AnalysisRequest(
             input=Path(params.input), workdir=self.workdir, duration=params.duration, assume_tz=params.assume_tz,
             no_ai=params.no_ai, model=params.model, ai_resolution=params.ai_resolution, ai_frames=params.ai_frames,
-            ai_time_budget=params.ai_time_budget,
+            ai_time_budget=params.ai_time_budget, no_audio_analysis=params.no_audio_analysis,
         )
         analysis = run_analysis(request, self.settings, controller=self.controller, progress=self.progress, env=self.env)
         write_candidates(analysis, self.workdir)
@@ -374,6 +376,7 @@ class _Run:
         self.out(f"  below the technical threshold: {counts['below_technical_threshold']}, "
                  f"duplicates: {counts['duplicates']}, eligible: {counts['eligible']}")
         self.out("  " + _describe_ai(coverage))
+        self.out("  " + _describe_audio(analysis))
 
     # --- plan ---
 
@@ -392,7 +395,7 @@ class _Run:
         excluded = keep_user_edits(self.workdir / PLAN_NAME)
         result = plan_edit(ranking, target=params.duration, output=self._output_spec(), config=settings.selection,
                            rules=rules, structure=params.structure, assumed_tz=params.assume_tz, excluded=excluded,
-                           fades=self._fades())
+                           fades=self._fades(), audio_interesting=analysis.audio_interesting)
         coverage = analysis.coverage
         report = {
             **result.report,
@@ -425,7 +428,9 @@ class _Run:
             note = " (budget redistributed)" if section["redistributed"] else ""
             out(f"  {section['name']:<13} {section['planned']:7.1f} s  {section['clips']:3d} clip(s){note}")
         out("  " + _describe_ai(report["ai"]["coverage"], used=report["ai"]["used"]))
-        estimate = self._estimate(spec, plan.planned_duration or 0.0)
+        if report["audio_ranges"]:
+            out(f"  sound of the clips: {report['audio_ranges']} range(s), {report['audio_seconds']:.1f} s")
+        estimate =self._estimate(spec, plan.planned_duration or 0.0)
         out(f"  estimate: {estimate.describe()}" if estimate else "  estimate: not available")
         for warning in report["warnings"] + report["notes"]:
             out(f"  note: {warning}")
@@ -502,6 +507,12 @@ def _describe_ai(coverage, *, used: bool | None = None) -> str:
     state = "used" if (used if used is not None else data["analyzed"] > 0) else "not used"
     return (f"AI: {state}, {data['analyzed']} of {data['candidates']} eligible candidate(s) analyzed "
             f"({data['from_cache']} from the cache), model {data['model']}")
+
+
+def _describe_audio(analysis: Analysis) -> str:
+    if not analysis.audio_analyzed:
+        return "Audio: not analyzed (--no-audio-analysis, or the classifier is missing): the sound does not count"
+    return f"Audio: analyzed, {len(analysis.audio_interesting)} segment(s) with interesting sound"
 
 
 def _seconds(value: float | None) -> str:

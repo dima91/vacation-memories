@@ -112,6 +112,12 @@ class TestSettings:
         project = projects.open("trip")
         assert project.save_settings({"ai": True})["requires"] == ["analysis"]
 
+    def test_the_audio_analysis_is_on_by_default_and_requires_the_analysis(self, projects):
+        project = projects.open("trip")
+        assert project.settings()["audio_analysis"] is True
+        saved = project.save_settings({"audio_analysis": False})
+        assert saved["requires"] == ["analysis"] and project.settings()["audio_analysis"] is False
+
     @pytest.mark.parametrize(("settings", "field"), [
         ({"duration": "soon"}, "duration"),
         ({"duration": "5"}, "duration"),  # below the 15 s minimum
@@ -123,6 +129,7 @@ class TestSettings:
         ({"colour": "red"}, "colour"),
         ({"ai": "yes"}, "ai"),
         ({"auto_preview": "yes"}, "auto_preview"),
+        ({"audio_analysis": "yes"}, "audio_analysis"),
         ({"music": ["../secret.mp3"]}, "music"),
         ({"music": ["album/missing.mp3"]}, "music"),
         ({"music": "album/song.mp3"}, "music"),

@@ -21,6 +21,7 @@ interface Form {
   ai: AiChoice;
   aiTimeBudget: string;
   aiFrames: string;
+  audioAnalysis: boolean;
   assumeTz: string;
   duration: string;
   structure: Structure;
@@ -38,6 +39,7 @@ export function formFrom(settings: Settings): Form {
     ai: settings.ai === null ? "auto" : settings.ai ? "yes" : "no",
     aiTimeBudget: settings.ai_time_budget === null ? "" : String(settings.ai_time_budget),
     aiFrames: settings.ai_frames === null ? "" : String(settings.ai_frames),
+    audioAnalysis: settings.audio_analysis,
     assumeTz: settings.assume_tz ?? "",
     duration: settings.duration,
     structure: settings.structure,
@@ -59,6 +61,7 @@ export function settingsFrom(form: Form): Settings {
     ai: form.ai === "auto" ? null : form.ai === "yes",
     ai_time_budget: numberOrNull(form.aiTimeBudget),
     ai_frames: numberOrNull(form.aiFrames),
+    audio_analysis: form.audioAnalysis,
     assume_tz: form.assumeTz.trim() === "" ? null : form.assumeTz.trim(),
     duration: form.duration.trim(),
     structure: form.structure,
@@ -183,6 +186,14 @@ export function SettingsForm({ project, mode, onSaved, onStarted, onBack, ai, tr
           <input id="s-budget" type="number" min={1} inputMode="numeric" value={form.aiTimeBudget} disabled={form.ai === "no"}
             onChange={(event) => set("aiTimeBudget", event.target.value)} aria-describedby="s-budget-hint" />
         </Field>
+        <div className="field">
+          <label className="check">
+            <input type="checkbox" checked={form.audioAnalysis} id="s-audio-analysis" aria-describedby="s-audio-analysis-hint"
+              onChange={(event) => set("audioAnalysis", event.target.checked)} />
+            <span>{t("settings.audioAnalysis")}</span>
+          </label>
+          <p className="field__hint" id="s-audio-analysis-hint">{t("settings.audioAnalysis.hint")}</p>
+        </div>
         <Field id="s-tz" label={t("settings.assumeTz")} hint={t("settings.assumeTz.hint")} error={fieldError("assume_tz")}>
           <input id="s-tz" type="text" value={form.assumeTz} placeholder="Europe/Rome" onChange={(event) => set("assumeTz", event.target.value)} aria-describedby="s-tz-hint" />
         </Field>
