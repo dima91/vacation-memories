@@ -6,6 +6,8 @@ import numpy as np
 import pytest
 from PIL import Image
 
+from vacation_memories.analysis.media_probe import probe
+from vacation_memories.core.process import ToolRunner
 from vacation_memories.evaluate import synthetic_media as sm
 
 
@@ -161,3 +163,11 @@ def test_populate_vacation_spreads_the_material_over_the_days(tmp_path):
 def test_main_populates_a_vacation(tmp_path, capsys):
     assert sm.main([str(tmp_path), "--vacation", "--photos", "3", "--videos", "0", "--days", "1"]) == 0
     assert "wrote 3 files" in capsys.readouterr().out
+
+
+def test_the_videos_of_a_vacation_are_silent_unless_asked_for_sound(tmp_path):
+    for name, options in (("silent", {}), ("heard", {"video_audio": True})):
+        files = sm.populate_vacation(tmp_path / name, photos=1, videos=1, days=1, video_scenes=(1.0,), size=(160, 90),
+                                     **options)
+        video = next(item for item in files if item.expected_kind == "video")
+        assert (probe(tmp_path / name / video.rel_path, ToolRunner()).audio is not None) == bool(options)
