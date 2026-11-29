@@ -12,7 +12,7 @@
       "files": 18,
       "readable_files": 18
     },
-    "generated_at": "2026-11-29T09:21:29+00:00"
+    "generated_at": "2026-11-29T16:28:27+00:00"
   },
   "music": {
     "tracks": [
@@ -452,6 +452,7 @@
   "videos": [
     {
       "duration": 12.0,
+      "has_audio": false,
       "media": "8ddf12666f27ff1c",
       "moments": [
         {
@@ -544,6 +545,7 @@
     },
     {
       "duration": 12.0,
+      "has_audio": false,
       "media": "356143d817904fbd",
       "moments": [
         {

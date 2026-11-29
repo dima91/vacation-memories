@@ -37,6 +37,7 @@ export const it = {
   "error.revision_conflict": "Il piano è cambiato altrove.",
   "error.unreadable_media": "Non riesco a leggere il file.",
   "error.unreadable_track": "Non riesco a leggere il brano.",
+  "error.no_sound": "Il video non ha audio.",
   "error.unsupported_media_type": "Tipo di richiesta non supportato.",
   "error.unknown": "Errore sconosciuto.",
   "error.field": "Campo: {field}",

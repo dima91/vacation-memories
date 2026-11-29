@@ -15,9 +15,12 @@ from pathlib import Path
 import pytest
 from editor_fakes import RunningEditor, editor_settings, make_media
 
+from tests.render_fakes import solid_clip, sound_clip
+from vacation_memories.editor.catalog import file_id
 from vacation_memories.editor.ids import opaque_id
 from vacation_memories.editor.projects import project_id
 from vacation_memories.editor.server import EditorApp
+from vacation_memories.evaluate.synthetic_media import make_photo
 
 FAKE_JOB = Path(__file__).parent / "fake_job.py"
 QUICK_SETTINGS = {"duration": "15", "resolution": "480p", "ai": False}
@@ -264,6 +267,43 @@ class TestPlansOfTheCli:
         assert status == 422 and body["error"]["code"] == "invalid_plan"
         assert editor.client.get(f"/api/projects/{project}")[2]["plan"]["valid"] is False
         (work / "projects" / project / "edit_plan.json").unlink()
+
+
+@pytest.fixture(scope="module")
+def noisy(editor, world):
+    """A project with a video that has sound, one that has none and a photo, planned by a real job."""
+    folder = world[0] / "noisy"
+    folder.mkdir()
+    sound_clip(folder / "talk.mp4", "red", 3)
+    solid_clip(folder / "mute.mp4", "blue", 3)
+    make_photo(folder / "IMG_0.jpg", 400, 320, 240, seed=1, mosaic=True)
+    client = editor.client
+    project = client.post("/api/projects", {"folder": "noisy"})[2]["id"]
+    assert client.put(f"/api/projects/{project}/settings", QUICK_SETTINGS)[0] == 200
+    assert client.post(f"/api/projects/{project}/jobs", {"type": "plan"})[0] == 202
+    done = wait_for_job(client, project)
+    assert done["job"]["state"] == "done", done
+    return project
+
+
+class TestSoundOfTheVideos:
+    def test_the_catalog_says_which_videos_have_sound(self, editor, noisy):
+        _, _, catalog = editor.client.get(f"/api/projects/{noisy}/catalog")
+        assert {video["source"]: video["has_audio"] for video in catalog["videos"]} == {
+            "talk.mp4": True, "mute.mp4": False}
+
+    def test_the_sound_of_a_video(self, editor, noisy):
+        status, headers, body = editor.client.get(f"/api/projects/{noisy}/sound/{file_id('talk.mp4')}")
+        assert status == 200 and headers["content-type"].startswith("application/json")
+        assert body["duration"] == pytest.approx(3.0, abs=0.1) and 25 <= len(body["peaks"]) <= 35
+
+    def test_a_video_without_sound_answers_no_sound(self, editor, noisy):
+        status, _, body = editor.client.get(f"/api/projects/{noisy}/sound/{file_id('mute.mp4')}")
+        assert status == 422 and body["error"]["code"] == "no_sound"
+
+    @pytest.mark.parametrize("media", [file_id("IMG_0.jpg"), "0" * 16, "talk.mp4"])
+    def test_the_sound_of_a_photo_or_of_an_unknown_id_is_a_404(self, editor, noisy, media):
+        assert editor.client.get(f"/api/projects/{noisy}/sound/{media}")[0] == 404
 
 
 class TestMedia:
