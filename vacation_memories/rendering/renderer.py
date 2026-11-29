@@ -9,7 +9,7 @@
    dips of the clips (`effects.py`) are brought inside their limits too;
 3. the segments are assembled in blocks (`assembly.py`), with the fades, and the music is added
    (`music.py`: the plan's tracks and parts, or the `--music` file), with the sound of the clips
-   in the ranges of the plan (`clip_audio.py`);
+   that have `audio` in the plan (`clip_audio.py`);
 4. the file is written as `<name>.partial.mp4`, checked with FFprobe and only then renamed.
 
 Nothing is written outside the workdir except the output file. A failed check leaves the
@@ -32,11 +32,11 @@ from vacation_memories.core.doctor import ffmpeg_problem
 from vacation_memories.core.process import Interrupted, ShutdownController, ToolRunner, parallel_map
 from vacation_memories.core.runtime_profile import DetectionEnv, FFmpegInfo, detect_ffmpeg
 from vacation_memories.core.workdir import StatusWriter
-from vacation_memories.planning.edit_plan import EditPlan, OutputSpec, PlanError, plan_layout
+from vacation_memories.planning.edit_plan import EditPlan, OutputSpec, PlanError
 from vacation_memories.planning.transitions import layout_timeline, split_blocks
 from vacation_memories.planning.video_format import even
 from vacation_memories.rendering.assembly import Assembler, MusicFades
-from vacation_memories.rendering.clip_audio import ClipTrack, build_clip_track, clip_ranges, plan_pieces
+from vacation_memories.rendering.clip_audio import ClipTrack, build_clip_track, plan_pieces
 from vacation_memories.rendering.effects import music_fades, resolve_effects
 from vacation_memories.rendering.encoders import choose_assembly_encoder
 from vacation_memories.rendering.music import (
@@ -339,20 +339,17 @@ def _sound_of_clips(
 ) -> tuple[ClipTrack | None, dict | None]:
     """The track of the clips to mix (None when nothing is heard) and its part of the report.
 
-    `shown` are the plan's indices of the clips in `layout`. The ranges are seconds of the plan's timeline
-    and follow their clips into the final layout.
+    `shown` are the plan's indices of the clips in `layout`.
     """
-    if plan.audio is None or not plan.audio.ranges:
+    sounds = [element for element in plan.elements if element.audio is not None]
+    if not sounds:
         return None, None
-    planned = plan_layout(plan, config.rules)
-    ranges, notes = clip_ranges(plan.audio.ranges, planned.duration)
-    for note in notes:
-        warn(note)
+    for element in sounds:
+        if element.audio.start < element.start - 1e-3 or element.audio.end > element.end + 1e-3:
+            warn(f"{element.source}: the sound goes beyond its clip: cut there")
     rate = config.audio_sample_rate
-    spans = [planned.placements[index] for index in shown]
     pieces = plan_pieces(
-        [plan.elements[index] for index in shown], layout, fades, ranges, rate=rate, edge=config.clip_audio_edge_seconds,
-        planned=[(planned.seconds(span.start_frame), planned.seconds(span.end_frame)) for span in spans],
+        [plan.elements[index] for index in shown], layout, fades, rate=rate, edge=config.clip_audio_edge_seconds,
     )
     track = None
     if pieces:
@@ -364,7 +361,7 @@ def _sound_of_clips(
         progress.advance()
     heard = [] if track is None else track.heard
     report = {
-        "ranges": len(ranges),
+        "clips": len(sounds),
         "heard_seconds": round(_covered(heard) / rate, 3),
         "failed": [] if track is None else track.failed,
     }

@@ -1,6 +1,11 @@
 {
   "duration": 31.3,
   "limits": {
+    "audio": {
+      "max_volume": 1.5,
+      "min_length": 0.5,
+      "step": 0.1
+    },
     "elements": {
       "2023-07-14_day1/IMG_0000.jpg": {
         "available": {
@@ -1218,6 +1223,8 @@
         "coverage": null,
         "used": false
       },
+      "audio_clips": 0,
+      "audio_seconds": 0,
       "candidates": {
         "below_technical_threshold": 2,
         "candidates": 22,
@@ -1277,7 +1284,7 @@
       "usable_candidates": 20,
       "warnings": []
     },
-    "schema_version": 3
+    "schema_version": 4
   },
   "refs": {
     "2023-07-14_day1/IMG_0000.jpg": {
@@ -1341,6 +1348,6 @@
       "media": "3e838f41cfc7a1b3"
     }
   },
-  "revision": "35ed3bc9fee294c8",
+  "revision": "e97bc0095e49738f",
   "warnings": []
 }

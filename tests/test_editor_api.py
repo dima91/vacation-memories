@@ -139,7 +139,7 @@ class TestAnalysisAndPlanJob:
     def test_the_plan_comes_with_its_revision_and_limits(self, editor, trip):
         status, _, body = editor.client.get(f"/api/projects/{trip}/plan")
         plan = body["plan"]
-        assert status == 200 and plan["schema_version"] == 3 and len(body["revision"]) == 16
+        assert status == 200 and plan["schema_version"] == 4 and len(body["revision"]) == 16
         assert set(body["limits"]["elements"]) == {element["id"] for element in plan["elements"]}
         assert body["duration"] == pytest.approx(plan["planned_duration"], abs=0.1)
 
@@ -198,15 +198,22 @@ class TestSavingThePlan:
         _, _, after = editor.client.get(f"/api/projects/{trip}/plan")
         assert after["revision"] == current["revision"]  # nothing was written
 
-    def test_the_sound_is_cut_at_the_end_of_the_video(self, editor, trip):
-        # The editor places the ranges on its own seconds, which can pass the server's frames by a little.
+    def test_the_sound_of_a_clip_is_saved_and_must_stay_inside_it(self, editor, trip):
         _, _, current = editor.client.get(f"/api/projects/{trip}/plan")
-        plan, end = json.loads(json.dumps(current["plan"])), current["duration"]
-        plan["audio"] = {"ranges": [{"start": end - 2, "end": end + 0.02, "volume": 1.0, "origin": "user"},
-                                    {"start": end + 0.5, "end": end + 1, "volume": 1.0, "origin": "user"}]}
+        plan = json.loads(json.dumps(current["plan"]))
+        _, _, catalog = editor.client.get(f"/api/projects/{trip}/catalog")
+        clip = {"id": "user-1", "origin": "user", "source": catalog["videos"][0]["source"], "type": "video",
+                "start": 0.0, "end": 2.0, "duration": 2.0, "effects": [],
+                "audio": {"start": 0.0, "end": 2.0, "volume": 0.5, "fade_in": 0.2, "fade_out": 0.3, "origin": "user"}}
+        index = len(plan["elements"])  # at the end: a short clip in the middle would shrink the planner's dissolves
+        plan["elements"].append(clip)
         status, _, saved = editor.client.put(f"/api/projects/{trip}/plan", plan, {"If-Match": current["revision"]})
         assert status == 200, saved
-        assert [(r["start"], r["end"]) for r in saved["plan"]["audio"]["ranges"]] == [(end - 2, pytest.approx(end))]
+        assert saved["plan"]["elements"][index]["audio"] == clip["audio"]
+        assert saved["limits"]["audio"] == {"max_volume": 1.5, "min_length": 0.5, "step": 0.1}
+        clip["audio"]["end"] = clip["end"] + 1
+        status, _, error = editor.client.put(f"/api/projects/{trip}/plan", plan, {"If-Match": saved["revision"]})
+        assert status == 400 and error["error"]["field"] == f"elements[{index}].audio"
 
     def test_a_plan_with_an_unknown_key_is_rejected_with_its_place(self, editor, trip):
         _, _, current = editor.client.get(f"/api/projects/{trip}/plan")
@@ -229,7 +236,7 @@ class TestSavingThePlan:
 
 
 class TestPlansOfTheCli:
-    def test_a_schema_1_plan_is_read_as_schema_2_and_saved_as_such(self, editor, world):
+    def test_a_schema_1_plan_is_read_and_saved_as_the_current_schema(self, editor, world):
         _, work, _ = world
         project = editor.client.post("/api/projects", {"folder": "other"})[2]["id"]
         plan = {"schema_version": 1, "requested_duration": 30, "planned_duration": 7.0,
@@ -241,13 +248,13 @@ class TestPlansOfTheCli:
         path = work / "projects" / project / "edit_plan.json"
         path.write_text(json.dumps(plan))
         status, _, body = editor.client.get(f"/api/projects/{project}/plan")
-        assert status == 200 and body["plan"]["schema_version"] == 3
+        assert status == 200 and body["plan"]["schema_version"] == 4
         # the dissolve is stored in the incoming clip, and the global fade to black is an effect of the last one
         assert [effect["type"] for effect in body["plan"]["elements"][1]["effects"]] == ["dissolve", "fade_out"]
         assert body["duration"] == pytest.approx(7.5, abs=0.1)
         status, _, saved = editor.client.put(f"/api/projects/{project}/plan", body["plan"],
                                              {"If-Match": body["revision"]})
-        assert status == 200 and json.loads(path.read_text())["schema_version"] == 3
+        assert status == 200 and json.loads(path.read_text())["schema_version"] == 4
 
     def test_a_plan_on_disk_that_is_not_valid_says_so(self, editor, world):
         _, work, _ = world

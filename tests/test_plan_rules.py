@@ -1,12 +1,12 @@
 """The editing rules (`plan_rules`): limits, checks and duration, with their edge cases. No media involved."""
 
 import json
+from dataclasses import replace
 
 import pytest
 
 from vacation_memories.planning.edit_plan import (
-    AudioPlan,
-    AudioRange,
+    ClipAudio,
     EditPlan,
     Effect,
     MusicPart,
@@ -496,37 +496,28 @@ class TestChecks:
 # --- the sound of the clips ---------------------------------------------------------------------------------------------
 
 
-def with_sound(*ranges, length=10.0):
-    return EditPlan(OUTPUT, [photo(length)], audio=AudioPlan(tuple(ranges)))
+OUTSIDE = "the sound stays inside its clip (2-6 s of the video)"
 
 
-class TestAudio:
-    def test_ranges_inside_the_video_pass(self):
-        assert problems(with_sound(AudioRange(0, 3), AudioRange(3, 6, 0.5), AudioRange(7, 10, 0.0, USER))) == []
+class TestSound:
+    @pytest.mark.parametrize("audio, message", [
+        (ClipAudio(3.0, 5.0), None),
+        (ClipAudio(2.0, 6.0, AUDIO_MAX_VOLUME, 2.0, 2.0, USER), None),
+        (ClipAudio(1.5, 5.0), OUTSIDE),
+        (ClipAudio(3.0, 6.5), OUTSIDE),
+        (ClipAudio(3.0, 5.0, volume=1.6), "the volume is at most 1.5, got 1.6"),
+        (ClipAudio(3.0, 5.0, fade_in=1.5, fade_out=1.0), "the fades last at most the sound, 2 s"),
+        (ClipAudio(3.0, 3.0 + AUDIO_MIN_RANGE_SECONDS / 2, origin=USER), "the sound lasts at least 0.5 s"),
+        (ClipAudio(3.0, 3.0 + AUDIO_MIN_RANGE_SECONDS / 2), None),  # a short stretch of the planner is not checked
+    ])
+    def test_the_sound_of_a_clip(self, audio, message):
+        expected = [] if message is None else [f"elements[0].audio: {message}"]
+        assert problems(plan_of(replace(moment(2.0, 6.0), audio=audio))) == expected
 
-    def test_no_block_and_an_empty_block_pass(self):
-        assert problems(plan_of(photo(5.0))) == [] and problems(with_sound()) == []
+    def test_every_clip_is_checked_and_a_silent_one_passes(self):
+        loud = replace(moment(0.0, 4.0, source="w.mp4"), audio=ClipAudio(0.0, 4.0, 2.0))
+        assert problems(plan_of(moment(0.0, 4.0), loud)) == ["elements[1].audio: the volume is at most 1.5, got 2"]
 
-    def test_a_range_stays_inside_the_video(self):
-        assert problems(with_sound(AudioRange(8, 12))) == [
-            "audio.ranges[0].end: the range ends after the video, which lasts 10 s"]
-
-    def test_ranges_are_in_order_and_do_not_overlap(self):
-        message = "audio.ranges[1]: the ranges of the sound are in order and do not overlap"
-        assert problems(with_sound(AudioRange(0, 4), AudioRange(3, 6))) == [message]
-        assert problems(with_sound(AudioRange(5, 8), AudioRange(0, 2))) == [message]
-
-    def test_the_volume_is_at_most_one_and_a_half(self):
-        assert problems(with_sound(AudioRange(0, 3, AUDIO_MAX_VOLUME))) == []
-        assert problems(with_sound(AudioRange(0, 3, 1.6))) == ["audio.ranges[0].volume: the volume is at most 1.5, got 1.6"]
-
-    def test_a_range_of_the_user_lasts_at_least_half_a_second_and_one_of_the_planner_may_not(self):
-        short = AudioRange(1, 1 + AUDIO_MIN_RANGE_SECONDS / 2)
-        assert problems(with_sound(short)) == []
-        assert problems(with_sound(AudioRange(short.start, short.end, 1.0, USER))) == [
-            "audio.ranges[0]: a range of the sound lasts at least 0.5 s"]
-
-    def test_the_end_follows_the_dissolves_of_the_plan(self):
-        plan = EditPlan(OUTPUT, [photo(4.0), photo(4.0, dissolve(2.0, USER), name="q.jpg")],
-                        audio=AudioPlan((AudioRange(0, 7),)))
-        assert problems(plan) == ["audio.ranges[0].end: the range ends after the video, which lasts 6 s"]
+    def test_the_limits_carry_the_values_of_the_sound(self):
+        limits = plan_limits(plan_of(moment(0.0, 4.0)), RULES).to_dict()
+        assert limits["audio"] == {"max_volume": 1.5, "min_length": 0.5, "step": 0.1}

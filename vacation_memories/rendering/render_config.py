@@ -36,10 +36,10 @@ class RenderConfig:
     final_crf: int = 20
     audio_sample_rate: int = 48000
     audio_bitrate: str = "192k"
-    # The original sound of the clips (the ranges of the plan's `audio` block). Initial values, to tune by ear.
+    # The original sound of the clips (the `audio` of each clip of the plan). Initial values, to tune by ear.
     clip_audio_duck_level: float = 0.25  # gain of the music under clip sound at volume 1 or more
     clip_audio_duck_ramp_seconds: float = 0.5
-    clip_audio_edge_seconds: float = 0.1  # fade at both edges of a range
+    clip_audio_edge_seconds: float = 0.1  # shortest fade at both ends of a clip's sound
     clip_audio_limit: float = 0.95  # of the limiter on the mix: a volume above 1 plus the music could clip
     video_timescale: int = 90000  # the same time base for every segment (xfade needs it)
 

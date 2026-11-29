@@ -223,7 +223,7 @@ class TestRegeneration:
     def test_the_plan_is_written_as_schema_2(self, few, work):
         assert run(few, work, "--no-ai", "--dry-run", "--duration", "20") == exit_codes.OK
         plan = json.loads(self.plan_file(work).read_text())
-        assert plan["schema_version"] == 3 and plan["excluded"] == [] and "music" not in plan
+        assert plan["schema_version"] == 4 and plan["excluded"] == [] and "music" not in plan
         assert all(element["id"] and element["origin"] == "planner" for element in plan["elements"])
 
     def test_a_plan_without_user_edits_is_overwritten_without_a_copy(self, few, work):
@@ -268,7 +268,7 @@ class TestRegeneration:
         }))
         assert run(few, work, "--no-ai", "--dry-run", "--duration", "20") == exit_codes.OK
         assert self.history(work) == []
-        assert json.loads(self.plan_file(work).read_text())["schema_version"] == 3
+        assert json.loads(self.plan_file(work).read_text())["schema_version"] == 4
 
     def test_a_plan_that_cannot_be_read_is_copied_before_it_is_replaced(self, few, work):
         work.mkdir()
@@ -325,7 +325,8 @@ class TestSoundOfTheClips:
         plan = self.plan_of(tmp_path / "work")
         clip = [element for element in plan["elements"] if element["source"] == "voice.mp4"]
         assert clip and "kept for its sound despite the picture" in clip[0]["reason"]
-        assert plan["audio"]["ranges"] and plan["runtime"]["audio_ranges"] == len(plan["audio"]["ranges"])
+        assert "audio" in clip[0]
+        assert plan["runtime"]["audio_clips"] == sum("audio" in element for element in plan["elements"])
         assert "sound of the clips:" in capsys.readouterr().out
 
     def test_without_the_audio_analysis_the_clip_is_left_out_and_the_plan_has_no_sound(self, media, tmp_path):
@@ -334,7 +335,7 @@ class TestSoundOfTheClips:
                    "--duration", "20")
         assert code == exit_codes.OK
         plan = self.plan_of(tmp_path / "work")
-        assert all(element["source"] != "voice.mp4" for element in plan["elements"]) and "audio" not in plan
+        assert all(element["source"] != "voice.mp4" and "audio" not in element for element in plan["elements"])
 
 
 class TestPaths:

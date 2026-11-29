@@ -428,8 +428,8 @@ class _Run:
             note = " (budget redistributed)" if section["redistributed"] else ""
             out(f"  {section['name']:<13} {section['planned']:7.1f} s  {section['clips']:3d} clip(s){note}")
         out("  " + _describe_ai(report["ai"]["coverage"], used=report["ai"]["used"]))
-        if report["audio_ranges"]:
-            out(f"  sound of the clips: {report['audio_ranges']} range(s), {report['audio_seconds']:.1f} s")
+        if report["audio_clips"]:
+            out(f"  sound of the clips: {report['audio_clips']} clip(s), {report['audio_seconds']:.1f} s")
         estimate =self._estimate(spec, plan.planned_duration or 0.0)
         out(f"  estimate: {estimate.describe()}" if estimate else "  estimate: not available")
         for warning in report["warnings"] + report["notes"]:

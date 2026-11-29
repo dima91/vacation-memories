@@ -1,28 +1,27 @@
-"""The original sound of the clips, in the ranges of the plan's `audio` block (section 8).
+"""The original sound of the clips: the stretch each clip carries in its `audio` (section 8).
 
-The ranges are stretches of the video's timeline. The final layout says which clips are on screen
-there, and each one is heard from the matching point of its source, with the envelope of its picture:
-crossfaded across a dissolve, faded where the clip fades. The segments stay silent: the sound is one
-separate track, mixed in the last pass, with a curve that lowers the music under it.
+A clip is heard from the matching point of its source, wherever the final layout has it, with the
+envelope of its picture (crossfaded across a dissolve, faded where the clip fades) and with its own
+volume and fades. The segments stay silent: the sound is one separate track, mixed in the last pass,
+with a curve that lowers the music under it.
 """
 
 import math
 from collections.abc import Callable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
 
 from vacation_memories.analysis.media_probe import ProbeError, probe
 from vacation_memories.core.process import ToolError, ToolRunner
-from vacation_memories.planning.edit_plan import DIP, FADE_IN, VIDEO, AudioRange, PlanElement
+from vacation_memories.planning.edit_plan import DIP, FADE_IN, PlanElement
 from vacation_memories.planning.transitions import Layout
 from vacation_memories.rendering.render_config import RenderConfig
 from vacation_memories.rendering.render_filters import ClipFade
 
 DUCK_RATE = 1000  # samples per second of the ducking curve
 _TOLERANCE = 1e-6
-_MIN_OVERLAP_SECONDS = 1e-3  # less than this is the rounding of the plan's seconds, not a range on a clip
 _DECODE_TIMEOUT_SECONDS = 600
 
 
@@ -34,40 +33,24 @@ class Piece:
     source: str  # relative to the input folder
     source_start: float  # seconds in the source of the first sample
     start: int  # timeline sample of the first sample
-    gain: np.ndarray  # float32, one value per sample: envelope of the picture and of the range, volume included
-    volume: float  # of the range
-
-
-def clip_ranges(ranges: tuple[AudioRange, ...], duration: float) -> tuple[tuple[AudioRange, ...], list[str]]:
-    """The ranges brought inside a video of `duration` seconds, with a note for each one that changed."""
-    kept, notes = [], []
-    for audio_range in ranges:
-        name = f"the sound range {audio_range.start:g}-{audio_range.end:g} s"
-        if audio_range.start >= duration - _TOLERANCE:
-            notes.append(f"{name} starts after the end of the video ({duration:g} s): left out")
-        elif audio_range.end > duration + _TOLERANCE:
-            kept.append(replace(audio_range, end=duration))
-            notes.append(f"{name} ends after the video ({duration:g} s): cut there")
-        else:
-            kept.append(audio_range)
-    return tuple(kept), notes
+    gain: np.ndarray  # float32, one value per sample: envelope of the picture and of the sound, volume included
+    volume: float  # of the clip
 
 
 def plan_pieces(
     elements: list[PlanElement],
     layout: Layout,
     fades: list[tuple[ClipFade, ...]],
-    ranges: tuple[AudioRange, ...],
     *,
     rate: int,
     edge: float,
-    planned: list[tuple[float, float]] | None = None,
 ) -> list[Piece]:
     """What is heard, in timeline order. `elements` and `fades` are those of the clips of the layout.
 
-    With `planned`, the seconds each clip has in the plan's timeline, the ranges are positions of that
-    timeline and each one stays on the clips it was planned on, wherever they are in the layout: a
-    skipped clip, or the frame rate of the preview, moves them.
+    The stretch of a clip stays at the same seconds from the clip's start, wherever the layout has it. One
+    that reaches the end of the clip reaches the end of what is shown, which the frame rate may move a
+    little; one that goes beyond the clip (a plan edited by hand) is cut at its edges. Each end of a
+    stretch fades for at least `edge` seconds, so it never starts or stops with a click.
     """
 
     def sample(frame: int) -> int:
@@ -75,50 +58,30 @@ def plan_pieces(
 
     pieces = []
     for index, (element, placement) in enumerate(zip(elements, layout.placements)):
-        if element.kind != VIDEO:
+        sound = element.audio
+        if sound is None or sound.volume <= 0:
             continue
         first, last = sample(placement.start_frame), sample(placement.end_frame)
-        picture = None
-        for audio_range in ranges:
-            start_seconds, end_seconds = audio_range.start, audio_range.end
-            if planned is not None:
-                shown = (float(placement.start_frame / layout.fps), float(placement.end_frame / layout.fps))
-                moved = _on_clip(audio_range, planned[index], shown)
-                if moved is None:
-                    continue
-                start_seconds, end_seconds = moved
-            begin, end = round(start_seconds * rate), round(end_seconds * rate)
-            low, high = max(first, begin), min(last, end)
-            if high <= low or audio_range.volume <= 0:
-                continue
-            if picture is None:
-                picture = _picture_envelope(layout, index, fades[index], sample)
-            gain = picture[low - first : high - first] * audio_range.volume
-            ramp = min(round(edge * rate), (end - begin) // 2)
+        shown = float(placement.start_frame / layout.fps)
+        begin = max(first, round((shown + sound.start - element.start) * rate))
+        end = last
+        if sound.end < element.end - _TOLERANCE:
+            end = min(last, round((shown + sound.end - element.start) * rate))
+        if end <= begin:
+            continue
+        gain = _picture_envelope(layout, index, fades[index], sample)[begin - first : end - first] * sound.volume
+        position = np.arange(end - begin)
+        shape = np.ones(end - begin)
+        for seconds, distance in ((sound.fade_in, position), (sound.fade_out, end - begin - position)):
+            ramp = max(round(seconds * rate), min(round(edge * rate), (end - begin) // 2))
             if ramp:
-                position = np.arange(low - begin, high - begin)
-                gain = gain * np.clip(np.minimum(position, end - begin - position) / ramp, 0, 1)
-            if not gain.any():
-                continue
-            source_start = (element.start or 0.0) + (low - first) / rate
-            pieces.append(Piece(index, element.source, source_start, low, gain.astype(np.float32), audio_range.volume))
+                shape = np.minimum(shape, distance / ramp)
+        gain = gain * shape
+        if not gain.any():
+            continue
+        source_start = element.start + (begin - first) / rate
+        pieces.append(Piece(index, element.source, source_start, begin, gain.astype(np.float32), sound.volume))
     return pieces
-
-
-def _on_clip(
-    audio_range: AudioRange, planned: tuple[float, float], shown: tuple[float, float]
-) -> tuple[float, float] | None:
-    """The range as it falls on one clip, moved with the clip from its planned seconds to the shown ones.
-
-    None when the plan does not put the range on this clip. The ends beyond the clip stay as far from
-    its edges as they were, so a range over several clips fades only at its own two ends.
-    """
-    if min(audio_range.end, planned[1]) - max(audio_range.start, planned[0]) < _MIN_OVERLAP_SECONDS:
-        return None
-    start = shown[0] + (audio_range.start - planned[0])
-    if audio_range.end >= planned[1] - _MIN_OVERLAP_SECONDS:
-        return start, shown[1] + (audio_range.end - planned[1])
-    return start, shown[0] + (audio_range.end - planned[0])
 
 
 def _picture_envelope(layout: Layout, index: int, fades: tuple[ClipFade, ...], sample) -> np.ndarray:

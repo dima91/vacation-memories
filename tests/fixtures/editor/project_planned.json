@@ -11,7 +11,7 @@
       "removed": 0,
       "total": 18
     },
-    "generated_at": "2026-11-15T10:06:08+00:00",
+    "generated_at": "2026-11-29T09:21:29+00:00",
     "present": true
   },
   "busy": false,
@@ -25,11 +25,11 @@
       "key": "done",
       "message": "the job finished"
     },
-    "finished_at": "2026-11-15T10:06:09+00:00",
-    "id": "fbaade69fb75",
+    "finished_at": "2026-11-29T09:21:30+00:00",
+    "id": "158554fb801e",
     "name": null,
     "plan_revision": null,
-    "started_at": "2026-11-15T10:06:07+00:00",
+    "started_at": "2026-11-29T09:21:27+00:00",
     "state": "done",
     "type": "plan"
   },
@@ -37,7 +37,7 @@
     "edited": true,
     "error": null,
     "present": true,
-    "revision": "35ed3bc9fee294c8",
+    "revision": "e97bc0095e49738f",
     "valid": true
   },
   "preview": {

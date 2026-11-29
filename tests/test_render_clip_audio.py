@@ -1,6 +1,9 @@
 """Whole renders with the sound of the clips: every clip has its own color and tone, so what is heard can be
 checked against what is on screen."""
 
+import json
+from dataclasses import replace
+
 import pytest
 
 from tests.render_fakes import (
@@ -9,7 +12,7 @@ from tests.render_fakes import (
 )
 from vacation_memories.core.process import ToolRunner
 from vacation_memories.core.workdir import StatusWriter
-from vacation_memories.planning.edit_plan import AudioPlan, AudioRange
+from vacation_memories.planning.edit_plan import ClipAudio, load_plan
 from vacation_memories.rendering.render_config import RenderConfig
 from vacation_memories.rendering.renderer import RenderOptions, render_plan
 
@@ -40,8 +43,13 @@ def three_clips(**dissolves):
     ]
 
 
-def sound(*ranges) -> dict:
-    return {"audio": AudioPlan(tuple(ranges))}
+def heard_in(elements, sounds: dict) -> list:
+    """`sounds` maps the index of a clip to the keyword arguments of its sound: the whole clip unless it says."""
+    return [replace(element, audio=ClipAudio(**{"start": element.start, "end": element.end, **sounds[index]}))
+            if index in sounds else element for index, element in enumerate(elements)]
+
+
+ALL = {0: {}, 1: {}, 2: {}}
 
 
 def render(plan, media, tmp_path, *, music=False, preview=False, name="out.mp4", status=None, **options):
@@ -76,76 +84,84 @@ def commands(monkeypatch):
     return recorded
 
 
-def test_each_tone_is_heard_in_its_range_and_nowhere_else(media, tmp_path):
-    result = render(make_plan(three_clips(), **sound(AudioRange(2.2, 3.8))), media, tmp_path)
+def test_each_tone_is_heard_in_its_stretch_and_nowhere_else(media, tmp_path):
+    plan = make_plan(heard_in(three_clips(), {1: {"start": 0.2, "end": 1.8}}))
+    result = render(plan, media, tmp_path)
     assert heard(result.output, 2.6) == {MIDDLE} and heard(result.output, 3.4) == {MIDDLE}
     for second in (1.0, 1.9, 4.4, 5.0):
         assert all(level(result.output, second, tone, 0.2) < SILENT for tone in TONES), second
-    assert result.report["clip_audio"] == {"ranges": 1, "heard_seconds": 1.6, "failed": []}
+    assert result.report["clip_audio"] == {"clips": 1, "heard_seconds": 1.6, "failed": []}
 
 
-def test_music_is_ducked_inside_a_range_and_back_outside(media, tmp_path):
-    result = render(make_plan(three_clips(), **sound(AudioRange(2, 4))), media, tmp_path, music=True)
+def test_music_is_ducked_under_the_sound_and_back_outside(media, tmp_path):
+    result = render(make_plan(heard_in(three_clips(), {1: {}})), media, tmp_path, music=True)
     before, inside, after = (level(result.output, second, MUSIC) for second in (0.8, 3.0, 5.2))
     assert inside / before == pytest.approx(0.25, abs=0.03) and after == pytest.approx(before, rel=0.05)
     assert heard(result.output, 3.0) == {MIDDLE}
 
 
 def test_volume_zero_leaves_the_music_alone(media, tmp_path, commands):
-    result = render(make_plan(three_clips(), **sound(AudioRange(2, 4, volume=0))), media, tmp_path, music=True)
+    result = render(make_plan(heard_in(three_clips(), {1: {"volume": 0}})), media, tmp_path, music=True)
     assert heard(result.output, 3.0) == set()
     assert level(result.output, 3.0, MUSIC) == pytest.approx(level(result.output, 0.8, MUSIC), rel=0.05)
-    assert result.report["clip_audio"] == {"ranges": 1, "heard_seconds": 0.0, "failed": []}
+    assert result.report["clip_audio"] == {"clips": 1, "heard_seconds": 0.0, "failed": []}
     assert "f32le" not in commands[-1]
 
 
+def test_the_fades_of_the_user_are_heard(media, tmp_path):
+    plan = make_plan(heard_in(three_clips(), {1: {"fade_in": 1.0, "fade_out": 1.0}}))
+    result = render(plan, media, tmp_path)
+    start, middle, end = (level(result.output, second, MIDDLE, 0.1) for second in (2.25, 3.0, 3.75))
+    assert start / middle == pytest.approx(0.25, abs=0.08) and end / middle == pytest.approx(0.25, abs=0.08)
+
+
 def test_a_volume_of_one_and_a_half_is_held_by_the_limiter(media, tmp_path):
-    plan = make_plan([video_element("loud.mp4", 0, 2)], **sound(AudioRange(0, 2, volume=1.5)))
+    plan = make_plan(heard_in([video_element("loud.mp4", 0, 2)], {0: {"volume": 1.5}}))
     result = render(plan, media, tmp_path, music=True)
     samples = audio_samples(result.output)
     assert 0.8 < abs(samples).max() <= 0.99  # 1.35 without the limiter
 
 
-def test_a_photo_or_a_clip_without_audio_is_silent_and_does_not_duck(media, tmp_path):
+def test_a_clip_without_an_audio_stream_is_silent_and_does_not_duck(media, tmp_path):
     elements = [video_element("low.mp4", 0, 2), photo_element("photo.jpg", 2), video_element("mute.mp4", 0, 2)]
-    result = render(make_plan(elements, **sound(AudioRange(2.2, 5.8))), media, tmp_path, music=True)
+    result = render(make_plan(heard_in(elements, {2: {}})), media, tmp_path, music=True)
     reference = level(result.output, 0.8, MUSIC)
     for second in (3.0, 5.0):
         assert heard(result.output, second) == set()
         assert level(result.output, second, MUSIC) == pytest.approx(reference, rel=0.05)
-    assert result.report["clip_audio"]["heard_seconds"] == 0.0
+    assert result.report["clip_audio"] == {"clips": 1, "heard_seconds": 0.0, "failed": []}
 
 
 def test_without_music_the_clips_are_still_heard(media, tmp_path):
-    result = render(make_plan(three_clips(), **sound(AudioRange(0, 6))), media, tmp_path)
+    result = render(make_plan(heard_in(three_clips(), ALL)), media, tmp_path)
     assert [heard(result.output, second) for second in (1.0, 3.0, 5.0)] == [{LOW}, {MIDDLE}, {HIGH}]
 
 
-def test_a_range_past_the_end_is_cut_with_a_warning(media, tmp_path):
-    result = render(make_plan(three_clips(), **sound(AudioRange(4, 10))), media, tmp_path)
-    assert any("ends after the video" in warning for warning in result.report["warnings"])
+def test_a_stretch_beyond_its_clip_is_cut_with_a_warning(media, tmp_path):
+    result = render(make_plan(heard_in(three_clips(), {2: {"end": 10}})), media, tmp_path)
+    assert any("goes beyond its clip" in warning for warning in result.report["warnings"])
     assert result.report["clip_audio"]["heard_seconds"] == pytest.approx(2.0)
     assert heard(result.output, 5.0) == {HIGH}
 
 
-@pytest.mark.parametrize("extra", [{}, {"audio": AudioPlan(())}], ids=["no block", "no ranges"])
-def test_a_plan_without_ranges_runs_the_same_final_command(media, tmp_path, commands, extra):
-    result = render(make_plan(three_clips(), **extra), media, tmp_path, music=True)
+def test_a_plan_without_sound_runs_the_same_final_command(media, tmp_path, commands):
+    result = render(make_plan(three_clips()), media, tmp_path, music=True)
     final = commands[-1]
     graph = final[final.index("-filter_complex") + 1]
     assert result.report["clip_audio"] is None
     assert "f32le" not in final and "amultiply" not in graph and graph.endswith("[aout]")
 
 
-def test_a_skipped_clip_moves_the_sound_with_the_picture(media, tmp_path):
+def test_a_skipped_clip_takes_its_sound_with_it(media, tmp_path):
     elements = [video_element("low.mp4", 0, 2), video_element("gone.mp4", 0, 2), video_element("high.mp4", 0, 2)]
-    result = render(make_plan(elements, **sound(AudioRange(0, 6))), media, tmp_path)
+    result = render(make_plan(heard_in(elements, ALL)), media, tmp_path)
     assert close(color_at(result.output, 3.0), (0, 0, 255))
     assert heard(result.output, 3.0) == {HIGH} and heard(result.output, 1.0) == {LOW}
+    assert result.report["clip_audio"] == {"clips": 3, "heard_seconds": 4.0, "failed": []}
 
 
 def test_a_dissolve_across_blocks_crossfades_the_sound(media, tmp_path):
-    plan = make_plan(three_clips(second=0.5, third=0.5), **sound(AudioRange(0, 5)))
+    plan = make_plan(heard_in(three_clips(second=0.5, third=0.5), ALL))
     result = render(plan, media, tmp_path, block_size=2)
     assert result.report["blocks"] == [2, 1] and result.report["transitions"]["dissolves"] == 2
     assert heard(result.output, 3.25, 0.2) == {MIDDLE, HIGH}
@@ -153,9 +169,21 @@ def test_a_dissolve_across_blocks_crossfades_the_sound(media, tmp_path):
 
 
 def test_the_preview_has_the_sound_at_the_same_seconds(media, tmp_path):
-    plan = make_plan(three_clips(), **sound(AudioRange(2.2, 3.8)))
+    plan = make_plan(heard_in(three_clips(), {1: {"start": 0.2, "end": 1.8}}))
     result = render(plan, media, tmp_path, preview=True)
     assert [heard(result.output, second) for second in (1.0, 3.0, 5.0)] == [set(), {MIDDLE}, set()]
+
+
+def test_a_schema_3_plan_file_is_heard_at_the_same_seconds(media, tmp_path):
+    # A range over the second clip and the first half of the third: seconds 2.2-5 of the timeline.
+    data = make_plan(three_clips()).to_dict()
+    data["schema_version"] = 3
+    data["audio"] = {"ranges": [{"start": 2.2, "end": 5.0, "volume": 1.0, "origin": "planner"}]}
+    path = tmp_path / "edit_plan.json"
+    path.write_text(json.dumps(data))
+    result = render(load_plan(path), media, tmp_path)
+    assert [heard(result.output, second) for second in (1.0, 3.0, 4.5, 5.5)] == [set(), {MIDDLE}, {HIGH}, set()]
+    assert result.report["clip_audio"]["heard_seconds"] == pytest.approx(2.8, abs=1 / 30)
 
 
 def test_the_sound_of_the_clips_is_a_phase_of_its_own_and_leaves_no_temporary_files(media, tmp_path, monkeypatch):
@@ -170,36 +198,21 @@ def test_the_sound_of_the_clips_is_a_phase_of_its_own_and_leaves_no_temporary_fi
     monkeypatch.setattr(StatusWriter, "update", record)
     status = StatusWriter(tmp_path / "status.json")
     status.start()
-    render(make_plan(three_clips(), **sound(AudioRange(0, 6))), media, tmp_path, status=status)
+    render(make_plan(heard_in(three_clips(), ALL)), media, tmp_path, status=status)
     assert phases == [
         "normalizing segments", "preparing the sound of the clips", "encoding the video", "verifying the file",
     ]
     assert list((tmp_path / "work" / "tmp").iterdir()) == []
 
 
-def test_after_a_skipped_clip_a_range_stays_on_the_clip_it_was_planned_on(media, tmp_path):
-    elements = [video_element("low.mp4", 0, 2), video_element("gone.mp4", 0, 2), video_element("high.mp4", 0, 2)]
-    result = render(make_plan(elements, **sound(AudioRange(4.2, 5.8))), media, tmp_path)
-    # The third clip plays from 2 s on in the video: its range moves with it.
-    assert heard(result.output, 3.0) == {HIGH} and heard(result.output, 1.0) == set()
-    assert result.report["clip_audio"] == {"ranges": 1, "heard_seconds": 1.6, "failed": []}
-    assert not any("sound range" in warning for warning in result.report["warnings"])
-
-
-def test_a_range_on_a_skipped_clip_is_not_heard_on_its_neighbors(media, tmp_path):
-    elements = [video_element("low.mp4", 0, 2), video_element("gone.mp4", 0, 2), video_element("high.mp4", 0, 2)]
-    result = render(make_plan(elements, **sound(AudioRange(2, 4))), media, tmp_path)
-    assert result.report["clip_audio"]["heard_seconds"] == 0.0
-
-
-def test_in_the_preview_a_range_on_one_clip_does_not_reach_the_next(media, tmp_path):
+def test_in_the_preview_the_sound_of_a_clip_does_not_reach_the_next(media, tmp_path):
     # 32 frames at 30 fps become 26 at 24 fps: by the sixth clip the preview is 0.083 s behind the plan.
     length = 32 / 30
     names = ["low.mp4", "high.mp4"] * 4
     elements = [video_element(name, 0, length) for name in names]
-    result = render(make_plan(elements, **sound(AudioRange(5 * length, 6 * length))), media, tmp_path, preview=True)
+    result = render(make_plan(heard_in(elements, {5: {}})), media, tmp_path, preview=True)
     shown = 26 / 24
     assert result.report["clip_audio"]["heard_seconds"] == pytest.approx(shown, abs=0.002)
-    assert level(result.output, 5 * shown - 0.045, LOW, 0.07) < SILENT  # the fifth clip is not in the range
+    assert level(result.output, 5 * shown - 0.045, LOW, 0.07) < SILENT  # the fifth clip is silent
     assert level(result.output, 5.5 * shown, HIGH) > HEARD
-    assert not any("sound range" in warning for warning in result.report["warnings"])
+    assert not any("sound" in warning for warning in result.report["warnings"])
