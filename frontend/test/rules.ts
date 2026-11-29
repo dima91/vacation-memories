@@ -3,6 +3,19 @@ import type { Plan } from "../src/api/types";
 
 const TOL = 1e-3;
 
+/** The sound rules of `check_plan`: ranges in order and apart, inside the video, the user's at least half a second long. */
+export function soundViolations(plan: Plan, videoSeconds: number): string[] {
+  const found: string[] = [];
+  let previousEnd = 0;
+  (plan.audio?.ranges ?? []).forEach((range, number) => {
+    if (range.start < previousEnd - TOL) found.push(`audio.ranges[${number}]: overlaps the range before`);
+    previousEnd = Math.max(previousEnd, range.end);
+    if (range.end > videoSeconds + TOL) found.push(`audio.ranges[${number}]: ends after the video (${videoSeconds} s)`);
+    if (range.origin === "user" && range.end - range.start < 0.5 - TOL) found.push(`audio.ranges[${number}]: shorter than half a second`);
+  });
+  return found;
+}
+
 export function violations(plan: Plan, minimum = 0.2): string[] {
   const found: string[] = [];
   plan.elements.forEach((element, index) => {

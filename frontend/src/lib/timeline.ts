@@ -95,9 +95,22 @@ export interface ClipRect {
  * that overlaps them (`layout_timeline`).
  */
 function startAfter(element: PlanElement, cursor: number): number {
-  if (element.timestamp !== undefined) return element.timestamp;
+  return element.timestamp ?? afterPrevious(element, cursor);
+}
+
+function afterPrevious(element: PlanElement, cursor: number): number {
   const dissolve = element.effects.find((effect) => effect.type === "dissolve")?.duration ?? 0;
   return Math.max(0, cursor - dissolve);
+}
+
+/** Where every clip starts from the lengths and the dissolves alone, never the server's frames: the same seconds before and after an edit. */
+export function computedStarts(elements: readonly PlanElement[]): number[] {
+  let cursor = 0;
+  return elements.map((element) => {
+    const start = afterPrevious(element, cursor);
+    cursor = start + element.duration;
+    return start;
+  });
 }
 
 /** Where every clip sits on the time axis: the server's `timestamp`, or the end of the previous clip. */
