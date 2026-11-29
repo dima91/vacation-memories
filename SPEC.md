@@ -361,7 +361,7 @@ The sound of a clip can make a moment worth keeping even when the picture is poo
 - **Effect on the selection (section 6):** `audio` is a component of `narrative_score` (weight 0.15, only for clips whose sound was analyzed, the others are scored without it), and an interesting segment is not discarded by the technical threshold, unless it is mostly black. It then competes under the ordinary rules, with no extra budget.
 - **Switch:** on by default. `--no-audio-analysis` (`no_audio_analysis` in the configuration file) and the `audio_analysis` setting of the editor's project turn it off; no model is loaded and the plan gets no sound-driven segment. Changing it needs a new analysis: the cache key carries `audio=yamnet-1` or `audio=off`. If the model files are missing the analysis goes on without audio and says so (`doctor`: `WARN`).
 - **`candidates.json`** (version 2): `files[].has_audio`, `candidates[].audio_score` and `audio_interesting`, and `audio.analyzed`. `has_audio` comes from the metadata pass (FFprobe), not from the classifier.
-- **In the plan:** the planner writes the `audio` block (section 7): ranges of the timeline, at full volume, where the segments with interesting sound play, cut to their clip and merged when they touch; a range under 0.5 s is left out, and the reason of the clip says it is kept for its sound. The start offset of the audio stream is ignored. The renderer plays these ranges (section 8, "Sound of the clips"); the editor's lane is Milestone 3.
+- **In the plan:** the planner gives a video element its `audio` (section 7): one stretch at full volume, from the first to the last segment with interesting sound that the clip shows, with no fades; under 0.5 s there is none, and the reason of the clip says it is kept for its sound. The start offset of the audio stream is ignored. The renderer plays it (section 8, "Sound of the clips") and the editor changes it in the "Video audio" lane (section 12 of `UI-SPEC.md`).
 - **To tune:** weight 0.15, threshold 0.6 and the list of classes are initial values; YAMNet's behavior on real vacation audio (wind, sea, crowds) is unknown until the first real evaluation.
 
 ### 6. Selection
@@ -438,14 +438,15 @@ Configuration and CLI:
 
 At plan level: `schema_version`, `requested_duration`, `planned_duration`, `output` (`width`, `height`, `fps`), time zone assumed for dates and the `runtime` block (see "Runtime profile"). A plan with an unsupported `schema_version` is rejected with a clear error (code 2).
 
-**Schema 2** (from U1, details in section 8 of `UI-SPEC.md`), written by the planner and by the editor, and **schema 3**, which adds the `audio` block:
+**Schema 4** is the current one, written by the planner and by the editor (details in section 8 of `UI-SPEC.md`). Schema 2 (from U1) introduced the first three points below; schema 3, used only between releases, kept the sound of the clips as ranges of the timeline.
 - every element has a stable `id` (the candidate id, or `user-<n>` for an element added by hand) and `origin` (`planner` or `user`); a photo also has `duration_origin`;
 - the transitions are `effects` of the element (`fade_in`, `fade_out`, `dissolve`, `dip`, each with `id`, `offset`, `duration`, `origin`), in place of `transition_in` (section 8);
 - at plan level, `excluded` (moments deleted and photos hidden by the user, which the planner does not select again) and `music` (tracks, parts and `offset`, section 9);
-- at plan level, schema 3 adds `audio`: the stretches of the timeline where the sound of the clips is heard, each with a `volume` and an `origin` (no block, or no ranges, means silent clips); a schema 2 plan is read as it is, without the block;
+- a video element may have `audio`, the stretch of its own sound that is heard: `start` and `end` in seconds of its source, inside the clip, with `volume`, `fade_in`, `fade_out` and `origin`; without it the clip is silent. A photo never has it, and there is no plan-level `audio` block;
+- a schema 2 plan has no sound and is read as it is. In a schema 3 plan each range of the timeline is laid on the clips under it when the plan is read: a clip under several ranges gets one stretch, from the first to the last, at the highest volume; a stretch under 0.5 s is dropped if the planner wrote it and lengthened to 0.5 s inside its clip if the user did;
 - a schema 1 plan is migrated when read, renders as before and is rewritten as the current schema at the first save. The limits computed for the editor are never written into the plan.
 
-**Regeneration.** When a full run or `--dry-run` overwrites a plan with user edits (`origin: user`, `duration_origin: user`, effects and audio ranges with `origin: user`, `excluded`, changed music), it first copies it into `<workdir>/plan_history/` (the last 10 copies) and passes `excluded` to the planner.
+**Regeneration.** When a full run or `--dry-run` overwrites a plan with user edits (`origin: user`, `duration_origin: user`, effects and clip sound with `origin: user`, `excluded`, changed music), it first copies it into `<workdir>/plan_history/` (the last 10 copies) and passes `excluded` to the planner.
 
 ### 8. Rendering
 - FFmpeg via `subprocess` with an argument list, **never `shell=True`**; paths with spaces and special characters handled correctly.
@@ -472,14 +473,14 @@ The renderer does not assemble the sources directly: it first normalizes each cl
 
 #### Sound of the clips
 
-The ranges of the plan's `audio` block (section 7) are stretches of the timeline where the original sound of the clips is heard, each at its `volume`.
+Each video clip with `audio` (section 7) is heard from `audio.start` to `audio.end` of its source, at its `volume`.
 
-- The ranges are positions in the timeline of the plan. In the video each one stays on the clips the plan puts under it, wherever the final layout has them (a skipped clip, or the frame rate of the preview, moves them), and every such clip is heard from the matching point of its source. A range on a skipped clip is not heard. A range that ends after the video of the plan is cut there, with a warning.
-- Sound follows the picture: across a dissolve the two clips crossfade, and a `fade_in`, `fade_out` or `dip` fades the sound too. Both edges of a range have a 0.1 s fade.
+- The stretch belongs to its clip: it is heard wherever the final layout has the clip (the frame rate of the preview moves it), and a skipped clip takes its sound with it. A stretch that reaches the end of the clip reaches the end of what is shown. One that goes beyond its clip (a plan edited by hand: `--render-only` does not run the editing rules) is cut at the edges of the clip, with a warning.
+- Sound follows the picture: across a dissolve the two clips crossfade, and a `fade_in`, `fade_out` or `dip` of the video fades the sound too. The clip's own `fade_in` and `fade_out` apply on top; each end of a stretch fades for at least 0.1 s (where two ramps meet, the lower one wins). So two heard clips on a hard cut dip briefly at the cut.
 - Photos and clips without an audio stream are silent. A source whose sound cannot be read is silent there, with a warning, and the render goes on. An audio stream that starts later than its video stays in sync with it.
-- Only the pieces inside a range are decoded (FFmpeg, stereo at the output sample rate) and added into one temporary track as long as the video, kept on disk. The segments, the blocks and their cache do not change.
-- The last assembly pass mixes the track with the music, which is ducked under it (section 9), and a limiter holds the peaks. When no sound is heard (no ranges, volume 0, silent clips) the pass is the same as without the block.
-- `render_report.json` and the preview report have a `clip_audio` block: the number of ranges, the seconds actually heard and the sources whose sound failed (`null` without ranges).
+- Only the heard stretches are decoded (FFmpeg, stereo at the output sample rate) and added into one temporary track as long as the video, kept on disk. The segments, the blocks and their cache do not change.
+- The last assembly pass mixes the track with the music, which is ducked under it (section 9), and a limiter holds the peaks. When no sound is heard (no `audio`, volume 0, clips without an audio stream) the pass is the same as for a plan without sound.
+- `render_report.json` and the preview report have a `clip_audio` block: the number of clips with `audio`, the seconds actually heard and the sources whose sound failed (`null` when no clip has it).
 
 #### Transitions (dissolves and cuts)
 
@@ -527,7 +528,7 @@ At the end of rendering `<workdir>/render_report.json` records planned and obtai
 - `--music` is optional: without music the file still has a silent AAC track, so players and FFprobe checks behave the same.
 - Milestone 1: background adapted to the video's duration, with fade-in and fade-out. Longer track: cut with a final fade-out. Shorter track: loop with crossfade and a warning in the log.
 - From U1 and U2 (D6 of `UI-SPEC.md`): the plan's `music` block holds several tracks in order, each with its parts (`start`, `end`, `muted`, `fade_in`, `fade_out`), and a global `offset` (positive: the music starts later; negative: it skips the beginning). Paths are relative to the music root (`music_dir`, `/music` in the compose file); `--music` accepts a path relative to it, and an absolute path under it stays valid. The music beyond the end of the video is cut, with a fade-out as long as the final `fade_out` effect, or the default without one. A plan without a `music` block uses `--music` as above, so a single unchanged track behaves as in Milestone 1.
-- **Ducking:** where the sound of a clip is heard, the music gain goes down to `1 - (1 - 0.25) * min(volume, 1)`: 25% at volume 1 or more, unchanged at volume 0. The 0.5 s ramp ends where the sound starts and begins again where it stops; where two ramps overlap, the lower gain wins. The level, the ramp, the fade of the ranges and the limiter are in the render configuration: initial values, to tune by ear on real videos.
+- **Ducking:** where the sound of a clip is heard, the music gain goes down to `1 - (1 - 0.25) * min(volume, 1)`: 25% at volume 1 or more, unchanged at volume 0. The 0.5 s ramp ends where the sound starts and begins again where it stops; where two ramps overlap, the lower gain wins. The level, the ramp, the shortest fade of a clip's sound and the limiter are in the render configuration: initial values, to tune by ear on real videos.
 - Milestone 3: `librosa` for beats and sections, cut alignment, duration adaptation. No frequent cuts in quiet moments.
 
 ### 10. Cache
@@ -737,7 +738,7 @@ Implemented (E2):
 - blind variant mapping not present in the report before the ratings.
 
 ### Milestone 3 — Music-driven editing
-Beat tracking, more refined transitions, duration adaptation, alignment of narrative section boundaries to music sections (energetic Opening, Closing on the outro), and the "Video audio" lane of the editor (D5 of `UI-SPEC.md`; the `audio` block of the plan and the original audio in the render are already done).
+Beat tracking, more refined transitions, duration adaptation, and alignment of narrative section boundaries to music sections (energetic Opening, Closing on the outro). The original audio of the clips, in the render and in the editor, is already done.
 
 ### Milestone 4 — Review
 Replaced by the interactive editor of `UI-SPEC.md` (steps U1–U8): reviewing, excluding and editing the plan happen there.
