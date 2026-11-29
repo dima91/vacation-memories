@@ -198,6 +198,16 @@ class TestSavingThePlan:
         _, _, after = editor.client.get(f"/api/projects/{trip}/plan")
         assert after["revision"] == current["revision"]  # nothing was written
 
+    def test_the_sound_is_cut_at_the_end_of_the_video(self, editor, trip):
+        # The editor places the ranges on its own seconds, which can pass the server's frames by a little.
+        _, _, current = editor.client.get(f"/api/projects/{trip}/plan")
+        plan, end = json.loads(json.dumps(current["plan"])), current["duration"]
+        plan["audio"] = {"ranges": [{"start": end - 2, "end": end + 0.02, "volume": 1.0, "origin": "user"},
+                                    {"start": end + 0.5, "end": end + 1, "volume": 1.0, "origin": "user"}]}
+        status, _, saved = editor.client.put(f"/api/projects/{trip}/plan", plan, {"If-Match": current["revision"]})
+        assert status == 200, saved
+        assert [(r["start"], r["end"]) for r in saved["plan"]["audio"]["ranges"]] == [(end - 2, pytest.approx(end))]
+
     def test_a_plan_with_an_unknown_key_is_rejected_with_its_place(self, editor, trip):
         _, _, current = editor.client.get(f"/api/projects/{trip}/plan")
         plan, _ = self.modified(current["plan"], colour="red")

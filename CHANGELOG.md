@@ -15,7 +15,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - Edit plan `schema_version: 3` with the `audio` block: the stretches of the timeline where the sound of the clips is
   heard, written by the planner. A schema 2 plan is read as it is.
 - The render and the full preview play the original sound in those stretches, following dissolves and fades, with the
-  music lowered under it. The report has a `clip_audio` block. The editor has no control over the stretches yet.
+  music lowered under it. The report has a `clip_audio` block. The editor has no control over the stretches yet, but its
+  edits move them with the clips: a moved clip keeps its sound, a removed one takes it away.
 
 ## [0.2.0] - 2026-11-15
 

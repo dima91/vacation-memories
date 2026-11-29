@@ -4,10 +4,11 @@
 //
 // What an edit changes in the transitions is settled here only as far as it must for the plan to stay saveable: an
 // effect that no longer fits its clip is shortened or removed, the dissolve of a clip that has no clip before it goes.
-import type { CatalogItem, Effect, EffectType, Exclusion, Plan, PlanElement } from "../api/types";
+// The sound of the clips follows them the same way (`followClips`).
+import type { AudioRange, CatalogItem, Effect, EffectType, Exclusion, Plan, PlanElement } from "../api/types";
 import { STEP, snap } from "./drag";
 import type { Range } from "./limits";
-import { clamp } from "./timeline";
+import { clamp, computedStarts } from "./timeline";
 
 export const MIN_EFFECT_SECONDS = 0.2;
 export const PHOTO_FALLBACK_SECONDS = 3;
@@ -223,10 +224,64 @@ export function lostEffects(before: Plan, after: Plan): number {
   return lost;
 }
 
-/** The end of every edit: the transitions settled, and the destination times (the server's) dropped until it computes them again. */
+const EDGE_SECONDS = 0.05; // under a frame at 24 fps: a range this close to the edge of a clip reaches it
+/** `AUDIO_MIN_RANGE_SECONDS`: what the planner leaves out as too short to be heard as a sound of its own. */
+const AUDIO_MIN_SECONDS = 0.5;
+
+const sameRange = (a: AudioRange, b: AudioRange | undefined): boolean =>
+  b !== undefined && sameSeconds(a.start, b.start) && sameSeconds(a.end, b.end) && a.volume === b.volume && a.origin === b.origin;
+
+/**
+ * The sound of the clips after an edit of `previous` that gave `plan`: every range stays on the clips it was heard on, at the same
+ * seconds of their videos, wherever they are now. A clip that is gone takes its sound with it, a clip heard up to an edge is heard
+ * up to its new edge, photos are silent. Pieces that touch again become one range; where two ranges come to overlap, the later
+ * starts where the earlier ends.
+ */
+function followClips(plan: Plan, previous: Plan): Plan {
+  const ranges = plan.audio?.ranges ?? [];
+  if (ranges.length === 0) return plan;
+  const was = computedStarts(previous.elements);
+  const now = computedStarts(plan.elements);
+  const position = new Map(plan.elements.map((element, index) => [element.id, index]));
+  const pieces: AudioRange[] = [];
+  for (const range of ranges) {
+    previous.elements.forEach((old, index) => {
+      const at = position.get(old.id);
+      const clip = at === undefined ? undefined : plan.elements[at];
+      if (at === undefined || old.type !== "video" || clip?.type !== "video") return;
+      const shown = was[index] ?? 0;
+      const low = Math.max(range.start, shown);
+      const high = Math.min(range.end, shown + old.duration);
+      if (high - low <= TOLERANCE) return;
+      const first = clip.start ?? 0;
+      const last = first + clip.duration;
+      const begin = low - shown <= EDGE_SECONDS ? first : Math.max((old.start ?? 0) + low - shown, first);
+      const end = shown + old.duration - high <= EDGE_SECONDS ? last : Math.min((old.start ?? 0) + high - shown, last);
+      if (end - begin <= TOLERANCE) return;
+      const offset = (now[at] ?? 0) - first;
+      pieces.push({ ...range, start: round6(begin + offset), end: round6(end + offset) });
+    });
+  }
+  const merged: AudioRange[] = [];
+  for (const piece of pieces.sort((a, b) => a.start - b.start)) {
+    const last = merged[merged.length - 1];
+    const alike = last !== undefined && piece.volume === last.volume && piece.origin === last.origin;
+    if (last && alike && piece.start <= last.end + TOLERANCE) merged[merged.length - 1] = { ...last, end: Math.max(last.end, piece.end) };
+    else if (last && piece.start < last.end) { if (piece.end > last.end + TOLERANCE) merged.push({ ...piece, start: last.end }); }
+    else merged.push(piece);
+  }
+  const kept = merged.filter((range) => range.end - range.start >= AUDIO_MIN_SECONDS - TOLERANCE);
+  if (kept.length === ranges.length && kept.every((range, index) => sameRange(range, ranges[index]))) return plan;
+  return { ...plan, audio: { ...plan.audio, ranges: kept } };
+}
+
+/**
+ * The end of every edit: the transitions settled, the sound moved with the clips, and the destination times (the server's) dropped
+ * until it computes them again.
+ */
 export function conclude(plan: Plan, previous: Plan, minimum: number): Plan {
   const settled = settle(plan, previous, minimum);
-  return { ...settled, elements: settled.elements.map(({ timestamp: _server, ...element }) => element) };
+  return followClips({ ...settled, elements: settled.elements.map(({ timestamp: _server, ...element }) => element) }, previous);
 }
 
 // --- the edits -------------------------------------------------------------------------------------------------------

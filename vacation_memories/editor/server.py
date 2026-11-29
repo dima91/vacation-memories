@@ -15,6 +15,7 @@ import mimetypes
 import re
 import threading
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import replace
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -43,6 +44,7 @@ from vacation_memories.planning.edit_plan import (
     FADE_IN,
     FADE_OUT,
     VIDEO,
+    AudioPlan,
     EdgeFades,
     EditPlan,
     OutputSpec,
@@ -54,6 +56,7 @@ from vacation_memories.planning.edit_plan import (
     save_plan,
 )
 from vacation_memories.planning.plan_rules import check_plan, plan_duration, plan_limits
+from vacation_memories.rendering.clip_audio import clip_ranges
 from vacation_memories.rendering.music import MusicError, music_track_duration
 from vacation_memories.rendering.render_config import RenderConfig
 
@@ -326,6 +329,10 @@ class EditorApp:
                 plan = plan_from_dict(body, fades=self._fades())
             except PlanError as error:
                 raise bad_request("invalid_plan", str(error), field=plan_error_field(str(error))) from None
+            if plan.audio is not None:
+                # The editor places the sound on its seconds, not on the frames: the end may pass the video by a little.
+                ranges, _ = clip_ranges(plan.audio.ranges, plan_duration(plan, self.rules))
+                plan = replace(plan, audio=AudioPlan(ranges))
             violations = check_plan(plan, self.rules, media_durations=self._media_durations(project),
                                     track_durations=self._track_durations(plan))
             if violations:
