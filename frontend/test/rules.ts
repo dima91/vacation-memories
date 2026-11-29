@@ -3,16 +3,20 @@ import type { Plan } from "../src/api/types";
 
 const TOL = 1e-3;
 
-/** The sound rules of `check_plan`: ranges in order and apart, inside the video, the user's at least half a second long. */
-export function soundViolations(plan: Plan, videoSeconds: number): string[] {
+/** The sound rules of `check_plan`: inside its clip, at most 1.5, fades that fit, the user's at least half a second long. */
+export function soundViolations(plan: Plan): string[] {
   const found: string[] = [];
-  let previousEnd = 0;
-  (plan.audio?.ranges ?? []).forEach((range, number) => {
-    if (range.start < previousEnd - TOL) found.push(`audio.ranges[${number}]: overlaps the range before`);
-    previousEnd = Math.max(previousEnd, range.end);
-    if (range.end > videoSeconds + TOL) found.push(`audio.ranges[${number}]: ends after the video (${videoSeconds} s)`);
-    if (range.origin === "user" && range.end - range.start < 0.5 - TOL) found.push(`audio.ranges[${number}]: shorter than half a second`);
-  });
+  for (const element of plan.elements) {
+    const sound = element.audio;
+    if (!sound) continue;
+    const here = `${element.id}.audio`;
+    const length = sound.end - sound.start;
+    if (element.type !== "video") found.push(`${here}: only a video has sound`);
+    if (sound.start < (element.start ?? 0) - TOL || sound.end > (element.end ?? 0) + TOL || length <= 0) found.push(`${here}: outside the clip`);
+    if (sound.volume < 0 || sound.volume > 1.5 + TOL) found.push(`${here}: volume`);
+    if (sound.fade_in < 0 || sound.fade_out < 0 || sound.fade_in + sound.fade_out > length + TOL) found.push(`${here}: the fades do not fit`);
+    if (sound.origin === "user" && length < 0.5 - TOL) found.push(`${here}: shorter than half a second`);
+  }
   return found;
 }
 

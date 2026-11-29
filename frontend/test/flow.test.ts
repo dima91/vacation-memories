@@ -4,7 +4,9 @@ import { projectFromHash } from "../src/App";
 import { ApiFailure, failureFrom, urls } from "../src/api/client";
 import { chooseView } from "../src/screens/ProjectScreen";
 import { aiChoiceBody } from "../src/screens/SettingsScreen";
-import { clone, projectNew, projectPlanned } from "./fixtures";
+import { canUndoSession, sessionReducer, shown, startSession } from "../src/lib/session";
+import { disableSound, enableSound } from "../src/lib/soundEdit";
+import { clone, planDocument, projectNew, projectPlanned } from "./fixtures";
 
 test("the project is in the address", () => {
   assert.equal(projectFromHash("#/p/vacation-1b24e0c1"), "vacation-1b24e0c1");
@@ -50,4 +52,16 @@ test("the notice about the AI says what is missing", () => {
   assert.equal(aiChoiceBody("model_missing"), "ai.choice.model_missing");
   assert.equal(aiChoiceBody("ollama_unreachable"), "ai.choice.unreachable");
   assert.equal(aiChoiceBody(""), "ai.choice.body");
+});
+
+test("silencing a clip is one step of the history, and undo brings its sound back", () => {
+  const moment = planDocument.plan.elements.find((element) => element.type === "video")!;
+  const heard = enableSound(planDocument.plan, moment.id);
+  const start = startSession({ ...planDocument, plan: heard });
+  const silenced = sessionReducer(start, { type: "edit", plan: disableSound(heard, moment.id) });
+  assert.equal(shown(silenced).plan.elements.find((element) => element.id === moment.id)?.audio, undefined);
+  assert.ok(canUndoSession(silenced));
+  const back = sessionReducer(silenced, { type: "undo" });
+  assert.deepEqual(shown(back).plan, heard);
+  assert.ok(!canUndoSession(back), "one step");
 });

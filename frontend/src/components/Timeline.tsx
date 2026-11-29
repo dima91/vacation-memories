@@ -1,11 +1,12 @@
-// The final timeline (section 12): two lanes on one time axis, the ruler, zoom and scrolling, with the clips,
+// The final timeline (section 12): three lanes on one time axis, the ruler, zoom and scrolling, with the clips,
 // their transitions and the music laid out from the plan. Clips are reordered by dragging, items of the Media panel are
 // dropped on the lane, and the duration of a selected photo is changed with its two handles (U5). The transitions are
 // dragged onto the clips, moved, resized with their two handles or with the arrows; the tracks of the music lane are
 // reordered by their name, cut at the playhead, and shifted by dragging the body of a part or with the arrows (U6).
+// Between the clips and the music, the sound of each video: what is heard, and the handles of its edges.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type PointerEvent } from "react";
 import { urls } from "../api/client";
-import type { Effect, EffectType, PlanDocument, PlanElement, Waveform } from "../api/types";
+import type { Catalog, CatalogVideo, Effect, EffectType, PlanDocument, PlanElement, Waveform } from "../api/types";
 import { useI18n, type MessageKey } from "../i18n";
 import { DRAG_TYPE, beginDrag, currentDrag, decodePayload, encodePayload, endDrag, isMusicDrag, isTransitionDrag, type DragPayload } from "../lib/dnd";
 import { insertionSlot, isNoopSlot, slotX, valueFromDrag, valueFromKey } from "../lib/drag";
@@ -17,7 +18,7 @@ import { mergeableWith } from "../lib/planEdit";
 import type { Selection } from "../lib/selection";
 import {
   MAX_ZOOM, MIN_ZOOM, ZOOM_STEP, clipRects, clampZoom, contentWidth, musicSlots, peaksBetween, pixelsPerSecond,
-  scrollAfterZoom, scrollByPage, scrollToReveal, stepPlayhead, tickTimes, timeAtPointer, timeToX, windowSeconds, xToTime, zoomAfterWheel, type MusicSlot, type View,
+  scrollAfterZoom, scrollByPage, scrollToReveal, soundPeaks, stepPlayhead, tickTimes, timeAtPointer, timeToX, windowSeconds, xToTime, zoomAfterWheel, type MusicSlot, type View,
 } from "../lib/timeline";
 import type { EditActions } from "./editing";
 import { Handle } from "./Handle";
@@ -26,6 +27,9 @@ import { ChevronLeftIcon, ChevronRightIcon, LinkIcon } from "./icons";
 interface Props {
   projectId: string;
   document: PlanDocument;
+  catalog: Catalog;
+  /** The sound of the videos, by their media id: `null` when it could not be read, absent while it loads. */
+  sounds: ReadonlyMap<string, Waveform | null>;
   waveforms: ReadonlyMap<string, Waveform | null>;
   selection: Selection;
   playhead: number;
@@ -49,7 +53,7 @@ export function WaveformBars({ peaks }: { peaks: readonly number[] }) {
   );
 }
 
-export function Timeline({ projectId, document: doc, waveforms, selection, playhead, actions, onSelect, onSeek }: Props) {
+export function Timeline({ projectId, document: doc, catalog, sounds, waveforms, selection, playhead, actions, onSelect, onSeek }: Props) {
   const { t, format } = useI18n();
   const { plan } = doc;
   const total = doc.duration;
@@ -68,6 +72,7 @@ export function Timeline({ projectId, document: doc, waveforms, selection, playh
   const view: View = { window: windowSeconds(showAllMusic ? Math.max(total, musicEnd) : total), zoom, width };
   const pps = pixelsPerSecond(view);
   const rects = clipRects(plan.elements, view);
+  const videos = new Map(catalog.videos.map((video) => [video.source, video]));
 
   useLayoutEffect(() => {
     const element = viewportRef.current;
@@ -245,6 +250,7 @@ export function Timeline({ projectId, document: doc, waveforms, selection, playh
         <div className="timeline__labels" aria-hidden="true">
           <div className="timeline__label timeline__label--ruler" />
           <div className="timeline__label timeline__label--clips">{t("timeline.lane.clips")}</div>
+          <div className="timeline__label timeline__label--sound">{t("timeline.lane.sound")}</div>
           <div className="timeline__label timeline__label--music">{t("timeline.lane.music")}</div>
         </div>
 
@@ -270,6 +276,17 @@ export function Timeline({ projectId, document: doc, waveforms, selection, playh
                   onSelect={onSelect} onDragEnd={() => setMark(null)} />;
               })}
               {mark !== null ? <div className="insertion" style={{ left: slotX(rects, mark) }} aria-hidden="true" /> : null}
+            </div>
+
+            <div className="lane lane--sound" role="list" aria-label={t("timeline.soundLane")}>
+              {plan.elements.map((element, index) => {
+                const rect = rects[index];
+                if (!rect || element.type !== "video") return null;
+                const video = videos.get(element.source);
+                return <SoundView key={element.id} element={element} position={index + 1} left={rect.x} width={rect.width} pps={pps}
+                  video={video} waveform={video ? sounds.get(video.media) : undefined} minLength={doc.limits.audio.min_length}
+                  selected={selection.kind === "sound" && selection.element === element.id} actions={actions} onSelect={onSelect} />;
+              })}
             </div>
 
             <div className="lane lane--music" role="list" aria-label={t("timeline.musicLane")} onDragOver={onMusicOver} onDrop={onMusicDrop} onDragLeave={onMusicLeave}>
@@ -468,6 +485,64 @@ function EffectHandles({ effect, room, minimum, pps, actions }: { effect: Effect
         min={endFixed ? end : effect.offset + minimum} max={endFixed ? end : room.end} valueText={at(end)} disabled={endFixed}
         scale={() => pps} onChange={(value) => actions.setEffectEdge(effect.id, "end", value)} onCommit={actions.seal} />
     </>
+  );
+}
+
+interface SoundProps {
+  element: PlanElement;
+  position: number;
+  left: number;
+  width: number;
+  pps: number;
+  video: CatalogVideo | undefined;
+  waveform: Waveform | null | undefined;
+  minLength: number;
+  selected: boolean;
+  actions: EditActions;
+  onSelect: (selection: Selection) => void;
+}
+
+/**
+ * The sound under a video clip: the bars of its stretch of the video, with what is heard in color and its fades as
+ * ramps. It is selected apart from the clip; the selected one has the handles of the two edges of what is heard.
+ */
+function SoundView({ element, position, left, width, pps, video, waveform, minLength, selected, actions, onSelect }: SoundProps) {
+  const { t, format } = useI18n();
+  const from = element.start ?? 0;
+  const to = element.end ?? from;
+  const audio = element.audio;
+  if (video?.has_audio === false) {
+    return <div className="snd snd--none" style={{ left, width }} role="listitem"><span className="snd__none">{t("sound.none")}</span></div>;
+  }
+  const bars = (start: number, end: number) => (waveform ? <WaveformBars peaks={soundPeaks(waveform.peaks, waveform.duration, start, end)} /> : null);
+  const label = audio
+    ? t("timeline.sound.heard", { position, volume: Math.round(audio.volume * 100) })
+    : t("timeline.sound.silent", { position });
+  const handles = selected && audio && !actions.readOnly;
+  return (
+    <div className="snd" style={{ left, width }} role="listitem">
+      <button type="button" className={`snd__body${selected ? " is-selected" : ""}`} aria-pressed={selected} aria-label={label}
+        onClick={() => onSelect({ kind: "sound", element: element.id })}>
+        {bars(from, to)}
+        {audio ? (
+          <span className="snd__heard" style={{ left: (audio.start - from) * pps, width: (audio.end - audio.start) * pps }} aria-hidden="true">
+            {bars(audio.start, audio.end)}
+            {audio.fade_in > 0 ? <span className="snd__fade snd__fade--in" style={{ width: audio.fade_in * pps }} /> : null}
+            {audio.fade_out > 0 ? <span className="snd__fade snd__fade--out" style={{ width: audio.fade_out * pps }} /> : null}
+          </span>
+        ) : null}
+      </button>
+      {handles ? (
+        <>
+          <Handle className="handle handle--bar" style={{ left: (audio.start - from) * pps }} label={t("sound.handleStart")} value={audio.start}
+            min={from} max={Math.max(from, audio.end - minLength)} valueText={format.seconds(audio.start - from)} scale={() => pps}
+            onChange={(value) => actions.setSoundEdge(element.id, "start", value)} onCommit={actions.seal} />
+          <Handle className="handle handle--bar" style={{ left: (audio.end - from) * pps }} label={t("sound.handleEnd")} value={audio.end}
+            min={Math.min(to, audio.start + minLength)} max={to} valueText={format.seconds(audio.end - from)} scale={() => pps}
+            onChange={(value) => actions.setSoundEdge(element.id, "end", value)} onCommit={actions.seal} />
+        </>
+      ) : null}
+    </div>
   );
 }
 

@@ -21,6 +21,7 @@ import { accessibleName, all, parseHtml, type HtmlNode } from "./dom";
 import { aiAvailable, catalog, clone, folders, planDocument, projectNew, projectPlanned, projectRendered, waveform } from "./fixtures";
 
 const waveforms = new Map([["brano.wav", waveform]]);
+const sounds = new Map(catalog.videos.map((video) => [video.media, waveform] as const));
 const noop = () => undefined;
 
 const NEEDS_NAME = ["button", "input", "select", "textarea", "video", "summary"];
@@ -54,7 +55,7 @@ export function auditHtml(html: string, where: string): HtmlNode {
 const render = (element: ReactElement): string => renderToStaticMarkup(element);
 
 const detail = (selection: Selection, overrides: Partial<DetailProps> = {}): ReactElement => (
-  <DetailPanel projectId={projectPlanned.id} project={projectPlanned} document={planDocument} catalog={catalog} waveforms={waveforms}
+  <DetailPanel projectId={projectPlanned.id} project={projectPlanned} document={planDocument} catalog={catalog} waveforms={waveforms} sounds={sounds}
     selection={selection} playhead={3} seekVersion={0} job={null} collapsed={false} actions={editable} render={rendering} playerRef={createRef<HTMLVideoElement>()}
     onTime={noop} onSelect={noop} onToggle={noop} {...overrides} />
 );
@@ -160,7 +161,7 @@ test("the whole-timeline summary shows duration against the request, the counts 
 });
 
 test("the timeline: ruler as a slider, clips and parts as named buttons, legend F and V", () => {
-  const html = render(<Timeline projectId={projectPlanned.id} document={planDocument} waveforms={waveforms} selection={NO_SELECTION}
+  const html = render(<Timeline projectId={projectPlanned.id} document={planDocument} catalog={catalog} sounds={sounds} waveforms={waveforms} selection={NO_SELECTION}
     playhead={12} actions={editable} onSelect={noop} onSeek={noop} />);
   const root = auditHtml(html, "timeline");
   const ruler = all(root, (node) => node.attrs.role === "slider" && node.attrs.class === "ruler")[0];
@@ -180,7 +181,7 @@ test("an empty timeline says so", () => {
   empty.plan.elements = [];
   empty.plan.music = undefined;
   empty.duration = 0;
-  const html = render(<Timeline projectId="p" document={empty} waveforms={new Map()} selection={NO_SELECTION} playhead={0} actions={editable} onSelect={noop} onSeek={noop} />);
+  const html = render(<Timeline projectId="p" document={empty} catalog={catalog} sounds={sounds} waveforms={new Map()} selection={NO_SELECTION} playhead={0} actions={editable} onSelect={noop} onSeek={noop} />);
   auditHtml(html, "empty timeline");
   assert.match(html, /La timeline è vuota/);
   assert.match(html, /Nessuna musica\. Trascina qui un brano/);
@@ -204,7 +205,7 @@ test("the progress screen renders before the first poll answers", () => {
 const firstPhoto = planDocument.plan.elements.find((element) => element.type === "photo")!;
 const firstMoment = planDocument.plan.elements.find((element) => element.type === "video")!;
 const timelineWith = (selection: Selection, actions = editable) => render(
-  <Timeline projectId={projectPlanned.id} document={planDocument} waveforms={waveforms} selection={selection} playhead={0}
+  <Timeline projectId={projectPlanned.id} document={planDocument} catalog={catalog} sounds={sounds} waveforms={waveforms} selection={selection} playhead={0}
     actions={actions} onSelect={noop} onSeek={noop} />);
 
 test("a selected photo shows two handles that announce its duration and its limits", () => {
@@ -415,7 +416,7 @@ test("a part of the music is a named button; the plan without music has no part 
   assert.match(timelineWith(NO_SELECTION), /Taglia la musica qui/);
   const bare = clone(planDocument);
   bare.plan.music = undefined;
-  const html = render(<Timeline projectId="p" document={bare} waveforms={new Map()} selection={NO_SELECTION} playhead={0} actions={editable} onSelect={noop} onSeek={noop} />);
+  const html = render(<Timeline projectId="p" document={bare} catalog={catalog} sounds={sounds} waveforms={new Map()} selection={NO_SELECTION} playhead={0} actions={editable} onSelect={noop} onSeek={noop} />);
   auditHtml(html, "music lane without music");
   assert.doesNotMatch(html, /Taglia la musica qui|track__tab/);
 });
@@ -425,7 +426,7 @@ test("the cut of the music is off where the playhead is not on a part, and in a 
     const root = parseHtml(html);
     return all(root, (node) => node.tag === "button" && accessibleName(node, root) === "Taglia la musica qui")[0];
   };
-  const at = (time: number, actions = editable) => render(<Timeline projectId="p" document={planDocument} waveforms={waveforms} selection={NO_SELECTION} playhead={time} actions={actions} onSelect={noop} onSeek={noop} />);
+  const at = (time: number, actions = editable) => render(<Timeline projectId="p" document={planDocument} catalog={catalog} sounds={sounds} waveforms={waveforms} selection={NO_SELECTION} playhead={time} actions={actions} onSelect={noop} onSeek={noop} />);
   assert.ok(!("disabled" in (cutButton(at(5))?.attrs ?? { disabled: "" })));
   assert.ok("disabled" in (cutButton(at(25))?.attrs ?? {}), "the music ends at 20 s");
   assert.ok("disabled" in (cutButton(at(5, readOnly))?.attrs ?? {}));
@@ -707,4 +708,86 @@ test("the settings form has the automatic preview option with its hint", () => {
   off.settings.auto_preview = false;
   const offRoot = parseHtml(render(<SettingsForm project={off} mode="edit" onSaved={noop} onStarted={noop} ai={aiAvailable} tracks={[]} />));
   assert.ok(!("checked" in all(offRoot, (node) => node.attrs.id === "s-auto-preview")[0]!.attrs));
+});
+
+// --- the sound of the clips (the "Video audio" lane) ---
+
+/** The plan of the fixture with its first moment heard (seconds 1 to 5 of the clip, at 80%), on a video that has sound. */
+function withSound(has: boolean | null = true) {
+  const document = clone(planDocument);
+  const clip = document.plan.elements.find((element) => element.type === "video")!;
+  const from = clip.start ?? 0;
+  clip.audio = { start: from + 1, end: from + 3, volume: 0.8, fade_in: 0.5, fade_out: 0, origin: "user" };
+  const library = clone(catalog);
+  for (const video of library.videos) video.has_audio = has;
+  return { document, library, clip };
+}
+
+const soundTimeline = (selection: Selection, options: { actions?: typeof editable; has?: boolean; document?: typeof planDocument; known?: boolean } = {}) => {
+  const { document, library } = withSound(options.has ?? true);
+  return render(<Timeline projectId="p" document={options.document ?? document} catalog={library} sounds={options.known === false ? new Map() : sounds}
+    waveforms={waveforms} selection={selection} playhead={0} actions={options.actions ?? editable} onSelect={noop} onSeek={noop} />);
+};
+
+const soundButtons = (root: HtmlNode) => all(root, (node) => node.tag === "button" && (node.attrs.class ?? "").startsWith("snd__body"));
+const namesOf = (root: HtmlNode, role: string) => all(root, (node) => node.attrs.role === role).map((node) => accessibleName(node, root));
+
+test("the sound lane has a named button under every video, which says whether the clip is heard", () => {
+  const root = auditHtml(soundTimeline(NO_SELECTION), "sound lane");
+  const videos = planDocument.plan.elements.filter((element) => element.type === "video").length;
+  const names = soundButtons(root).map((button) => accessibleName(button, root));
+  assert.equal(names.length, videos);
+  assert.match(names[0]!, /^Audio della clip \d+: volume 80%$/);
+  assert.ok(names.slice(1).every((name) => /disattivato$/.test(name)));
+  assert.equal(all(root, (node) => node.attrs.role === "list" && node.attrs["aria-label"] === "Audio delle clip").length, 1);
+});
+
+test("a video without sound says so and cannot be selected", () => {
+  const html = soundTimeline(NO_SELECTION, { has: false });
+  const root = auditHtml(html, "sound lane without sound");
+  assert.equal(soundButtons(root).length, 0);
+  assert.match(html, /Senza audio/);
+});
+
+test("the sound of a clip stays selectable while its waveform is not there", () => {
+  const root = auditHtml(soundTimeline(NO_SELECTION, { known: false }), "sound lane while loading");
+  assert.ok(soundButtons(root).length > 0);
+  assert.equal(all(root, (node) => (node.attrs.class ?? "") === "snd__heard").length, 1, "the heard stretch is drawn all the same");
+});
+
+test("a selected sound has two named handles for the edges of what is heard, unless the plan is read-only or the clip silent", () => {
+  const { clip } = withSound();
+  const selection: Selection = { kind: "sound", element: clip.id };
+  const root = auditHtml(soundTimeline(selection), "selected sound");
+  const handles = namesOf(root, "separator").filter((name) => name.includes("audio"));
+  assert.deepEqual(handles, ["Inizio dell'audio", "Fine dell'audio"]);
+  assert.equal(namesOf(parseHtml(soundTimeline(selection, { actions: readOnly })), "separator").filter((name) => name.includes("audio")).length, 0);
+  const silent = clone(planDocument);
+  assert.equal(namesOf(parseHtml(soundTimeline(selection, { document: silent })), "separator").filter((name) => name.includes("audio")).length, 0);
+});
+
+test("the Detail panel of a heard clip has the preview, the volume, both fades and the button that silences it", () => {
+  const { document, library, clip } = withSound();
+  const html = render(detail({ kind: "sound", element: clip.id }, { document, catalog: library }));
+  const root = auditHtml(html, "sound detail");
+  const sliders = all(root, (node) => node.tag === "input" && node.attrs.type === "range");
+  assert.deepEqual(sliders.map((slider) => accessibleName(slider, root)), ["Volume", "Fade-in", "Fade-out"]);
+  assert.deepEqual([sliders[0]!.attrs.min, sliders[0]!.attrs.max, sliders[0]!.attrs.step, sliders[0]!.attrs.value], ["0", "150", "10", "80"]);
+  assert.deepEqual([sliders[1]!.attrs.max, sliders[2]!.attrs.max], ["2", "1.5"], "a fade goes as far as the other one leaves");
+  assert.equal(all(root, (node) => node.tag === "video").length, 1);
+  assert.ok(buttonNames(root).includes("Disattiva audio"));
+  assert.match(html, /Audio della clip/);
+  const locked = auditHtml(render(detail({ kind: "sound", element: clip.id }, { document, catalog: library, actions: readOnly })), "read-only sound");
+  assert.equal(all(locked, (node) => node.tag === "input").length, 0);
+});
+
+test("the Detail panel of a silent clip offers to turn its sound on, and not on a video without sound", () => {
+  const { library, clip } = withSound();
+  const root = auditHtml(render(detail({ kind: "sound", element: clip.id }, { catalog: library })), "silent sound");
+  assert.ok(buttonNames(root).includes("Attiva audio"));
+  assert.equal(all(root, (node) => node.tag === "input").length, 0);
+  const none = withSound(false);
+  const html = render(detail({ kind: "sound", element: clip.id }, { catalog: none.library }));
+  assert.ok(!buttonNames(parseHtml(html)).includes("Attiva audio"));
+  assert.match(html, /Senza audio/);
 });

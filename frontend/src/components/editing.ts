@@ -27,6 +27,15 @@ export interface EditActions {
   setEdge(id: string, edge: "start" | "end", value: number): void;
   /** Ends a gesture (a drag, a slider): what it changed is one step of the history. */
   seal(): void;
+
+  // --- the sound of the clips ---
+  /** The whole clip heard at volume 1. */
+  enableSound(id: string): void;
+  disableSound(id: string): void;
+  /** One edge of the heard stretch, in seconds of the video. */
+  setSoundEdge(id: string, edge: "start" | "end", value: number): void;
+  setSoundVolume(id: string, volume: number): void;
+  setSoundFade(id: string, which: "in" | "out", seconds: number): void;
   /** Something dropped on the timeline at a slot. */
   drop(payload: DragPayload, slot: number): void;
 

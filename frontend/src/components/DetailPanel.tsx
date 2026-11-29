@@ -15,7 +15,7 @@ import { durationDeviation, findElement, planStats, positionOf } from "../lib/pl
 import { mergeableWith } from "../lib/planEdit";
 import type { Selection } from "../lib/selection";
 import { isRunning, latestJob, outcomeOf, partialOf, renderUsesOlderPlan } from "../lib/render";
-import { clamp, clipAt, clipStart } from "../lib/timeline";
+import { clamp, clipAt, clipStart, soundPeaks } from "../lib/timeline";
 import type { EditActions } from "./editing";
 import { ChevronLeftIcon, ChevronRightIcon, CloseIcon } from "./icons";
 import { fileName } from "./MediaPanel";
@@ -29,6 +29,7 @@ export interface DetailProps {
   document: PlanDocument | null;
   catalog: Catalog;
   waveforms: ReadonlyMap<string, Waveform | null>;
+  sounds: ReadonlyMap<string, Waveform | null>; // by the video's media id
   selection: Selection;
   playhead: number;
   seekVersion: number;
@@ -141,15 +142,15 @@ function Head({ kind, title, subtitle }: { kind: string; title: string; subtitle
 const momentLabel = (item: Pick<CatalogItem, "start" | "end">) => `${clock(item.start ?? 0)} – ${clock(item.end ?? 0)}`;
 
 /** A slider of the edit controls: every change goes to the editor, and the gesture is over when the pointer or the key is up. */
-function Slider({ label, value, min, max, text, disabled, onChange, onCommit }: {
-  label: string; value: number; min: number; max: number; text: string; disabled: boolean;
+function Slider({ label, value, min, max, step = 0.1, text, disabled, onChange, onCommit }: {
+  label: string; value: number; min: number; max: number; step?: number; text: string; disabled: boolean;
   onChange: (value: number) => void; onCommit: () => void;
 }) {
   const id = useId();
   return (
     <div className="slider">
       <label htmlFor={id}>{label}</label>
-      <input id={id} type="range" min={min} max={max} step={0.1} value={Math.min(max, Math.max(min, value))} disabled={disabled}
+      <input id={id} type="range" min={min} max={max} step={step} value={Math.min(max, Math.max(min, value))} disabled={disabled}
         aria-valuetext={text} onChange={(event) => onChange(Number(event.target.value))}
         onPointerUp={onCommit} onKeyUp={onCommit} onBlur={onCommit} />
       <output className="num" htmlFor={id}>{text}</output>
@@ -166,26 +167,34 @@ function Buttons({ children }: { children: ReactNode }) {
 /** How long an edit rests before the preview of the clip is asked for again (every request makes a short FFmpeg run). */
 const CLIP_SETTLE_MS = 600;
 
+/** The preview of a clip of the plan, made again after an edit of what it shows or plays. */
+function ClipPlayer({ props, element }: { props: DetailProps; element: PlanElement }) {
+  const { t } = useI18n();
+  const version = useSettled(`${element.start ?? ""}:${element.end ?? ""}:${element.duration}:${JSON.stringify(element.audio ?? null)}`, CLIP_SETTLE_MS);
+  const doc = props.document;
+  const refs = doc?.refs[element.id];
+  if (!doc || !refs) return null;
+  const begin = clipStart(doc.plan.elements, element.id) ?? 0;
+  return <Player key={version} src={urls.clip(props.projectId, refs.clip)} poster={urls.thumb(props.projectId, refs.media, element.type === "video" ? element.start : undefined)}
+    time={clamp(props.playhead - begin, 0, element.duration)} seekVersion={props.seekVersion} offset={begin} label={t("detail.preview")}
+    playerRef={props.playerRef} onTime={props.onTime} />;
+}
+
 function ElementDetail({ props, element }: { props: DetailProps; element: PlanElement }) {
   const i18n = useI18n();
   const { t, format } = i18n;
-  const clipVersion = useSettled(`${element.start ?? ""}:${element.end ?? ""}:${element.duration}`, CLIP_SETTLE_MS);
-  const { document: doc, projectId, catalog } = props;
+  const { document: doc, catalog } = props;
   if (!doc) return null;
   const limits = doc.limits.elements[element.id];
-  const refs = doc.refs[element.id];
   const isVideo = element.type === "video";
   const item = [...catalog.photos, ...catalog.videos.flatMap((video) => video.moments)].find((candidate) => candidate.id === element.id);
-  const begin = clipStart(doc.plan.elements, element.id) ?? 0;
   const duration = durationRange(limits);
   const trim = trimRange(limits, element);
   return (
     <>
       <Head kind={t(isVideo ? "detail.kind.moment" : "detail.kind.photo")} title={fileName(element.source)}
         subtitle={`${t("detail.field.position", { n: positionOf(doc, element.id) })} · ${format.seconds(element.duration)}`} />
-      {refs ? <Player key={clipVersion} src={urls.clip(projectId, refs.clip)} poster={urls.thumb(projectId, refs.media, isVideo ? element.start : undefined)}
-        time={clamp(props.playhead - begin, 0, element.duration)} seekVersion={props.seekVersion} offset={begin} label={t("detail.preview")}
-        playerRef={props.playerRef} onTime={props.onTime} /> : null}
+      <ClipPlayer props={props} element={element} />
       <Scores score={element.score ?? item?.score} />
       <Section title={t("detail.info")}>
         <Facts rows={[
@@ -501,6 +510,65 @@ function EffectDetail({ props, elementId, id }: { props: DetailProps; elementId:
   );
 }
 
+/** The sound of a clip, apart from its picture: how loud, its fades, and the button that silences it or turns it on. */
+function SoundDetail({ props, element }: { props: DetailProps; element: PlanElement }) {
+  const { t, format } = useI18n();
+  const doc = props.document;
+  if (!doc) return null;
+  const { actions } = props;
+  const video = props.catalog.videos.find((entry) => entry.source === element.source);
+  const none = video?.has_audio === false;
+  const waveform = video ? props.sounds.get(video.media) : undefined;
+  const audio = element.audio;
+  const from = element.start ?? 0;
+  const limits = doc.limits.audio;
+  const percent = audio ? Math.round(audio.volume * 100) : 0;
+  const length = audio ? audio.end - audio.start : 0;
+  const room = (other: number) => Math.round(Math.max(0, length - other) * 10) / 10;
+  return (
+    <>
+      <Head kind={t("detail.kind.sound")} title={fileName(element.source)} subtitle={t("detail.field.position", { n: positionOf(doc, element.id) })} />
+      <ClipPlayer props={props} element={element} />
+      {none ? <p className="note">{t("sound.none")}</p> : (
+        <div className="detail__wave">
+          {waveform ? <WaveformBars peaks={soundPeaks(waveform.peaks, waveform.duration, from, element.end ?? from)} />
+            : <p className="empty">{waveform === null ? t("music.waveformFailed") : t("app.loading")}</p>}
+        </div>
+      )}
+      {audio ? (
+        <Section title={t("detail.info")}>
+          <Facts rows={[
+            [t("detail.field.soundStart"), format.seconds(audio.start - from)],
+            [t("detail.field.soundEnd"), format.seconds(audio.end - from)],
+            [t("detail.field.origin"), t(`detail.origin.${audio.origin}` as MessageKey)],
+          ]} />
+        </Section>
+      ) : none ? null : <p className="note">{t("sound.silent")}</p>}
+      {actions.readOnly ? <Section title={t("edit.title")}><p className="note">{t("edit.readOnly")}</p></Section> : audio ? (
+        <Section title={t("edit.title")}>
+          <Slider label={t("sound.volume")} value={percent} min={0} max={Math.round(limits.max_volume * 100)} step={Math.round(limits.step * 100)}
+            text={`${percent}%`} disabled={false} onChange={(value) => actions.setSoundVolume(element.id, value / 100)} onCommit={actions.seal} />
+          <Slider label={t("sound.fadeIn")} value={audio.fade_in} min={0} max={room(audio.fade_out)} text={format.seconds(audio.fade_in)}
+            disabled={room(audio.fade_out) <= 0} onChange={(value) => actions.setSoundFade(element.id, "in", value)} onCommit={actions.seal} />
+          <Slider label={t("sound.fadeOut")} value={audio.fade_out} min={0} max={room(audio.fade_in)} text={format.seconds(audio.fade_out)}
+            disabled={room(audio.fade_in) <= 0} onChange={(value) => actions.setSoundFade(element.id, "out", value)} onCommit={actions.seal} />
+          <p className="help">{t("sound.keys")}</p>
+          <Buttons>
+            <button type="button" className="btn" onClick={() => actions.disableSound(element.id)}>{t("sound.disable")}</button>
+          </Buttons>
+        </Section>
+      ) : none ? null : (
+        <Section title={t("edit.title")}>
+          <Buttons>
+            <button type="button" className="btn btn--primary" onClick={() => actions.enableSound(element.id)}>{t("sound.enable")}</button>
+          </Buttons>
+        </Section>
+      )}
+      <Help text={t("sound.help")} />
+    </>
+  );
+}
+
 function TrackDetail({ props, file }: { props: DetailProps; file: string }) {
   const { t, format } = useI18n();
   const { actions } = props;
@@ -717,6 +785,11 @@ export function DetailPanel(props: DetailProps) {
     case "video": body = <VideoDetail props={props} media={selection.media} />; break;
     case "library": body = <LibraryDetail props={props} type={selection.type} />; break;
     case "effect": body = <EffectDetail props={props} elementId={selection.element} id={selection.id} />; break;
+    case "sound": {
+      const element = doc ? findElement(doc, selection.element) : undefined;
+      body = element?.type === "video" ? <SoundDetail props={props} element={element} /> : <SummaryDetail props={props} />;
+      break;
+    }
     case "track": body = <TrackDetail props={props} file={selection.file} />; break;
     case "part": body = <PartDetail props={props} track={selection.track} part={selection.part} />; break;
     default: body = <SummaryDetail props={props} />;

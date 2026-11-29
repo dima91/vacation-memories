@@ -10,6 +10,7 @@ export const editable: EditActions = {
   placeTransition: noop, dropTransition: noop, applyTransition: noop, removeEffect: noop, setEffectEdge: noop, setEffectStart: noop,
   setEffectDuration: noop, addTrack: noop, addAllTracks: noop, moveTrack: noop, removeTrack: noop, removePart: noop, cutMusic: noop,
   setPartMuted: noop, setPartFade: noop, setShift: noop, restoreMusic: noop, dropMusic: noop,
+  enableSound: noop, disableSound: noop, setSoundEdge: noop, setSoundVolume: noop, setSoundFade: noop,
 };
 
 export const readOnly: EditActions = { ...editable, readOnly: true };

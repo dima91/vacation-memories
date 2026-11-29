@@ -66,6 +66,8 @@ export const api = {
   savePlan: (id: string, plan: Plan, revision: string) => request<PlanDocument>("PUT", `${project(id)}/plan`, plan, { "If-Match": revision }),
   catalog: (id: string) => request<Catalog>("GET", `${project(id)}/catalog`),
   waveform: (id: string, track: string) => request<Waveform>("GET", `${project(id)}/waveform/${track}`),
+  /** The peaks of the sound of a whole video (its opaque id); the error `no_sound` for a video without. */
+  sound: (id: string, media: string) => request<Waveform>("GET", `${project(id)}/sound/${media}`),
   startPlan: (id: string, ai?: boolean) => request<unknown>("POST", `${project(id)}/jobs`, ai === undefined ? { type: "plan" } : { type: "plan", ai }),
   /** A preview of the whole video, or the export with its name (without extension). */
   startRender: (id: string, type: "preview" | "export", name?: string) =>

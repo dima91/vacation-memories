@@ -198,6 +198,7 @@ export interface PlanElement {
   assumed_tz?: string;
   effects: Effect[];
   timestamp?: number; // where the clip starts in the video, computed by the server
+  audio?: ClipAudio; // videos only; without it the clip is silent
 }
 
 export interface Exclusion {
@@ -225,20 +226,18 @@ export interface MusicPlan {
   offset: number;
 }
 
-/** A stretch of the timeline (seconds) where the sound of the clips is heard at `volume`; 0 is silence. */
-export interface AudioRange {
+/** The stretch of a clip's own sound that is heard (seconds of its video), at `volume`; 0 is silence. */
+export interface ClipAudio {
   start: number;
   end: number;
   volume: number;
+  fade_in: number;
+  fade_out: number;
   origin: Origin;
 }
 
-export interface AudioPlan {
-  ranges: AudioRange[];
-}
-
 export interface Plan {
-  schema_version: 3;
+  schema_version: 4;
   requested_duration: number | null;
   planned_duration: number | null;
   output: { width: number; height: number; fps: number };
@@ -247,7 +246,6 @@ export interface Plan {
   elements: PlanElement[];
   excluded: Exclusion[];
   music?: MusicPlan;
-  audio?: AudioPlan;
 }
 
 // --- limits, computed by the server (plan_rules) ---
@@ -281,6 +279,7 @@ export interface PlanLimits {
   min_effect_seconds: number;
   elements: Record<string, ElementLimits>;
   music: { offset: Limits; min_part: number } | null;
+  audio: { max_volume: number; min_length: number; step: number };
 }
 
 export interface PlanWarning {
@@ -332,6 +331,7 @@ export interface CatalogVideo {
   source: string;
   duration: number | null;
   readable: boolean;
+  has_audio: boolean | null; // null: the analysis did not say
   moments: CatalogItem[];
 }
 

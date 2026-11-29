@@ -3,7 +3,7 @@
 // have, or with a value of the wrong kind, fails the test. So the types, the shared fixtures
 // (`tests/fixtures/editor/`) and the server (checked by `tests/test_editor_fixtures.py`) stay in agreement.
 import type {
-  AiCoverage, AiStatus, AiUsage, AnalysisInfo, AudioPlan, AudioRange, Catalog, CatalogItem, CatalogVideo, Effect, EffectRoom, ElementLimits, ElementRefs,
+  AiCoverage, AiStatus, AiUsage, AnalysisInfo, Catalog, ClipAudio, CatalogItem, CatalogVideo, Effect, EffectRoom, ElementLimits, ElementRefs,
   ExitInfo, Exclusion, FolderEntry, FoldersResponse, JobInfo, LibraryTransition, Limits, MusicLibraryTrack, MusicPart, MusicPlan, MusicTrack,
   Plan, PlanDocument, PlanElement, PlanInfo, PlanLimits, PlanWarning, PreviewInfo, Progress, ProjectState, Score, Settings, StatusResponse,
   TrimLimits, Waveform,
@@ -68,22 +68,21 @@ const coverage = obj<AiCoverage>({
 const aiUsage = obj<AiUsage>({ used: bool, coverage: nullable(coverage) });
 
 export const effect = obj<Effect>({ id: str, type: effectType, offset: num, duration: num, origin });
+const clipAudio = obj<ClipAudio>({ start: num, end: num, volume: num, fade_in: num, fade_out: num, origin });
 export const planElement = obj<PlanElement>({
   id: str, origin, source: str, type: oneOf("photo", "video"), start: opt(num), end: opt(num), duration: num,
   duration_origin: opt(nullable(origin)), score: opt(score), moment_type: opt(str), category: opt(str), section: opt(str),
   description: opt(str), reason: opt(str), captured_at: opt(str), date_source: opt(str), assumed_tz: opt(str),
-  effects: arr(effect), timestamp: opt(num),
+  effects: arr(effect), timestamp: opt(num), audio: opt(clipAudio),
 });
 const exclusion = obj<Exclusion>({ source: str, start: nullable(num), end: nullable(num), reason: str });
 const musicPart = obj<MusicPart>({ start: num, end: num, muted: bool, fade_in: num, fade_out: num });
 const musicTrack = obj<MusicTrack>({ file: str, parts: arr(musicPart) });
 const musicPlan = obj<MusicPlan>({ tracks: arr(musicTrack), offset: num });
-const audioRange = obj<AudioRange>({ start: num, end: num, volume: num, origin });
-const audioPlan = obj<AudioPlan>({ ranges: arr(audioRange) });
 export const plan = obj<Plan>({
-  schema_version: oneOf(3), requested_duration: nullable(num), planned_duration: nullable(num),
+  schema_version: oneOf(4), requested_duration: nullable(num), planned_duration: nullable(num),
   output: obj({ width: num, height: num, fps: num }), assumed_tz: nullable(str), runtime: opt(any),
-  elements: arr(planElement), excluded: arr(exclusion), music: opt(musicPlan), audio: opt(audioPlan),
+  elements: arr(planElement), excluded: arr(exclusion), music: opt(musicPlan),
 });
 const effectRoom = obj<EffectRoom>({ type: effectType, windows: arr(tuple2) });
 const trim = obj<TrimLimits>({ start_min: num, end_max: nullable(num), min_length: num });
@@ -91,7 +90,10 @@ const elementLimits = obj<ElementLimits>({
   kind: oneOf("photo", "video"), duration: nullable(limits), trim: nullable(trim), effects: rec(effectRoom),
   available: obj({ fade_in: effectRoom, fade_out: effectRoom, dissolve: effectRoom, dip: effectRoom }),
 });
-const planLimits = obj<PlanLimits>({ min_effect_seconds: num, elements: rec(elementLimits), music: nullable(obj({ offset: limits, min_part: num })) });
+const planLimits = obj<PlanLimits>({
+  min_effect_seconds: num, elements: rec(elementLimits), music: nullable(obj({ offset: limits, min_part: num })),
+  audio: obj({ max_volume: num, min_length: num, step: num }),
+});
 const warning = obj<PlanWarning>({ code: str, message: str, element: opt(str) });
 const refs = obj<ElementRefs>({ clip: str, media: str });
 export const planDocument = obj<PlanDocument>({
@@ -104,7 +106,7 @@ const catalogItem = obj<CatalogItem>({
   narrative_value: nullable(num), description: nullable(str), captured_at: str, day: str,
   group: nullable(obj({ representative: str, size: num })), start: opt(num), end: opt(num), thumb_time: opt(num),
 });
-const catalogVideo = obj<CatalogVideo>({ media: str, source: str, duration: nullable(num), readable: bool, moments: arr(catalogItem) });
+const catalogVideo = obj<CatalogVideo>({ media: str, source: str, duration: nullable(num), readable: bool, has_audio: nullable(bool), moments: arr(catalogItem) });
 const library = obj<LibraryTransition>({ type: effectType, position: oneOf("start", "end", "anywhere"), default_seconds: num, min_seconds: num });
 const musicLibraryTrack = obj<MusicLibraryTrack>({ id: str, file: str });
 export const catalog = obj<Catalog>({
