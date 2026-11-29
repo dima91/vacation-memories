@@ -94,6 +94,9 @@ class TestFFmpeg:
         assert "zscale" in checks["ffmpeg-optional-filters"].message
         assert not has_blocking_failures(checks.values())
 
+    def test_the_filters_that_mix_the_sound_of_the_clips_are_required(self):
+        assert {"amultiply", "amix", "alimiter"} <= set(REQUIRED_FFMPEG_FILTERS)
+
     def test_filter_list_is_the_same_as_the_image_build_check(self):
         dockerfile = (Path(__file__).resolve().parent.parent / "Dockerfile").read_text()
         build_filters = re.search(r"for f in ([^;]+); do", dockerfile).group(1).split()

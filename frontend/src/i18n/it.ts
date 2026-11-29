@@ -153,6 +153,7 @@ export const it = {
   "phase.AI analysis": "analisi con IA",
   "phase.planning": "piano di montaggio",
   "phase.normalizing segments": "preparazione delle clip",
+  "phase.preparing the sound of the clips": "preparazione dell'audio delle clip",
   "phase.assembling blocks": "montaggio dei blocchi",
   "phase.encoding the video": "codifica del video",
   "phase.verifying the file": "controllo del file",

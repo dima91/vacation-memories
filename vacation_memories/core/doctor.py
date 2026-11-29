@@ -34,6 +34,9 @@ REQUIRED_FFMPEG_FILTERS = (
     "afade",
     "acrossfade",
     "anullsrc",
+    "amultiply",
+    "amix",
+    "alimiter",
 )
 # Used for the HDR to SDR conversion; without them the conversion degrades (section 8).
 OPTIONAL_FFMPEG_FILTERS = ("zscale", "tonemap")
