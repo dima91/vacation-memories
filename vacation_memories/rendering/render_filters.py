@@ -353,3 +353,31 @@ def parts_audio_graph(
         tail += f",afade=t=out:st={seconds_text(duration - fade_out)}:d={seconds_text(fade_out)}"
     statements.append(f"[mix]{tail}[{out_label}]")
     return ";".join(statements)
+
+
+def clip_mix_statements(
+    *,
+    music_label: str,
+    track_input: int,
+    gain_input: int,
+    sample_rate: int,
+    duration: float,
+    limit: float,
+    out_label: str = "aout",
+) -> str:
+    """The sound of the clips over the music of `music_label`.
+
+    The music is multiplied by the gain curve of FFmpeg input `gain_input` (mono, at its own low rate),
+    which lowers it under the clips, then the clip track of input `track_input` is added. The limiter
+    holds the peaks that the sum, with a volume above 1, could push past full scale.
+    """
+    length = seconds_text(duration)
+    stereo = f"aformat=sample_fmts=fltp:sample_rates={sample_rate}:channel_layouts=stereo"
+    return ";".join([
+        f"[{music_label}]{stereo}[bed]",
+        f"[{gain_input}:a]aresample={sample_rate},pan=stereo|c0=c0|c1=c0,apad,atrim=duration={length}[duck]",
+        "[bed][duck]amultiply[ducked]",
+        f"[{track_input}:a]{stereo}[clips]",
+        "[ducked][clips]amix=inputs=2:normalize=0:duration=first,"
+        f"alimiter=limit={limit:g}:level=disabled,atrim=duration={length},asetpts=PTS-STARTPTS[{out_label}]",
+    ])

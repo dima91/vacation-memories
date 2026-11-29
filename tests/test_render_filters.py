@@ -1,9 +1,14 @@
 from fractions import Fraction
 
+import numpy as np
 import pytest
 
+from tests.render_fakes import audio_samples, ffmpeg, music_file, tone_level
 from vacation_memories.planning.edit_plan import DIP, FADE_IN, FADE_OUT
 from vacation_memories.planning.video_format import even
+from vacation_memories.rendering.assembly import Assembler, MusicFades
+from vacation_memories.rendering.clip_audio import ClipTrack
+from vacation_memories.rendering.encoders import software_encoder
 from vacation_memories.rendering.render_config import RenderConfig
 from vacation_memories.rendering.render_filters import (
     BlockItem,
@@ -12,6 +17,7 @@ from vacation_memories.rendering.render_filters import (
     MixPart,
     audio_graph,
     block_graph,
+    clip_mix_statements,
     compose,
     fps_text,
     parts_audio_graph,
@@ -247,3 +253,87 @@ class TestPartsAudioGraph:
     def test_the_final_fade_out_is_at_most_half_of_a_short_video(self):
         graph = parts_audio_graph(self.parts(), offset=0, duration=2, sample_rate=48000, fade_out=5)
         assert graph.endswith("afade=t=out:st=1:d=1[aout]")
+
+
+# --- the sound of the clips --------------------------------------------------------------------
+
+
+def test_clip_mix_ducks_the_music_and_adds_the_clips():
+    graph = clip_mix_statements(music_label="music", track_input=3, gain_input=4, sample_rate=48000,
+                                duration=5.5, limit=0.95)
+    assert "[4:a]aresample=48000,pan=stereo|c0=c0|c1=c0,apad,atrim=duration=5.5[duck]" in graph
+    assert "[bed][duck]amultiply[ducked]" in graph and "[3:a]" in graph
+    assert "amix=inputs=2:normalize=0" in graph and "alimiter=limit=0.95:level=disabled" in graph
+    assert graph.endswith("atrim=duration=5.5,asetpts=PTS-STARTPTS[aout]")
+
+
+def test_clip_mix_runs_on_ffmpeg(tmp_path):
+    rate = 48000
+    music_file(tmp_path / "music.wav", 3, frequency=440)
+    seconds = np.arange(3 * rate) / rate
+    clips = np.where((seconds >= 1) & (seconds < 2), 0.1 * np.sin(2 * np.pi * 880 * seconds), 0).astype("<f4")
+    np.repeat(clips[:, None], 2, axis=1).tofile(tmp_path / "clips.f32")
+    curve = np.ones(3000, dtype="<f4")
+    curve[1000:2000] = 0.25
+    curve.tofile(tmp_path / "duck.f32")
+    music = audio_graph(duration=3.0, sample_rate=rate, fade_in=0, fade_out=0, music_inputs=[0], crossfade=0,
+                        out_label="music")
+    mix = clip_mix_statements(music_label="music", track_input=1, gain_input=2, sample_rate=rate,
+                              duration=3.0, limit=0.95)
+    ffmpeg(
+        "-i", str(tmp_path / "music.wav"),
+        "-f", "f32le", "-ar", str(rate), "-ac", "2", "-i", str(tmp_path / "clips.f32"),
+        "-f", "f32le", "-ar", "1000", "-ac", "1", "-i", str(tmp_path / "duck.f32"),
+        "-filter_complex", f"{music};{mix}", "-map", "[aout]", "-c:a", "pcm_f32le", str(tmp_path / "out.wav"),
+    )
+    samples = audio_samples(tmp_path / "out.wav")
+    assert len(samples) == pytest.approx(3 * rate, abs=64)
+
+    def level(start, frequency, length=0.3):
+        return tone_level(samples[round(start * rate) : round((start + length) * rate)], frequency)
+
+    full = level(0.3, 440)
+    assert level(1.3, 440) / full == pytest.approx(0.25, abs=0.02)
+    assert level(2.4, 440) == pytest.approx(full, rel=0.03)
+    assert level(0.02, 440, 0.1) == pytest.approx(full, rel=0.05)  # resampling the curve does not dim the edges
+    assert level(2.88, 440, 0.1) == pytest.approx(full, rel=0.05)
+    assert level(1.3, 880) == pytest.approx(0.1, rel=0.05)
+    assert level(0.3, 880) < 0.002 and level(2.4, 880) < 0.002
+
+
+class RecordingRunner:
+    def __init__(self):
+        self.commands = []
+
+    def ffmpeg(self, arguments, **_):
+        self.commands.append(arguments)
+
+
+def final_command(tmp_path, **clips):
+    runner = RecordingRunner()
+    assembler = Assembler(runner=runner, config=CONFIG, fps=FPS, ffmpeg_version="5.1.9", threads=None)
+    assembler.render_final([tmp_path / "a.mp4"], [BlockItem(60, 0)], tmp_path / "out.mp4",
+                           software_encoder("fast", 20), None, MusicFades(1.0, 3.0), **clips)
+    (command,) = runner.commands
+    return command
+
+
+def test_render_final_without_clips_runs_the_same_command(tmp_path):
+    command = final_command(tmp_path)
+    silence = audio_graph(duration=2.0, sample_rate=48000, fade_in=1.0, fade_out=3.0, music_inputs=[], crossfade=0.0)
+    expected = block_graph([BlockItem(60, 0)], FPS) + ";" + silence
+    assert command[command.index("-filter_complex") + 1] == expected
+    assert "f32le" not in command and command.count("-i") == 1
+    assert command == final_command(tmp_path, clips=None)
+
+
+def test_render_final_with_clips_adds_the_track_and_its_gain_as_inputs(tmp_path):
+    clips = ClipTrack(tmp_path / "clips.f32", tmp_path / "duck.f32", [], [])
+    command = final_command(tmp_path, clips=clips)
+    assert command.count("-i") == 3
+    first = command.index(str(clips.track))
+    assert command[first - 7 : first] == ["-f", "f32le", "-ar", "48000", "-ac", "2", "-i"]
+    second = command.index(str(clips.gain))
+    assert command[second - 7 : second] == ["-f", "f32le", "-ar", "1000", "-ac", "1", "-i"]
+    graph = command[command.index("-filter_complex") + 1]
+    assert "[1:a]aformat" in graph and "[2:a]aresample" in graph and "[music]aformat" in graph

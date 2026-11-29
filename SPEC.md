@@ -361,7 +361,7 @@ The sound of a clip can make a moment worth keeping even when the picture is poo
 - **Effect on the selection (section 6):** `audio` is a component of `narrative_score` (weight 0.15, only for clips whose sound was analyzed, the others are scored without it), and an interesting segment is not discarded by the technical threshold, unless it is mostly black. It then competes under the ordinary rules, with no extra budget.
 - **Switch:** on by default. `--no-audio-analysis` (`no_audio_analysis` in the configuration file) and the `audio_analysis` setting of the editor's project turn it off; no model is loaded and the plan gets no sound-driven segment. Changing it needs a new analysis: the cache key carries `audio=yamnet-1` or `audio=off`. If the model files are missing the analysis goes on without audio and says so (`doctor`: `WARN`).
 - **`candidates.json`** (version 2): `files[].has_audio`, `candidates[].audio_score` and `audio_interesting`, and `audio.analyzed`. `has_audio` comes from the metadata pass (FFprobe), not from the classifier.
-- **In the plan:** the planner writes the `audio` block (section 7): ranges of the timeline, at full volume, where the segments with interesting sound play, cut to their clip and merged when they touch; a range under 0.5 s is left out, and the reason of the clip says it is kept for its sound. The start offset of the audio stream is ignored. Keeping the original audio in the rendered video, and the editor's lane, are Milestone 3.
+- **In the plan:** the planner writes the `audio` block (section 7): ranges of the timeline, at full volume, where the segments with interesting sound play, cut to their clip and merged when they touch; a range under 0.5 s is left out, and the reason of the clip says it is kept for its sound. The start offset of the audio stream is ignored. The renderer plays these ranges (section 8, "Sound of the clips"); the editor's lane is Milestone 3.
 - **To tune:** weight 0.15, threshold 0.6 and the list of classes are initial values; YAMNet's behavior on real vacation audio (wind, sea, crowds) is unknown until the first real evaluation.
 
 ### 6. Selection
@@ -465,10 +465,21 @@ The renderer does not assemble the sources directly: it first normalizes each cl
 - **Variable frame rate (VFR):** FFprobe detects VFR videos (typical of smartphones) by comparing `r_frame_rate` and `avg_frame_rate` and, in doubtful cases, the packet timestamps. The `is_vfr` flag goes into the cached metadata. All segments are converted to a **constant** frame rate equal to `output.fps` with the `fps` filter and explicit CFR mode (`-fps_mode cfr`, or `-vsync cfr` on older versions: read the FFmpeg version at startup). No frame blending by default. Videos with a frame rate higher than `output.fps` (60, 120 or 240 fps) are downsampled, not slowed down.
 - **Orientation:** the rotation indicated by the metadata (rotation tag or display matrix) is applied to the pixels and then removed from the segment's metadata. Photos (HEIC included) are decoded with Pillow (`pillow-heif` for HEIC), EXIF orientation is applied and an already oriented image is passed to FFmpeg, written as a temporary file in `<workdir>/tmp`: so there is no dependence on FFmpeg's HEIC support or its orientation handling. No dependence on the player's automatic rotation.
 - **Uniform format:** same output resolution (with a blurred background for different proportions), `setsar=1`, `yuv420p`, same `time_base`. The `xfade` filter requires inputs with identical resolution, pixel format, frame rate and time base, so every deviation must be corrected here and not in assembly. HDR or 10-bit clips (e.g. iPhone HLG) must be converted to SDR BT.709; if the correct conversion is not available, a warning in the log.
-- **Audio:** in the MVP the movie has only the music, so the segments have no audio. When the original audio is kept (Milestone 3), each segment will have an audio stream with uniform parameters (same sample rate and channels, silence generated for clips without audio) and a duration equal to that of the video within 1 frame.
+- **Audio:** the segments have no audio. The original sound of the clips is a separate track, made after the segments (see "Sound of the clips").
 - Each segment is validated with FFprobe before assembly (see "FFprobe verification").
 
 **Phase B — assembly.** Concatenation of the segments according to the rules in "Transitions", then music with fades. Do not build a single filtergraph with hundreds of inputs: for long timelines assembly is done in blocks of limited size (derived by the runtime profile from the available RAM, about 100 MiB per clip of a block and at most 40 clips, and overridable), with the boundaries between blocks preferably on hard cuts, and the blocks are then joined. A dissolve across a block boundary is made when the blocks are joined, so the block size, and with it the machine, changes neither the transitions nor the duration of the video.
+
+#### Sound of the clips
+
+The ranges of the plan's `audio` block (section 7) are stretches of the timeline where the original sound of the clips is heard, each at its `volume`.
+
+- The ranges are positions in the timeline of the plan. In the video each one stays on the clips the plan puts under it, wherever the final layout has them (a skipped clip, or the frame rate of the preview, moves them), and every such clip is heard from the matching point of its source. A range on a skipped clip is not heard. A range that ends after the video of the plan is cut there, with a warning.
+- Sound follows the picture: across a dissolve the two clips crossfade, and a `fade_in`, `fade_out` or `dip` fades the sound too. Both edges of a range have a 0.1 s fade.
+- Photos and clips without an audio stream are silent. A source whose sound cannot be read is silent there, with a warning, and the render goes on. An audio stream that starts later than its video stays in sync with it.
+- Only the pieces inside a range are decoded (FFmpeg, stereo at the output sample rate) and added into one temporary track as long as the video, kept on disk. The segments, the blocks and their cache do not change.
+- The last assembly pass mixes the track with the music, which is ducked under it (section 9), and a limiter holds the peaks. When no sound is heard (no ranges, volume 0, silent clips) the pass is the same as without the block.
+- `render_report.json` and the preview report have a `clip_audio` block: the number of ranges, the seconds actually heard and the sources whose sound failed (`null` without ranges).
 
 #### Transitions (dissolves and cuts)
 
@@ -499,7 +510,7 @@ The renderer does not assemble the sources directly: it first normalizes each cl
 - expected resolution, SAR 1:1, pixel format `yuv420p`;
 - constant frame rate equal to `output.fps` (`r_frame_rate` and `avg_frame_rate` coincide), uniform `time_base`;
 - no residual rotation tag;
-- duration equal to the expected one within 1 frame; with audio (Milestone 3), audio and video duration within 1 frame.
+- duration equal to the expected one within 1 frame.
 
 A non-conforming segment is regenerated once with more conservative parameters. If it remains non-conforming, the clip is skipped with a warning, the adjacent transitions are recalculated and the total duration updated: a single defective clip does not interrupt rendering.
 
@@ -516,7 +527,8 @@ At the end of rendering `<workdir>/render_report.json` records planned and obtai
 - `--music` is optional: without music the file still has a silent AAC track, so players and FFprobe checks behave the same.
 - Milestone 1: background adapted to the video's duration, with fade-in and fade-out. Longer track: cut with a final fade-out. Shorter track: loop with crossfade and a warning in the log.
 - From U1 and U2 (D6 of `UI-SPEC.md`): the plan's `music` block holds several tracks in order, each with its parts (`start`, `end`, `muted`, `fade_in`, `fade_out`), and a global `offset` (positive: the music starts later; negative: it skips the beginning). Paths are relative to the music root (`music_dir`, `/music` in the compose file); `--music` accepts a path relative to it, and an absolute path under it stays valid. The music beyond the end of the video is cut, with a fade-out as long as the final `fade_out` effect, or the default without one. A plan without a `music` block uses `--music` as above, so a single unchanged track behaves as in Milestone 1.
-- Milestone 3: `librosa` for beats and sections, cut alignment, duration adaptation, occasional original audio. No frequent cuts in quiet moments.
+- **Ducking:** where the sound of a clip is heard, the music gain goes down to `1 - (1 - 0.25) * min(volume, 1)`: 25% at volume 1 or more, unchanged at volume 0. The 0.5 s ramp ends where the sound starts and begins again where it stops; where two ramps overlap, the lower gain wins. The level, the ramp, the fade of the ranges and the limiter are in the render configuration: initial values, to tune by ear on real videos.
+- Milestone 3: `librosa` for beats and sections, cut alignment, duration adaptation. No frequent cuts in quiet moments.
 
 ### 10. Cache
 Metadata, scenes, hashes, AI results and scores are in an `sqlite3` database in `<workdir>` (`cache.sqlite3`, WAL mode, a single writer process, workdir on a local filesystem: on NFS/SMB WAL is not reliable and the README says so). It has three tables, with a schema version (an older database is recreated): `metadata` (per file, with the VFR flag), `technical` (per file: the candidate segments with their technical scores, hashes and motion) and `vision` (per file and timestamp, with the model, prompt and resolution in the key). The normalized segments are files in `<workdir>/segments/`, keyed by source, extent and output parameters, and not reused when the way segments are made changes. The key of a source file is its path **relative to `--input`** with size and mtime: the cache stays valid when moving the media to another PC or into a container, as long as mtime is preserved (`rsync -a`, `cp -p`). Invalidate when the file, the model or the relevant parameters change.
@@ -725,7 +737,7 @@ Implemented (E2):
 - blind variant mapping not present in the report before the ratings.
 
 ### Milestone 3 — Music-driven editing
-Beat tracking, more refined transitions, original audio, duration adaptation, alignment of narrative section boundaries to music sections (energetic Opening, Closing on the outro). The original audio also brings the "Video audio" lane of the editor and the `audio` block of the plan (schema 3, D5 of `UI-SPEC.md`).
+Beat tracking, more refined transitions, duration adaptation, alignment of narrative section boundaries to music sections (energetic Opening, Closing on the outro), and the "Video audio" lane of the editor (D5 of `UI-SPEC.md`; the `audio` block of the plan and the original audio in the render are already done).
 
 ### Milestone 4 — Review
 Replaced by the interactive editor of `UI-SPEC.md` (steps U1–U8): reviewing, excluding and editing the plan happen there.

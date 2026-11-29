@@ -39,7 +39,7 @@ RUN apt-get update \
 # Keep this list aligned with the filters checked by `doctor` (zscale and tonemap are optional there).
 RUN ffmpeg -hide_banner -encoders 2>/dev/null | grep -q libx264 \
     && ffmpeg -hide_banner -encoders 2>/dev/null | grep -qE '^ A[^ ]* +aac ' \
-    && for f in xfade zoompan fps scale boxblur overlay format setsar afade acrossfade anullsrc; do \
+    && for f in xfade zoompan fps scale boxblur overlay format setsar afade acrossfade anullsrc amultiply amix alimiter; do \
          ffmpeg -hide_banner -filters 2>/dev/null | grep -qE "^ [A-Z.]+ +$f " || { echo "missing FFmpeg filter: $f" >&2; exit 1; }; \
        done
 # The audio classifier and its class names (read by analysis/audio_classifier.py, `VACATION_MEMORIES_MODELS` overrides the folder).

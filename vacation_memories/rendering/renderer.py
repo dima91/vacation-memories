@@ -8,7 +8,8 @@
    limits applied to transitions written by hand, and the skipped clips taken out; the fades and
    dips of the clips (`effects.py`) are brought inside their limits too;
 3. the segments are assembled in blocks (`assembly.py`), with the fades, and the music is added
-   (`music.py`: the plan's tracks and parts, or the `--music` file);
+   (`music.py`: the plan's tracks and parts, or the `--music` file), with the sound of the clips
+   in the ranges of the plan (`clip_audio.py`);
 4. the file is written as `<name>.partial.mp4`, checked with FFprobe and only then renamed.
 
 Nothing is written outside the workdir except the output file. A failed check leaves the
@@ -31,10 +32,11 @@ from vacation_memories.core.doctor import ffmpeg_problem
 from vacation_memories.core.process import Interrupted, ShutdownController, ToolRunner, parallel_map
 from vacation_memories.core.runtime_profile import DetectionEnv, FFmpegInfo, detect_ffmpeg
 from vacation_memories.core.workdir import StatusWriter
-from vacation_memories.planning.edit_plan import EditPlan, OutputSpec, PlanError
+from vacation_memories.planning.edit_plan import EditPlan, OutputSpec, PlanError, plan_layout
 from vacation_memories.planning.transitions import layout_timeline, split_blocks
 from vacation_memories.planning.video_format import even
 from vacation_memories.rendering.assembly import Assembler, MusicFades
+from vacation_memories.rendering.clip_audio import ClipTrack, build_clip_track, clip_ranges, plan_pieces
 from vacation_memories.rendering.effects import music_fades, resolve_effects
 from vacation_memories.rendering.encoders import choose_assembly_encoder
 from vacation_memories.rendering.music import (
@@ -273,6 +275,10 @@ def _render(plan, input_dir, workdir, output, options, ffmpeg, controller, statu
         if isinstance(music_source, TrackSource):
             music = plan_track(music_source, layout.duration, config)
         _warn_upscaled(usable, size, warn)
+        sound, sound_report = _sound_of_clips(
+            plan, [index for index, result in enumerate(results) if result.usable], layout, effects.fades,
+            input_dir=input_dir, work=work, config=config, runner=runner, progress=progress, warn=warn,
+        )
 
         encoder, fallback = choose_assembly_encoder(
             options.hwaccel, ffmpeg.hw_encoders, runner, config, preview=options.preview
@@ -290,7 +296,7 @@ def _render(plan, input_dir, workdir, output, options, ffmpeg, controller, statu
         try:
             if len(blocks) == 1:
                 progress.phase("encoding the video", 1)
-                assembler.render_final(paths, items, partial, encoder, music, audio_fades)
+                assembler.render_final(paths, items, partial, encoder, music, audio_fades, sound)
                 progress.advance()
             else:
                 block_files = _render_blocks(
@@ -299,7 +305,7 @@ def _render(plan, input_dir, workdir, output, options, ffmpeg, controller, statu
                 progress.phase("encoding the video", 1)
                 # The blocks are joined like segments: a dissolve into the first clip of a block is made here.
                 whole = [BlockItem(_block_frames(items[b.start : b.stop]), items[b.start].dissolve_frames) for b in blocks]
-                assembler.render_final(block_files, whole, partial, encoder, music, audio_fades)
+                assembler.render_final(block_files, whole, partial, encoder, music, audio_fades, sound)
                 progress.advance()
 
             progress.phase("verifying the file", 1)
@@ -319,13 +325,59 @@ def _render(plan, input_dir, workdir, output, options, ffmpeg, controller, statu
                 warn(f"check failed: {check.name}: {check.detail}")
         report = _report(
             plan, options, final_path if ok else partial, ok, spec, layout, results, usable, blocks,
-            checks, music, audio_fades, effects, encoder.name, fallback, warnings, time.monotonic() - started,
+            checks, music, audio_fades, effects, encoder.name, fallback, warnings, time.monotonic() - started, sound_report,
         )
         atomic_write_json(report_path, report)
         _log_outcome(report)
         return RenderResult(ok, final_path if ok else partial, report)
     finally:
         shutil.rmtree(work, ignore_errors=True)
+
+
+def _sound_of_clips(
+    plan, shown, layout, fades, *, input_dir, work, config, runner, progress, warn
+) -> tuple[ClipTrack | None, dict | None]:
+    """The track of the clips to mix (None when nothing is heard) and its part of the report.
+
+    `shown` are the plan's indices of the clips in `layout`. The ranges are seconds of the plan's timeline
+    and follow their clips into the final layout.
+    """
+    if plan.audio is None or not plan.audio.ranges:
+        return None, None
+    planned = plan_layout(plan, config.rules)
+    ranges, notes = clip_ranges(plan.audio.ranges, planned.duration)
+    for note in notes:
+        warn(note)
+    rate = config.audio_sample_rate
+    spans = [planned.placements[index] for index in shown]
+    pieces = plan_pieces(
+        [plan.elements[index] for index in shown], layout, fades, ranges, rate=rate, edge=config.clip_audio_edge_seconds,
+        planned=[(planned.seconds(span.start_frame), planned.seconds(span.end_frame)) for span in spans],
+    )
+    track = None
+    if pieces:
+        progress.phase("preparing the sound of the clips", 1)
+        track = build_clip_track(
+            pieces, input_dir=input_dir, folder=work, total=round(layout.duration * rate), rate=rate,
+            config=config, runner=runner, warn=warn,
+        )
+        progress.advance()
+    heard = [] if track is None else track.heard
+    report = {
+        "ranges": len(ranges),
+        "heard_seconds": round(_covered(heard) / rate, 3),
+        "failed": [] if track is None else track.failed,
+    }
+    return (track if heard else None), report
+
+
+def _covered(pieces) -> int:
+    """Samples under at least one piece (two overlap across a dissolve)."""
+    total, reached = 0, 0
+    for start, end in sorted((piece.start, piece.start + len(piece.gain)) for piece in pieces):
+        total += max(0, end - max(start, reached))
+        reached = max(reached, end)
+    return total
 
 
 def _block_frames(items: list[BlockItem]) -> int:
@@ -396,7 +448,7 @@ def resolve_output(output: Path, workdir: Path, input_dir: Path, preview: bool) 
 
 def _report(
     plan, options, output, ok, spec, layout, results, usable, blocks, checks, music, fades, effects, encoder,
-    fallback, warnings, elapsed,
+    fallback, warnings, elapsed, sound,
 ) -> dict:
     elements = [element for element, _ in usable]
     return {
@@ -433,6 +485,7 @@ def _report(
         "effects": {"applied": effects.applied, "adjusted": [note.to_dict() for note in effects.adjusted]},
         "blocks": [len(block) for block in blocks],
         "music": _music_report(music, fades),
+        "clip_audio": sound,
         "checks": [check.to_dict() for check in checks],
         "warnings": warnings,
     }

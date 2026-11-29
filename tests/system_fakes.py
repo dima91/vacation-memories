@@ -9,7 +9,7 @@ MODEL = "qwen3-vl:4b-instruct-q4_K_M"
 MODEL_SIZE = 3_300_000_000
 
 FULL_FILTERS = (
-    "xfade zoompan fps scale boxblur overlay format setsar afade acrossfade anullsrc zscale tonemap".split()
+    "xfade zoompan fps scale boxblur overlay format setsar afade acrossfade anullsrc amultiply amix alimiter zscale tonemap".split()
 )
 BASE_ENCODERS = ("libx264", "aac")
 

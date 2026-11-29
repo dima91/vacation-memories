@@ -7,6 +7,7 @@ import subprocess
 from fractions import Fraction
 from pathlib import Path
 
+import numpy as np
 from PIL import Image, ImageDraw
 
 from vacation_memories.analysis.media_probe import probe
@@ -178,3 +179,24 @@ def volume(path: Path, start: float = 0.0, length: float | None = None) -> tuple
     mean = float(result.stderr.split("mean_volume:")[1].split("dB")[0])
     peak = float(result.stderr.split("max_volume:")[1].split("dB")[0])
     return mean, peak
+
+
+def audio_samples(path: Path, start: float = 0.0, length: float | None = None, rate: int = 48000) -> np.ndarray:
+    """The left channel of a stretch of `path`, as floats at `rate` (a downmix would change the levels)."""
+    window = ["-ss", str(start)] + (["-t", str(length)] if length else [])
+    result = subprocess.run(
+        ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", *window, "-i", str(path), "-vn",
+         "-af", "pan=mono|c0=c0", "-ar", str(rate), "-f", "f32le", "-"],
+        check=True, stdin=subprocess.DEVNULL, capture_output=True,
+    )
+    return np.frombuffer(result.stdout, dtype="<f4")
+
+
+def tone_level(samples: np.ndarray, frequency: float, rate: int = 48000) -> float:
+    """Amplitude of the sine of `frequency` Hz in `samples` (0 when it is not there)."""
+    if not len(samples):
+        return 0.0
+    window = np.hanning(len(samples))
+    spectrum = np.abs(np.fft.rfft(samples * window)) * 2 / window.sum()
+    frequencies = np.fft.rfftfreq(len(samples), 1 / rate)
+    return float(spectrum[np.abs(frequencies - frequency) <= 10].max())
