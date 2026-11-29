@@ -818,7 +818,9 @@ loaded one is there (do not add `--build`). To update the program, transfer a ne
 `scripts/test-docker.sh` tests the images and the compose files with the Docker CLI alone, on synthetic media. It
 ignores `.env` and the environment of the shell: its folders are in `./.test-docker` (removed at the end), the
 project has its own name, and Ollama is simulated by `compose.test.yaml`, so no model is needed and nothing of the
-normal setup is touched. It needs Docker Compose 2.24.4 or later and a few minutes.
+normal setup is touched. It needs Docker Compose 2.24.4 or later and a few minutes (the `pytest` check is the longest).
+Before each check it prints its number, its name and how many are left, and after it the result and the seconds taken.
+The image build shows its output as it runs; the other checks show theirs only when they fail.
 
 ```sh
 scripts/test-docker.sh                 # all the checks
