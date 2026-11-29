@@ -909,10 +909,12 @@ check_stop_and_resume() {
     dc run -d -T --name "$STOP_CONTAINER" app "${job[@]}" >/dev/null || return 1
 
     local deadline=$((SECONDS + 240))
-    until docker top "$STOP_CONTAINER" 2>/dev/null | grep -q ffmpeg; do
+    # FFmpeg also runs before the rendering (an import of PySceneDetect starts it, the analysis too): wait for the phase.
+    until grep -qE '"phase": "(normalizing segments|encoding the video)"' "$work/status.json" 2>/dev/null \
+        && docker top "$STOP_CONTAINER" 2>/dev/null | grep -q ffmpeg; do
         [[ $(docker inspect -f '{{.State.Running}}' "$STOP_CONTAINER") == true ]] \
             || { echo "the job ended before the rendering:"; docker logs "$STOP_CONTAINER" 2>&1 | tail -n 15; return 1; }
-        ((SECONDS < deadline)) || { echo "FFmpeg did not start within 240 s"; return 1; }
+        ((SECONDS < deadline)) || { echo "the rendering did not start within 240 s"; return 1; }
         sleep 0.5
     done
 
