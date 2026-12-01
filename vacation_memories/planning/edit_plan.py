@@ -21,6 +21,7 @@ the timeline: each one is laid on the clips under it and becomes their `audio`.
 Whatever is a limit of the editor lives in `plan_rules`, never in the plan.
 """
 
+import functools
 import json
 import logging
 import math
@@ -561,13 +562,20 @@ def _replace_effect_id(effect: Effect, identifier: str) -> Effect:
 # --- migration from schema 3 -----------------------------------------------------------------------
 
 
+@functools.lru_cache(maxsize=256)
+def _warn_once(message: str) -> None:
+    """The editor reads a plan at every request: a warning of its migration is for the first time only."""
+    logger.warning(message)
+
+
 def _migrate_sound(
     elements: list[PlanElement], ranges: list[tuple[float, float, float, str]], output: OutputSpec
 ) -> list[PlanElement]:
     """Schema 3 to 4: each range of the timeline becomes the sound of the clips it plays under.
 
     A clip under several ranges gets one stretch, from the first to the last, at the highest volume. A short
-    stretch is dropped when the planner wrote it, and lengthened inside its clip when the user did.
+    stretch is dropped when the planner wrote it, and lengthened inside its clip when the user did, unless it is
+    only the spill of a range into a dissolve: the neighbor clip carries that range.
 
     shortcut: the layout uses the default transition rules, not the configured ones; a different dissolve
     limit moves a migrated stretch by a few frames. Pass the rules here if a user reports it.
@@ -577,7 +585,7 @@ def _migrate_sound(
     layout = plan_layout(EditPlan(output, elements), TransitionRules())
     frame = float(1 / layout.fps)
     migrated = []
-    for element, placement in zip(elements, layout.placements):
+    for index, (element, placement) in enumerate(zip(elements, layout.placements)):
         shown = layout.seconds(placement.start_frame)
         until = layout.seconds(placement.end_frame)
         under = [item for item in ranges if min(item[1], until) - max(item[0], shown) > 1e-3]
@@ -593,10 +601,20 @@ def _migrate_sound(
             if origin != USER:
                 migrated.append(element)
                 continue
+            # lengthened, a piece that only spills into a dissolve would be heard after it, where nothing was
+            before = index > 0 and elements[index - 1].kind == VIDEO and first < shown - frame \
+                and min(last, until) <= layout.seconds(layout.placements[index - 1].end_frame) + frame
+            after = index + 1 < len(elements) and elements[index + 1].kind == VIDEO and last > until + frame \
+                and max(first, shown) >= layout.seconds(layout.placements[index + 1].start_frame) - frame
+            if before or after:
+                _warn_once(f"{element.id} ({element.source}): the sound that only reaches it in a dissolve is left "
+                           "to the clip next to it")
+                migrated.append(element)
+                continue
             low = max(element.start, min(low, element.end - MIN_SOUND_SECONDS))
             high = min(element.end, low + MIN_SOUND_SECONDS)
-            logger.warning("%s: a stretch of sound shorter than %g s is lengthened to it",
-                           element.source, MIN_SOUND_SECONDS)
+            _warn_once(f"{element.id} ({element.source}): a stretch of sound shorter than {MIN_SOUND_SECONDS:g} s "
+                       "is lengthened to it")
         sound = ClipAudio(round(low, 6), round(high, 6), max(item[2] for item in under), origin=origin)
         migrated.append(_replace(element, audio=sound))
     return migrated
@@ -856,7 +874,7 @@ def _clip_audio(data: object, kind: str, where: str) -> ClipAudio | None:
     if data is None:
         return None
     if kind != VIDEO:
-        raise PlanError(f"{where}: only a video has 'audio'")
+        raise PlanError(f"{where}: 'audio' is only for a video")
     if not isinstance(data, dict):
         raise PlanError(f"{where}: 'audio' must be an object")
     _reject_unknown(data, {"start", "end", "volume", "fade_in", "fade_out", "origin"}, f"{where}: 'audio'")

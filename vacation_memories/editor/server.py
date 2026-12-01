@@ -73,7 +73,7 @@ SECURITY_HEADERS = {
     "Content-Security-Policy": "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; "
                                "style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'",
 }
-_PLAN_FIELD = re.compile(r"'?((?:elements|music|excluded|output)[\w\[\].]*)'?(?:: '(\w+)')?")
+_PLAN_FIELD = re.compile(r"'?((?:elements|music|excluded|output)[\w\[\].]*)'?(?:: '(\w+)(?:\.\w+)*')?")
 
 
 class FileResponse:

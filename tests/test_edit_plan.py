@@ -7,6 +7,7 @@ from fractions import Fraction
 import pytest
 
 from vacation_memories.core.config import ConfigError
+from vacation_memories.editor.server import plan_error_field
 from vacation_memories.planning.edit_plan import (
     HISTORY_DIR,
     HISTORY_KEEP,
@@ -161,6 +162,25 @@ def test_sound_on_a_photo_is_rejected():
         plan_from_dict(data)
 
 
+@pytest.mark.parametrize(("index", "audio"), [
+    (0, {"start": 0, "end": 1}),
+    (1, 3),
+    (1, {"start": 2}),
+    (1, {"start": -1, "end": 3}),
+    (1, {"start": 2, "end": 2}),
+    (1, {"start": 2, "end": 3, "volume": "loud"}),
+    (1, {"start": 2, "end": 3, "fade_in": -1}),
+    (1, {"start": 2, "end": 3, "origin": "robot"}),
+    (1, {"start": 2, "end": 3, "pan": 1}),
+], ids=["photo", "not an object", "no end", "start", "end", "volume", "fade", "origin", "unknown key"])
+def test_an_error_about_the_sound_of_a_clip_names_its_audio(index, audio):
+    data = valid()
+    data["elements"][index]["audio"] = audio
+    with pytest.raises(PlanError) as error:
+        plan_from_dict(data)
+    assert plan_error_field(str(error.value)) == f"elements[{index}].audio"
+
+
 def test_a_schema_2_plan_is_read_as_it_is_and_written_as_the_current_schema(tmp_path):
     path = tmp_path / "edit_plan.json"
     path.write_text(json.dumps(without_audio()))
@@ -237,6 +257,37 @@ def test_a_short_user_piece_is_lengthened_inside_its_clip_not_lost():
     ranges = [{"start": 3.7, "end": 4.3, "origin": "user"}]
     assert sounds(v3_plan(ranges)) == [
         ClipAudio(13.5, 14.0, origin="user"), ClipAudio(0.0, 0.5, origin="user")]
+
+
+@pytest.mark.parametrize(("covered", "expected"), [
+    ((0, 4), [ClipAudio(10.0, 14.0, origin="user"), None]),
+    ((3.6, 7.6), [None, ClipAudio(0.0, 4.0, origin="user")]),
+], ids=["into the next clip", "from the previous one"])
+def test_a_range_over_one_clip_adds_no_sound_to_its_neighbor_in_a_dissolve(covered, expected):
+    # the clips overlap from 3.6 to 4 s: lengthened to 0.5 s, the neighbor's piece would be heard after the dissolve
+    ranges = [{"start": covered[0], "end": covered[1], "origin": "user"}]
+    assert sounds(v3_plan(ranges, dissolve=0.4)) == expected
+
+
+def test_a_short_user_range_inside_a_dissolve_is_kept_in_both_clips():
+    heard = sounds(v3_plan([{"start": 3.6, "end": 4.0, "origin": "user"}], dissolve=0.4))
+    assert heard == [ClipAudio(13.5, 14.0, origin="user"), ClipAudio(0.0, 0.5, origin="user")]
+
+
+def test_a_short_piece_in_a_dissolve_is_kept_when_the_neighbor_is_a_photo():
+    data = v3_plan([{"start": 0, "end": 4, "origin": "user"}], dissolve=0.4)
+    data["elements"][0] = {"source": "a.jpg", "type": "photo", "duration": 4.0}  # no sound there to carry the range
+    assert sounds(data) == [None, ClipAudio(0.0, 0.5, origin="user")]
+
+
+def test_the_warning_of_a_migration_is_logged_once_however_often_the_plan_is_read(caplog):
+    data = v3_plan([{"start": 3.7, "end": 4.3, "origin": "user"}])
+    for element, name in zip(data["elements"], ("read-often-a.mp4", "read-often-b.mp4")):
+        element["source"] = name
+    for _ in range(3):
+        plan_from_dict(data)
+    messages = [record.getMessage() for record in caplog.records if "read-often" in record.getMessage()]
+    assert len(messages) == 2 and len(set(messages)) == 2  # one for each clip
 
 
 def test_a_v3_range_past_the_end_of_the_video_stops_at_the_last_clip():

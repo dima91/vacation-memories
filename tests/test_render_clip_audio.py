@@ -186,6 +186,18 @@ def test_a_schema_3_plan_file_is_heard_at_the_same_seconds(media, tmp_path):
     assert result.report["clip_audio"]["heard_seconds"] == pytest.approx(2.8, abs=1 / 30)
 
 
+def test_a_schema_3_range_across_a_dissolve_is_heard_in_both_clips(media, tmp_path):
+    # the dissolve takes seconds 1.5 to 2 of the timeline; the range goes from 1 to 2.5
+    data = make_plan(three_clips(second=0.5)).to_dict()
+    data["schema_version"] = 3
+    data["audio"] = {"ranges": [{"start": 1.0, "end": 2.5, "volume": 1.0, "origin": "user"}]}
+    path = tmp_path / "edit_plan.json"
+    path.write_text(json.dumps(data))
+    result = render(load_plan(path), media, tmp_path)
+    assert [heard(result.output, second, 0.2) for second in (0.7, 1.25, 1.75, 2.25, 2.85)] == [
+        set(), {LOW}, {LOW, MIDDLE}, {MIDDLE}, set()]
+
+
 def test_the_sound_of_the_clips_is_a_phase_of_its_own_and_leaves_no_temporary_files(media, tmp_path, monkeypatch):
     phases = []
     update = StatusWriter.update
