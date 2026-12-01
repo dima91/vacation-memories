@@ -79,6 +79,12 @@ function statusIn(item: CatalogItem, plan: Plan): CatalogStatus {
   return item.discard ? "discarded" : "available";
 }
 
+/** The catalog with these videos (media ids) marked as without sound: the server found out when it read them. */
+export function withoutSound(catalog: Catalog, silent: ReadonlySet<string>): Catalog {
+  if (silent.size === 0) return catalog;
+  return { ...catalog, videos: catalog.videos.map((video) => (silent.has(video.media) ? { ...video, has_audio: false } : video)) };
+}
+
 /**
  * The statuses of the catalog follow the plan on screen, not the one the server last read: an element added, removed or
  * hidden shows at once. A moment in the plan has the plan's start and end (it may be trimmed), and the moments the user

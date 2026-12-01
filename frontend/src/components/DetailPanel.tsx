@@ -175,7 +175,7 @@ function ClipPlayer({ props, element }: { props: DetailProps; element: PlanEleme
   const refs = doc?.refs[element.id];
   if (!doc || !refs) return null;
   const begin = clipStart(doc.plan.elements, element.id) ?? 0;
-  return <Player key={version} src={urls.clip(props.projectId, refs.clip)} poster={urls.thumb(props.projectId, refs.media, element.type === "video" ? element.start : undefined)}
+  return <Player key={version} src={urls.clip(props.projectId, refs.clip, version)} poster={urls.thumb(props.projectId, refs.media, element.type === "video" ? element.start : undefined)}
     time={clamp(props.playhead - begin, 0, element.duration)} seekVersion={props.seekVersion} offset={begin} label={t("detail.preview")}
     playerRef={props.playerRef} onTime={props.onTime} />;
 }
@@ -532,7 +532,7 @@ function SoundDetail({ props, element }: { props: DetailProps; element: PlanElem
       {none ? <p className="note">{t("sound.none")}</p> : (
         <div className="detail__wave">
           {waveform ? <WaveformBars peaks={soundPeaks(waveform.peaks, waveform.duration, from, element.end ?? from)} />
-            : <p className="empty">{waveform === null ? t("music.waveformFailed") : t("app.loading")}</p>}
+            : <p className="empty">{waveform === null ? t("sound.waveformFailed") : t("app.loading")}</p>}
         </div>
       )}
       {audio ? (

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { CatalogItem } from "../src/api/types";
-import { discardKey, groupOf, groupPhotos, isBelowThreshold, similarTo } from "../src/lib/catalog";
+import { discardKey, groupOf, groupPhotos, isBelowThreshold, similarTo, withoutSound } from "../src/lib/catalog";
 import { catalog } from "./fixtures";
 
 const item = (id: string, final: number | null, extra: Partial<CatalogItem> = {}): CatalogItem => ({
@@ -47,4 +47,13 @@ test("a discard reason has a text, a strange one the generic text", () => {
   assert.equal(discardKey("mostly_black"), "discard.mostly_black");
   assert.equal(discardKey("below_technical_threshold"), "discard.below_technical_threshold");
   assert.equal(discardKey("something_new"), "discard.unknown");
+});
+
+test("a video the server found without sound is marked so, whatever the analysis said", () => {
+  const unknown = { ...catalog, videos: catalog.videos.map((video) => ({ ...video, has_audio: null })) };
+  const [first, ...others] = unknown.videos;
+  const marked = withoutSound(unknown, new Set([first!.media]));
+  assert.equal(marked.videos[0]!.has_audio, false);
+  assert.deepEqual(marked.videos.slice(1), others);
+  assert.equal(withoutSound(unknown, new Set()), unknown, "nothing to mark: the same catalog");
 });

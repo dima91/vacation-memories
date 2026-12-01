@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { HISTORY_LIMIT, amend, canRedo, canUndo, commit, redo, seal, startHistory, undo } from "../src/lib/history";
+import { HISTORY_LIMIT, amend, canRedo, canUndo, commit, gestureStart, redo, seal, startHistory, undo } from "../src/lib/history";
 
 test("a change is a step: undo goes back and redo comes forward", () => {
   let history = startHistory(0);
@@ -80,4 +80,14 @@ test("undo while a gesture is open closes it first", () => {
 test("amend replaces the present without a step", () => {
   const history = amend(commit(startHistory(1), 2), 20);
   assert.deepEqual([history.present, history.past], [20, [1]]);
+});
+
+test("the start of a gesture is the present before its first change, only while it is open", () => {
+  const start = startHistory("a");
+  assert.equal(gestureStart(start, "trim"), undefined, "nothing open: the present is the start");
+  const open = commit(commit(start, "b", "trim"), "c", "trim");
+  assert.equal(gestureStart(open, "trim"), "a");
+  assert.equal(gestureStart(open, "volume"), undefined, "another gesture");
+  assert.equal(gestureStart(open, null), undefined, "an edit without a gesture");
+  assert.equal(gestureStart(seal(open), "trim"), undefined);
 });

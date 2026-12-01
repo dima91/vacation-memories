@@ -79,7 +79,9 @@ test("the volume and a fade-in are saved, and the preview of the clip is asked f
   await openEditor(page);
   await selectSound(page);
   await expect(detail(page).locator("video")).toBeVisible();
-  const again = page.waitForRequest((sent) => /\/clip\/[0-9a-f]+$/.test(sent.url()));
+  // the first preview is all there: from now on the browser could play it again without asking the server
+  await expect.poll(() => detail(page).locator("video").evaluate((video: HTMLVideoElement) => video.readyState)).toBe(4);
+  const again = page.waitForRequest((sent) => /\/clip\/[0-9a-f]+\?v=/.test(sent.url()));
   await page.getByRole("slider", { name: "Volume", exact: true }).fill("50");
   await page.getByRole("slider", { name: "Fade-in", exact: true }).fill("1");
   await again;
@@ -130,4 +132,43 @@ test("the preview of a clip has an audio track when the clip is heard, and none 
   };
   expect((await preview(true)).includes("mp4a")).toBe(true);
   expect((await preview(false)).includes("mp4a")).toBe(false);
+});
+
+test("a trim dragged past the sound and back keeps it, with the notice only while it is gone", async ({ page, request }) => {
+  const { index, clip } = target();
+  const short: Sound = { start: clip.start!, end: clip.start! + 1, volume: 1, fade_in: 0, fade_out: 0, origin: "user" };
+  await prepare(request, false);
+  const { plan, revision } = await readPlan(request, state().project);
+  await writePlan(request, state().project, {
+    ...plan, elements: (plan.elements as Heard[]).map((element) => (element.id === clip.id ? { ...element, audio: short } : element)),
+  }, revision);
+  const effects = (await server(request)).effects;
+  await openEditor(page);
+  await clipButtons(page).nth(index).click();
+  const slider = page.getByRole("slider", { name: "Inizio del momento" });
+  await slider.scrollIntoViewIfNeeded();
+  const box = (await slider.boundingBox())!;
+  const min = Number(await slider.getAttribute("min"));
+  const max = Number(await slider.getAttribute("max"));
+  const thumb = 16; // the thumb stays inside the track: its center runs from half a thumb to half a thumb from the end
+  const at = (value: number): number => box.x + thumb / 2 + ((value - min) / (max - min)) * (box.width - thumb);
+  const move = (value: number) => page.mouse.move(at(value), box.y + box.height / 2, { steps: 4 });
+  const notice = page.locator(".toast", { hasText: "Audio della clip disattivato" });
+
+  await move(clip.start!);
+  await page.mouse.down();
+  await move(clip.start! + 0.75); // a quarter of a second of sound is left
+  await expect.soft(notice).toBeVisible();
+  await move(clip.start! + 0.9); // further past: the notice stays
+  await expect.soft(notice).toBeVisible();
+  await move(clip.start!);
+  await expect.soft(notice).toBeHidden();
+  await page.mouse.up();
+  await saved(page);
+
+  const after = await server(request);
+  expect(after.start).toBeCloseTo(clip.start!, 0);
+  expect(after.audio?.end).toBeCloseTo(short.end, 5);
+  expect(after.audio?.start).toBeCloseTo(after.start!, 5);
+  expect(after.effects).toHaveLength(effects.length);
 });

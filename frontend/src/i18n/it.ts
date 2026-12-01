@@ -302,6 +302,7 @@ export const it = {
   "music.track": "Brano {name}",
   "music.length": "Durata {time}",
   "music.waveformFailed": "Non riesco a leggere questo brano.",
+  "sound.waveformFailed": "Non riesco a leggere l'audio di questo video.",
   "music.add": "Aggiungi al video",
   "music.addAll": "Aggiungi i brani",
   "music.addTrack": "Aggiungi al video: {name}",

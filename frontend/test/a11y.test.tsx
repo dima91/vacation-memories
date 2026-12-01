@@ -791,3 +791,23 @@ test("the Detail panel of a silent clip offers to turn its sound on, and not on 
   assert.ok(!buttonNames(parseHtml(html)).includes("Attiva audio"));
   assert.match(html, /Senza audio/);
 });
+
+test("a video whose sound cannot be read says so about the video, not about a music track", () => {
+  const { document, library, clip } = withSound();
+  const failed = new Map(library.videos.map((video) => [video.media, null] as const));
+  const html = render(detail({ kind: "sound", element: clip.id }, { document, catalog: library, sounds: failed }));
+  assert.match(html, /Non riesco a leggere l&#x27;audio di questo video\./);
+  assert.doesNotMatch(html, /questo brano/);
+});
+
+test("the preview of a clip has a new address after a change, or the browser would play the one it already has", () => {
+  const { document, library, clip } = withSound();
+  const address = (doc: typeof planDocument): string => {
+    const html = render(detail({ kind: "sound", element: clip.id }, { document: doc, catalog: library }));
+    return all(parseHtml(html), (node) => node.tag === "video")[0]!.attrs.src!;
+  };
+  const louder = clone(document);
+  louder.plan.elements.find((element) => element.id === clip.id)!.audio!.volume = 1.2;
+  assert.notEqual(address(louder), address(document));
+  assert.equal(address(clone(document)), address(document), "the same clip, the same address");
+});

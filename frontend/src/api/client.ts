@@ -80,7 +80,8 @@ export const api = {
 export const urls = {
   thumb: (id: string, media: string, seconds?: number) =>
     `/api${project(id)}/thumb/${media}${seconds === undefined ? "" : `?t=${seconds}`}`,
-  clip: (id: string, element: string) => `/api${project(id)}/clip/${element}`,
+  /** `version` is what the clip shows and plays: the browser keeps the data of a video it has under the same address. */
+  clip: (id: string, element: string, version?: string) => `/api${project(id)}/clip/${element}${version === undefined ? "" : `?v=${encodeURIComponent(version)}`}`,
   candidateClip: (id: string, clip: string) => `/api${project(id)}/candidate/${clip}`,
   source: (id: string, media: string) => `/api${project(id)}/source/${media}`,
   video: (id: string, name: string) => `/api${project(id)}/video/${encodeURIComponent(name)}`,
