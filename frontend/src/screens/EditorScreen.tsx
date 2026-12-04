@@ -615,7 +615,7 @@ export function Workspace({ project, initial, catalog, incomplete, onSaved, onJo
         <div className="editor__panels">
           <MediaPanel projectId={project.id} catalog={view} document={doc} waveforms={waveforms} selection={selection}
             tab={tab} actions={actions} onTab={setTab} onSelect={select} />
-          <DetailPanel projectId={project.id} project={project} document={doc} catalog={view} waveforms={waveforms} sounds={sounds}
+          <DetailPanel projectId={project.id} project={project} document={doc} savedPlan={session.document.plan} catalog={view} waveforms={waveforms} sounds={sounds}
             selection={selection} playhead={playhead} seekVersion={seekVersion} job={status} collapsed={collapsed} actions={actions}
             render={render} playerRef={playerRef} onTime={setPlayhead} onSelect={select} onToggle={() => setCollapsed((value) => !value)} />
         </div>

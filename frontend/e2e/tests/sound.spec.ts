@@ -92,6 +92,26 @@ test("the volume and a fade-in are saved, and the preview of the clip is asked f
   await expect(soundButton(page)).toHaveAccessibleName(/volume 50%$/);
 });
 
+test("with a slow save, the preview of the clip is asked for again only once the server has the edit", async ({ page, request }) => {
+  await prepare(request, true);
+  await openEditor(page);
+  await selectSound(page);
+  await expect.poll(() => detail(page).locator("video").evaluate((video: HTMLVideoElement) => video.readyState)).toBe(4);
+  const events: string[] = [];
+  await page.route("**/plan", async (route) => {
+    if (route.request().method() !== "PUT") return route.continue();
+    await new Promise((resolve) => setTimeout(resolve, 1500)); // longer than the preview waits for the edit to rest
+    const response = await route.fetch();
+    events.push("saved");
+    await route.fulfill({ response });
+  });
+  page.on("request", (sent) => { if (/\/clip\/[0-9a-f]+\?v=/.test(sent.url())) events.push("preview"); });
+  await page.getByRole("slider", { name: "Volume", exact: true }).fill("50");
+  await expect.poll(() => events.length).toBeGreaterThanOrEqual(2);
+  expect(events).toEqual(["saved", "preview"]);
+  await saved(page);
+});
+
 test("Delete silences the clip, Undo brings the sound back, and the buttons turn it off and on", async ({ page, request }) => {
   await prepare(request, true);
   const { clip } = target();
