@@ -12,11 +12,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - The sound of the video clips is analyzed with a local classifier (YAMNet, in the images): clips with speech, laughter,
   cheering or live music rank higher and are not discarded for their picture alone. `--no-audio-analysis` and the editor's
   setting turn it off.
-- Edit plan `schema_version: 3` with the `audio` block: the stretches of the timeline where the sound of the clips is
-  heard, written by the planner. A schema 2 plan is read as it is.
-- The render and the full preview play the original sound in those stretches, following dissolves and fades, with the
-  music lowered under it. The report has a `clip_audio` block. The editor has no control over the stretches yet, but its
-  edits move them with the clips: a moved clip keeps its sound, a removed one takes it away.
+- Edit plan `schema_version: 4`: a video clip may have `audio`, the stretch of its own sound that is heard, with
+  `volume`, `fade_in` and `fade_out`, written by the planner where the sound is interesting. A schema 2 plan is read as it
+  is, and a schema 3 plan of a development version is converted when read. **Earlier versions do not read a schema 4
+  plan.**
+- The render and the full preview play that sound, following dissolves and fades, with the music lowered under it. The
+  report has a `clip_audio` block.
+- Editor: a "Video audio" lane shows the sound of every video clip. Its volume, fades and heard stretch are edited apart
+  from the picture, and it moves with its clip. The preview of a single clip plays it.
 
 ## [0.2.0] - 2026-11-15
 

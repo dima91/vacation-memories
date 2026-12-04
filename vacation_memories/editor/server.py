@@ -15,7 +15,6 @@ import mimetypes
 import re
 import threading
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import replace
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -44,7 +43,6 @@ from vacation_memories.planning.edit_plan import (
     FADE_IN,
     FADE_OUT,
     VIDEO,
-    AudioPlan,
     EdgeFades,
     EditPlan,
     OutputSpec,
@@ -56,7 +54,6 @@ from vacation_memories.planning.edit_plan import (
     save_plan,
 )
 from vacation_memories.planning.plan_rules import check_plan, plan_duration, plan_limits
-from vacation_memories.rendering.clip_audio import clip_ranges
 from vacation_memories.rendering.music import MusicError, music_track_duration
 from vacation_memories.rendering.render_config import RenderConfig
 
@@ -76,7 +73,7 @@ SECURITY_HEADERS = {
     "Content-Security-Policy": "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; "
                                "style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'",
 }
-_PLAN_FIELD = re.compile(r"'?((?:elements|music|excluded|output)[\w\[\].]*)'?(?:: '(\w+)')?")
+_PLAN_FIELD = re.compile(r"'?((?:elements|music|excluded|output)[\w\[\].]*)'?(?:: '(\w+)(?:\.\w+)*')?")
 
 
 class FileResponse:
@@ -329,10 +326,6 @@ class EditorApp:
                 plan = plan_from_dict(body, fades=self._fades())
             except PlanError as error:
                 raise bad_request("invalid_plan", str(error), field=plan_error_field(str(error))) from None
-            if plan.audio is not None:
-                # The editor places the sound on its seconds, not on the frames: the end may pass the video by a little.
-                ranges, _ = clip_ranges(plan.audio.ranges, plan_duration(plan, self.rules))
-                plan = replace(plan, audio=AudioPlan(ranges))
             violations = check_plan(plan, self.rules, media_durations=self._media_durations(project),
                                     track_durations=self._track_durations(plan))
             if violations:
@@ -385,6 +378,13 @@ class EditorApp:
         path = media.waveform(project.workdir, self.projects.music_root / track["file"], self.runner)
         return FileResponse(path, "application/json", cache="private, max-age=3600")
 
+    def sound(self, project: Project, media_id: str) -> FileResponse:
+        """The peaks of the sound of a whole video of the folder."""
+        entry = self._video_entry(project, media_id)
+        path = media.waveform(project.workdir, project.input_dir / entry["path"], self.runner,
+                              per_second=media.SOUND_PEAKS_PER_SECOND)
+        return FileResponse(path, "application/json", cache="private, max-age=3600")
+
     def clip(self, project: Project, element_id: str) -> FileResponse:
         plan, _ = self._read_plan(project)
         element = next((item for item in plan.elements if opaque_id(item.id) == element_id), None)
@@ -406,16 +406,20 @@ class EditorApp:
 
     def source_clip(self, project: Project, media_id: str) -> FileResponse:
         """The preview of a whole video of the folder."""
-        document = self._document(project) or {}
-        entry = next((item for item in document.get("files", [])
-                      if item["type"] == "video" and file_id(item["path"]) == media_id), None)
-        if entry is None:
-            raise not_found("media")
+        entry = self._video_entry(project, media_id)
         duration = entry.get("duration")
         if not duration:
             raise ApiError(422, "unreadable_media", "cannot make the preview of this video")
         element = PlanElement(entry["path"], VIDEO, duration, start=0.0, end=duration, id=f"video:{media_id}")
         return self._preview_of(project, element)
+
+    def _video_entry(self, project: Project, media_id: str) -> dict:
+        document = self._document(project) or {}
+        entry = next((item for item in document.get("files", [])
+                      if item["type"] == "video" and file_id(item["path"]) == media_id), None)
+        if entry is None:
+            raise not_found("media")
+        return entry
 
     def _preview_of(self, project: Project, element: PlanElement) -> FileResponse:
         try:
@@ -728,6 +732,12 @@ class EditorHandler(BaseHTTPRequestHandler):
         if not is_opaque_id(track):
             raise not_found("track")
         return self.app.waveform(self._project(p), track)
+
+    @route("GET", r"/projects/(?P<p>[^/]+)/sound/(?P<media>[^/]+)")
+    def sound(self, p, media):
+        if not is_opaque_id(media):
+            raise not_found("media")
+        return self.app.sound(self._project(p), media)
 
     @route("GET", r"/projects/(?P<p>[^/]+)/clip/(?P<element>[^/]+)")
     def clip(self, p, element):

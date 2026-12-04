@@ -787,7 +787,7 @@ assert data["plan"]["present"] and data["analysis"]["complete"], data
 assert data["job"]["exit"]["key"] == "done", data["job"]
 print("analysis and plan done:", data["analysis"]["files"])' || return 1
     editor_get "/api/projects/$project/plan" | json_check '
-assert data["plan"]["schema_version"] == 3 and data["limits"]["elements"]
+assert data["plan"]["schema_version"] == 4 and data["limits"]["elements"]
 print("plan with", len(data["plan"]["elements"]), "elements")' || return 1
     editor_post "/api/projects/$project/jobs" '{"type": "preview"}' >/dev/null || return 1
     state=$(wait_for_editor_job "$project" 300)

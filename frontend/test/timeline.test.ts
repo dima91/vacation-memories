@@ -3,7 +3,7 @@ import { test } from "node:test";
 import type { MusicPlan } from "../src/api/types";
 import {
   clampScroll, clampZoom, clipAt, clipRects, clipStart, contentWidth, maxScroll, musicSlots, peaksBetween, pixelsPerSecond,
-  scrollAfterZoom, scrollByPage, scrollToReveal, stepPlayhead, tickStep, tickTimes, timeAtPointer, timeToX, windowSeconds, xToTime, zoomAfterWheel, type View,
+  scrollAfterZoom, scrollByPage, scrollToReveal, stepPlayhead, tickStep, tickTimes, timeAtPointer, timeToX, windowSeconds, xToTime, zoomAfterWheel, type View, soundPeaks,
 } from "../src/lib/timeline";
 import { planDocument } from "./fixtures";
 
@@ -125,4 +125,12 @@ test("the peaks of a stretch of a track", () => {
   assert.deepEqual(peaksBetween(peaks, 10, -4, 2), [0, 1]);
   assert.deepEqual(peaksBetween(peaks, 10, 8, 50), [8, 9]);
   assert.deepEqual(peaksBetween([], 10, 0, 1), []);
+});
+
+test("the bars of a clip stay on its seconds when the sound of its video ends early", () => {
+  const peaks = [0.1, 0.2, 0.3, 0.4]; // 4 s of sound, one peak a second
+  assert.deepEqual(soundPeaks(peaks, 4, 1, 3), [0.2, 0.3]);
+  assert.deepEqual(soundPeaks(peaks, 4, 3, 7), [0.4, 0, 0, 0], "silence where the track is over, not the last peak stretched");
+  assert.deepEqual(soundPeaks(peaks, 4, 6, 8), [0, 0]);
+  assert.deepEqual(soundPeaks([], 0, 0, 2), []);
 });

@@ -5,7 +5,7 @@ import * as shapes from "./shapes";
 
 test("the fixtures of the server match the API types", () => {
   // `fixtures.ts` throws at load if one does not; these are the facts the other tests rely on.
-  assert.equal(planDocument.plan.schema_version, 3);
+  assert.equal(planDocument.plan.schema_version, 4);
   assert.ok(planDocument.plan.elements.length > 5);
   assert.ok(Object.keys(planDocument.refs).length === planDocument.plan.elements.length);
   assert.ok(catalog.photos.length > 0 && catalog.videos.length > 0);
@@ -22,6 +22,16 @@ test("a key the type does not have, a missing key and a wrong kind are all repor
   const { duration: _removed, ...incomplete } = element ?? ({} as never);
   assert.match(shapes.problemsOf(shapes.planElement, incomplete, "element").join("\n"), /element\.duration: missing/);
   assert.match(shapes.problemsOf(shapes.planElement, { ...element, type: "audio" }, "element").join("\n"), /expected one of photo, video/);
+});
+
+test("the sound of a clip is part of its element, with all its keys", () => {
+  const element = planDocument.plan.elements.find((entry) => entry.type === "video")!;
+  const audio = { start: element.start!, end: element.end!, volume: 1, fade_in: 0, fade_out: 0, origin: "planner" };
+  assert.deepEqual(shapes.problemsOf(shapes.planElement, { ...element, audio }, "element"), []);
+  const { volume: _removed, ...incomplete } = audio;
+  assert.match(shapes.problemsOf(shapes.planElement, { ...element, audio: incomplete }, "element").join("\n"), /audio\.volume: missing/);
+  assert.deepEqual(planDocument.limits.audio, { max_volume: 1.5, min_length: 0.5, step: 0.1 });
+  assert.ok(catalog.videos.every((video) => video.has_audio !== undefined));
 });
 
 test("the plan fixture has what the interface shows: user edits, effects, exclusions and music", () => {

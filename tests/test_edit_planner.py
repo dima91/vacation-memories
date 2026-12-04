@@ -581,25 +581,24 @@ class TestSoundOfTheClips:
 
     def test_without_interesting_sound_the_clips_are_silent(self):
         result = plan(self.items(), 180)
-        assert result.plan.audio is None
-        assert result.report["audio_ranges"] == 0 and result.report["audio_seconds"] == 0.0
+        assert all(element.audio is None for element in result.plan.elements)
+        assert result.report["audio_clips"] == 0 and result.report["audio_seconds"] == 0.0
         assert all("sound" not in (e.reason or "") for e in result.plan.elements)
 
-    def test_the_ranges_follow_the_clips_with_interesting_sound_in_the_timeline(self):
+    def test_every_clip_with_interesting_sound_gets_one_stretch_inside_itself(self):
         items = self.items()
         result = plan(items, 180, sound=self.sound_of(items))
-        audio = result.plan.audio
-        assert audio is not None and audio.ranges
-        assert all(r.volume == 1.0 and r.origin == "planner" for r in audio.ranges)
-        for video in self.spans(result, "video"):
-            middle = (video[0] + video[1]) / 2
-            assert any(r.start <= middle <= r.end for r in audio.ranges), "a clip with sound is silent"
-        for photo in self.spans(result, "photo"):
-            middle = (photo[0] + photo[1]) / 2
-            assert not any(r.start <= middle <= r.end for r in audio.ranges), "a photo has sound"
+        videos = [e for e in result.plan.elements if e.kind == "video"]
+        assert videos and all(e.audio is not None for e in videos), "a clip with sound is silent"
+        for element in videos:
+            sound = element.audio
+            assert (sound.volume, sound.fade_in, sound.fade_out, sound.origin) == (1.0, 0.0, 0.0, "planner")
+            assert element.start - 1e-6 <= sound.start < sound.end <= element.end + 1e-6
+            assert sound.length >= 0.5 - 1e-6
+        assert all(e.audio is None for e in result.plan.elements if e.kind == "photo"), "a photo has sound"
         assert check_plan(result.plan, TransitionRules()) == []
-        assert result.report["audio_ranges"] == len(audio.ranges)
-        assert result.report["audio_seconds"] == pytest.approx(sum(r.length for r in audio.ranges), abs=1e-3)
+        assert result.report["audio_clips"] == len(videos)
+        assert result.report["audio_seconds"] == pytest.approx(sum(e.audio.length for e in videos), abs=1e-3)
 
     def test_only_the_part_of_a_clip_over_interesting_segments_has_sound(self):
         items = self.items()
@@ -609,7 +608,8 @@ class TestSoundOfTheClips:
         elsewhere = {item.id for item in items if item.candidate.kind == "video" and not any(
             item.candidate.start < e.end and e.start < item.candidate.end for e in used)}
         result = plan(items, 180, sound=elsewhere)
-        assert result.plan.audio is None  # the sound is in segments the plan does not use
+        # the sound is in segments the plan does not use
+        assert all(element.audio is None for element in result.plan.elements)
 
     def test_the_reason_says_when_the_sound_is_why_a_poor_picture_stays(self):
         poor = ranked("poor.mp4", START + timedelta(days=1), kind="video", technical=0.2, narrative=0.9, moment="social",
@@ -622,7 +622,9 @@ class TestSoundOfTheClips:
         element = next((e for e in result.plan.elements if e.source == "good.mp4"), None)
         assert element is not None and element.reason.endswith("; with interesting sound")
 
-    def test_the_plan_with_ranges_is_written_and_read_back(self):
+    def test_the_plan_with_sound_is_written_and_read_back(self):
         items = self.items()
         plan_data = plan(items, 180, sound=self.sound_of(items)).plan.to_dict()
-        assert plan_data["audio"]["ranges"] and plan_from_dict(plan_data).audio is not None
+        assert any("audio" in element for element in plan_data["elements"])
+        read = plan_from_dict(plan_data).to_dict()
+        assert [e.get("audio") for e in read["elements"]] == [e.get("audio") for e in plan_data["elements"]]

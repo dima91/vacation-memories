@@ -5,11 +5,10 @@ import { withPlan } from "../src/lib/catalog";
 import { trimRange } from "../src/lib/limits";
 import {
   addElements, covers, defaultPhotoSeconds, elementFromCandidate, excludeCandidate, excludeElement, isExcluded, lostEffects, mergeableWith, mergeElements, moveElement, seamEffects,
-  conclude, newMoment, nextUserId, removeElement, restoreCandidate, setMomentEdge, setPhotoDuration, settle, type TrimBounds,
+  newMoment, nextUserId, removeElement, restoreCandidate, setMomentEdge, setPhotoDuration, settle,
 } from "../src/lib/planEdit";
-import { computedStarts } from "../src/lib/timeline";
 import { catalog, clone, planDocument } from "./fixtures";
-import { soundViolations, violations } from "./rules";
+import { violations } from "./rules";
 
 const base = planDocument.plan;
 const ids = (plan: Plan) => plan.elements.map((element) => element.id);
@@ -232,12 +231,7 @@ test("the moments the user made are listed with the ones the analysis found", ()
 test("any sequence of edits leaves the plan inside the rules", () => {
   let state = 12345;
   const random = (limit: number) => { state = (state * 1103515245 + 12345) % 2147483648; return state % limit; };
-  const video = base.elements.find((element) => element.type === "video")!;
-  const clip = video.timestamp!;
-  let plan: Plan = { ...clone(base), audio: { ranges: [
-    { start: clip, end: clip + video.duration, volume: 1, origin: "planner" },
-    { start: clip + video.duration + 1, end: clip + video.duration + 4, volume: 0.5, origin: "user" },
-  ] } };
+  let plan: Plan = clone(base);
   const spares = catalog.photos.filter((item) => item.status !== "selected").map((item) => elementFromCandidate(item, base));
   for (let step = 0; step < 300; step += 1) {
     const size = plan.elements.length;
@@ -251,9 +245,6 @@ test("any sequence of edits leaves the plan inside the rules", () => {
       default: if (pick?.type === "video") plan = setMomentEdge(plan, pick.id, random(2) ? "end" : "start", random(120) / 10, { start: { min: 0, max: 12 }, end: { min: 0, max: 12 }, minLength: 1 });
     }
     assert.deepEqual(violations(plan), [], `after step ${step}`);
-    const starts = computedStarts(plan.elements);
-    const total = Math.max(0, ...plan.elements.map((element, index) => (starts[index] ?? 0) + element.duration));
-    assert.deepEqual(soundViolations(plan, total), [], `the sound after step ${step}`);
     assert.equal(new Set(ids(plan)).size, plan.elements.length, "the ids stay unique");
   }
 });
@@ -272,52 +263,6 @@ const moment = (id: string, start: number, end: number, effects: Effect[] = [], 
   id, origin: "planner", source, type: "video", start, end, duration: end - start, effects,
 });
 const timeline = (...elements: PlanElement[]): Plan => ({ ...base, elements, excluded: [], music: undefined });
-
-// --- the sound of the clips follows them ---------------------------------------------------------------------------
-
-const sound = (plan: Plan, ...spans: [number, number, number?][]): Plan => ({
-  ...plan, audio: { ranges: spans.map(([start, end, volume = 1]) => ({ start, end, volume, origin: "planner" as const })) },
-});
-const heard = (plan: Plan) => plan.audio?.ranges.map((range) => [range.start, range.end, range.volume]);
-/** Three clips of 4 s from three videos, back to back: a 0-4, b 4-8, c 8-12. */
-const abc = (bEffects: Effect[] = []) => timeline(moment("a", 0, 4, [], "trip/a.mp4"), moment("b", 0, 4, bEffects, "trip/b.mp4"), moment("c", 0, 4, [], "trip/c.mp4"));
-
-test("the sound moves with its clip", () => {
-  const plan = moveElement(sound(abc(), [1, 3], [8, 12, 0.5]), "c", 0);
-  assert.deepEqual(ids(plan), ["c", "a", "b"]);
-  assert.deepEqual(heard(plan), [[0, 4, 0.5], [5, 7, 1]]);
-});
-
-test("removing a clip takes its sound away and the sound of the clips after it moves back", () => {
-  const plan = removeElement(sound(abc(), [1, 3], [8, 12]), "a");
-  assert.deepEqual(heard(plan), [[4, 8, 1]]);
-});
-
-test("a trim keeps the sound on the same seconds of the video, and a clip heard whole is heard whole", () => {
-  const trims: TrimBounds = { start: { min: 0, max: 12 }, end: { min: 0, max: 12 }, minLength: 1 };
-  assert.deepEqual(heard(setMomentEdge(sound(abc(), [1, 3], [8, 12]), "a", "start", 2, trims)), [[0, 1, 1], [6, 10, 1]]);
-  assert.deepEqual(heard(setMomentEdge(sound(abc(), [8, 12]), "c", "end", 6, trims)), [[8, 14, 1]]);
-  assert.deepEqual(heard(setMomentEdge(sound(abc(), [1, 3]), "a", "end", 1.3, trims)), [], "what is left under half a second is not heard");
-});
-
-test("a range across a dissolve stays one while the two clips stay together, and splits when they part", () => {
-  const dissolved = sound(abc([effect("d", "dissolve", 0, 1)]), [2, 6]); // a 0-4, b 3-7, c 7-11
-  assert.deepEqual(heard(moveElement(dissolved, "c", 0)), [[6, 10, 1]]);
-  assert.deepEqual(heard(moveElement(dissolved, "b", 3)), [[2, 4, 1], [7, 10, 1]]);
-  assert.deepEqual(heard(removeElement(dissolved, "a")), [[0, 3, 1]], "the dissolve goes with the clip before it");
-});
-
-test("two ranges that a new dissolve overlaps do not overlap: the later one starts where the earlier ends", () => {
-  const plan = sound(abc(), [2, 4], [4, 6, 0.5]);
-  const dissolved = { ...plan, elements: plan.elements.map((element) => (element.id === "b" ? { ...element, effects: [effect("d", "dissolve", 0, 1)] } : element)) };
-  assert.deepEqual(heard(conclude(dissolved, plan, 0.2)), [[2, 4, 1], [4, 5, 0.5]]);
-});
-
-test("an edit that moves no clip leaves the sound as it was", () => {
-  const plan = sound(abc(), [1, 3], [4, 6]);
-  assert.equal(setMomentEdge(plan, "c", "end", 3, { start: { min: 0, max: 12 }, end: { min: 0, max: 12 }, minLength: 1 }).audio, plan.audio, "c gets shorter, a and b stay put");
-  assert.equal(removeElement(timeline(moment("a", 0, 4)), "a").audio, undefined);
-});
 
 test("two touching moments of one video join into one clip with the first's id", () => {
   const plan = timeline(moment("a", 0, 4), moment("b", 4, 10), moment("c", 10, 12, [effect("fx", "dissolve", 0, 1)], "trip/b.mp4"));

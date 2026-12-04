@@ -19,8 +19,8 @@ Limits, with the decisions of section 16:
   the user lasts at least `rules.min_seconds` (0.2 s by default); a dissolve must fit in the free space
   of both clips it joins. The dissolves of the planner keep the 25% limit of the specification (D3);
 - the music shift leaves at least a second of music in the video, and a part of a track lasts at least a second;
-- the ranges of the clips' sound stay inside the video, in order and without overlapping, at a volume of at most
-  `AUDIO_MAX_VOLUME`; a range of the user lasts at least `AUDIO_MIN_RANGE_SECONDS`.
+- the sound of a clip stays inside its clip, at a volume of at most `AUDIO_MAX_VOLUME`, and its two fades fit in
+  it; a stretch of the user lasts at least `AUDIO_MIN_RANGE_SECONDS`.
 """
 
 from collections.abc import Mapping, Sequence
@@ -32,6 +32,7 @@ from vacation_memories.planning.edit_plan import (
     EFFECT_TYPES,
     FADE_IN,
     FADE_OUT,
+    MIN_SOUND_SECONDS,
     PHOTO,
     VIDEO,
     EditPlan,
@@ -49,7 +50,7 @@ TIME_STEP_SECONDS = 0.1  # the precision of the user's edits
 MOMENT_MIN_SECONDS = 1.0
 MUSIC_MIN_AUDIBLE_SECONDS = 1.0
 MUSIC_MIN_PART_SECONDS = 1.0
-AUDIO_MIN_RANGE_SECONDS = 0.5
+AUDIO_MIN_RANGE_SECONDS = MIN_SOUND_SECONDS
 AUDIO_MAX_VOLUME = 1.5  # above 1 the sound of a quiet clip is raised; more than this would clip
 TOLERANCE = 1e-3  # seconds: what the values of a saved plan may differ from the exact geometry
 
@@ -149,6 +150,7 @@ class PlanLimits:
         return {
             "min_effect_seconds": self.min_effect_seconds,
             "elements": {identifier: limits.to_dict() for identifier, limits in self.elements.items()},
+            "audio": {"max_volume": AUDIO_MAX_VOLUME, "min_length": AUDIO_MIN_RANGE_SECONDS, "step": TIME_STEP_SECONDS},
             "music": None if self.music_offset is None
             else {"offset": self.music_offset.to_dict(), "min_part": self.min_part_seconds},
         }
@@ -329,10 +331,9 @@ def check_plan(
         else:
             _check_moment(elements, index, where, media_durations.get(element.source), violations)
         _check_effects(elements, index, where, rules, violations)
+        _check_sound(element, where, violations)
     if plan.music is not None:
         _check_music(plan, rules, track_durations or {}, violations)
-    if plan.audio is not None:
-        _check_audio(plan, rules, violations)
     return violations
 
 
@@ -455,19 +456,17 @@ def _check_music(
         ))
 
 
-def _check_audio(plan: EditPlan, rules: TransitionRules, violations: list[Violation]) -> None:
-    video_duration = plan_duration(plan, rules)
-    previous_end = 0.0
-    for number, audio_range in enumerate(plan.audio.ranges):
-        here = f"audio.ranges[{number}]"
-        if audio_range.start < previous_end - TOLERANCE:
-            violations.append(Violation(here, "the ranges of the sound are in order and do not overlap"))
-        previous_end = max(previous_end, audio_range.end)
-        if audio_range.end > video_duration + TOLERANCE:
-            violations.append(Violation(f"{here}.end", f"the range ends after the video, which lasts {video_duration:g} s"))
-        if audio_range.volume > AUDIO_MAX_VOLUME + TOLERANCE:
-            violations.append(Violation(
-                f"{here}.volume", f"the volume is at most {AUDIO_MAX_VOLUME:g}, got {audio_range.volume:g}",
-            ))
-        if audio_range.origin == USER and audio_range.length < AUDIO_MIN_RANGE_SECONDS - TOLERANCE:
-            violations.append(Violation(here, f"a range of the sound lasts at least {AUDIO_MIN_RANGE_SECONDS:g} s"))
+def _check_sound(element: PlanElement, where: str, violations: list[Violation]) -> None:
+    sound = element.audio
+    if sound is None:
+        return
+    here = f"{where}.audio"
+    if sound.start < element.start - TOLERANCE or sound.end > element.end + TOLERANCE:
+        violations.append(Violation(
+            here, f"the sound stays inside its clip ({element.start:g}-{element.end:g} s of the video)"))
+    if sound.volume > AUDIO_MAX_VOLUME + TOLERANCE:
+        violations.append(Violation(here, f"the volume is at most {AUDIO_MAX_VOLUME:g}, got {sound.volume:g}"))
+    if sound.fade_in + sound.fade_out > sound.length + TOLERANCE:
+        violations.append(Violation(here, f"the fades last at most the sound, {sound.length:g} s"))
+    if sound.origin == USER and sound.length < AUDIO_MIN_RANGE_SECONDS - TOLERANCE:
+        violations.append(Violation(here, f"the sound lasts at least {AUDIO_MIN_RANGE_SECONDS:g} s"))

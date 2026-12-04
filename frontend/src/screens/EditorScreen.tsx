@@ -13,7 +13,8 @@ import { Timeline } from "../components/Timeline";
 import { TopBar } from "../components/TopBar";
 import { ErrorNotice, Spinner, Toast } from "../components/ui";
 import { errorText, useI18n, type MessageKey } from "../i18n";
-import { withPlan } from "../lib/catalog";
+import { withPlan, withoutSound } from "../lib/catalog";
+import { gestureStart } from "../lib/history";
 import type { DragPayload } from "../lib/dnd";
 import { freeStretches, momentAround } from "../lib/drag";
 import {
@@ -28,6 +29,7 @@ import {
   addElements, excludeCandidate, excludeElement, lostEffects, mergeableWith, mergeElements, moveElement, newMoment, removeElement, restoreCandidate,
   seamEffects, selectAddable, setMomentEdge, setPhotoDuration,
 } from "../lib/planEdit";
+import { disableSound, enableSound, lostSound, setSoundEdge, setSoundFade, setSoundVolume } from "../lib/soundEdit";
 import { canRender, isRunning } from "../lib/render";
 import { NO_SELECTION, type Selection } from "../lib/selection";
 import {
@@ -150,6 +152,7 @@ export function Workspace({ project, initial, catalog, incomplete, onSaved, onJo
   const [notice, setNotice] = useState<Notice | null>(null);
   const [exporting, setExporting] = useState(false);
   const [renderError, setRenderError] = useState<unknown>(null);
+  const [sounds, setSounds] = useState<ReadonlyMap<string, Waveform | null>>(() => new Map()); // by the video's media id
   const requested = useRef(new Set<string>());
   const playerRef = useRef<HTMLVideoElement | null>(null);
 
@@ -158,7 +161,8 @@ export function Workspace({ project, initial, catalog, incomplete, onSaved, onJo
   const { status } = useJobStatus(project.id, jobRunning, () => onJobDone());
 
   const doc = shown(session);
-  const view = useMemo(() => withPlan(catalog, doc.plan), [catalog, doc.plan]);
+  const [silent, setSilent] = useState<ReadonlySet<string>>(() => new Set()); // videos the server found without sound
+  const view = useMemo(() => withoutSound(withPlan(catalog, doc.plan), silent), [catalog, doc.plan, silent]);
 
   // What the actions read when they run: the plan as it is now, even between two renders.
   const latest = useRef(doc.plan);
@@ -239,6 +243,24 @@ export function Workspace({ project, initial, catalog, incomplete, onSaved, onJo
     }
   }, [catalog, wantedKey, project.id]);
 
+  // --- the sound of the videos in the plan, for the lane under their clips ---
+
+  const used = new Set(doc.plan.elements.filter((element) => element.type === "video").map((element) => element.source));
+  const soundKey = catalog.videos.filter((video) => used.has(video.source) && video.has_audio !== false).map((video) => video.media).sort().join("\n");
+  useEffect(() => {
+    for (const media of soundKey ? soundKey.split("\n") : []) {
+      if (requested.current.has(`sound:${media}`)) continue;
+      requested.current.add(`sound:${media}`);
+      api.sound(project.id, media).then(
+        (waveform) => setSounds((current) => new Map(current).set(media, waveform)),
+        (failure) => {
+          if (failure instanceof ApiFailure && failure.code === "no_sound") setSilent((current) => new Set(current).add(media));
+          setSounds((current) => new Map(current).set(media, null));
+        },
+      );
+    }
+  }, [soundKey, project.id]);
+
   const seek = useCallback((time: number) => {
     setPlayhead(time);
     setSeekVersion((version) => version + 1);
@@ -246,7 +268,7 @@ export function Workspace({ project, initial, catalog, incomplete, onSaved, onJo
 
   const select = useCallback((next: Selection) => {
     setSelection(next);
-    const id = next.kind === "element" ? next.id : next.kind === "effect" ? next.element : null;
+    const id = next.kind === "element" ? next.id : next.kind === "effect" || next.kind === "sound" ? next.element : null;
     if (id) {
       const start = clipStart(latest.current.elements, id);
       if (start !== null) seek(start);
@@ -272,15 +294,19 @@ export function Workspace({ project, initial, catalog, incomplete, onSaved, onJo
     const minimum = () => limits.current.min_effect_seconds;
 
     /** Applies an edit to the plan on screen; the history and the saving follow from the session. */
-    const apply = (build: (plan: Plan) => Plan, group?: string, quiet = false): Plan | null => {
+    const apply = (build: (plan: Plan, start: Plan) => Plan, group?: string, quiet = false): Plan | null => {
       if (readOnlyRef.current) return null;
       const before = latest.current;
-      const next = build(before);
+      // `start` is the plan as the gesture in progress found it; for the first change of one, the plan on screen
+      const start = gestureStart(sessionRef.current.history, group) ?? before;
+      const next = build(before, start);
       if (next === before) return null;
       latest.current = next;
       dispatch({ type: "edit", plan: next, group });
-      const lost = quiet ? 0 : lostEffects(before, next);
+      // what is lost is counted from the start of the gesture: the notice stays while it is gone and leaves when it is back
+      const lost = quiet ? 0 : lostEffects(start, next);
       if (lost > 0) notify(plural("notice.effects", lost), true);
+      if (!quiet && lostSound(start, next) > 0) notify(t("notice.soundRemoved"), true);
       return next;
     };
     const defaults = () => defaultsOf(catalogRef.current.transitions);
@@ -379,13 +405,22 @@ export function Workspace({ project, initial, catalog, incomplete, onSaved, onJo
         apply((plan) => setPhotoDuration(plan, id, seconds, range ?? undefined, minimum()), `duration:${id}`);
       },
       setEdge: (id, edge, value) => {
-        apply((plan) => {
-          const element = plan.elements.find((entry) => entry.id === id);
+        // built from the start of the gesture, so a drag that goes too far and comes back loses nothing on the way
+        apply((_, start) => {
+          const element = start.elements.find((entry) => entry.id === id);
           const bounds = element ? trimRange(limits.current.elements[id], element) : null;
-          return bounds ? setMomentEdge(plan, id, edge, value, bounds, minimum()) : plan;
+          return bounds ? setMomentEdge(start, id, edge, value, bounds, minimum()) : start;
         }, `${edge}:${id}`);
       },
       seal: () => dispatch({ type: "seal" }),
+
+      enableSound: (id) => { apply((plan) => enableSound(plan, id), undefined, true); },
+      disableSound: (id) => { if (apply((plan) => disableSound(plan, id), undefined, true)) notify(t("notice.removed"), true); },
+      setSoundEdge: (id, edge, value) => {
+        apply((_, start) => setSoundEdge(start, id, edge, value, limits.current.audio), `sound-${edge}:${id}`, true);
+      },
+      setSoundVolume: (id, volume) => { apply((plan) => setSoundVolume(plan, id, volume, limits.current.audio), `volume:${id}`, true); },
+      setSoundFade: (id, which, seconds) => { apply((plan) => setSoundFade(plan, id, which, seconds), `sound-fade-${which}:${id}`, true); },
 
       placeTransition: (elementId, placement) => {
         const plan = latest.current;
@@ -503,6 +538,7 @@ export function Workspace({ project, initial, catalog, incomplete, onSaved, onJo
           if (selection.kind === "element" && element >= 0) { event.preventDefault(); actions.remove(selection.id); }
           else if (selection.kind === "effect") { event.preventDefault(); actions.removeEffect(selection.id); }
           else if (selection.kind === "part") { event.preventDefault(); actions.removePart(selection.track, selection.part); }
+          else if (selection.kind === "sound") { event.preventDefault(); actions.disableSound(selection.element); }
           break;
         case "earlier":
           if (selection.kind === "element" && element > 0) { event.preventDefault(); actions.move(selection.id, element - 1); }
@@ -579,12 +615,12 @@ export function Workspace({ project, initial, catalog, incomplete, onSaved, onJo
         <div className="editor__panels">
           <MediaPanel projectId={project.id} catalog={view} document={doc} waveforms={waveforms} selection={selection}
             tab={tab} actions={actions} onTab={setTab} onSelect={select} />
-          <DetailPanel projectId={project.id} project={project} document={doc} catalog={view} waveforms={waveforms}
+          <DetailPanel projectId={project.id} project={project} document={doc} catalog={view} waveforms={waveforms} sounds={sounds}
             selection={selection} playhead={playhead} seekVersion={seekVersion} job={status} collapsed={collapsed} actions={actions}
             render={render} playerRef={playerRef} onTime={setPlayhead} onSelect={select} onToggle={() => setCollapsed((value) => !value)} />
         </div>
       </main>
-      <Timeline projectId={project.id} document={doc} waveforms={waveforms} selection={selection}
+      <Timeline projectId={project.id} document={doc} catalog={view} sounds={sounds} waveforms={waveforms} selection={selection}
         playhead={playhead} actions={actions} onSelect={select} onSeek={seek} />
       {exporting ? (
         <ExportDialog project={project} status={status} output={doc.plan.output} onClose={() => setExporting(false)} onChanged={onJobDone} />

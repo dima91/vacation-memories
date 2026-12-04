@@ -10,9 +10,10 @@ import {
   addTrack, cutAt, moveTrack, offsetBounds, removePart, removeTrack, restoreDeleted, setOffset, setPartFade, setPartMuted,
 } from "../src/lib/musicEdit";
 import {
-  addElements, elementFromCandidate, excludeCandidate, excludeElement, moveElement, newMoment, removeElement, restoreCandidate, setMomentEdge,
-  setPhotoDuration,
+  addElements, elementFromCandidate, excludeCandidate, excludeElement, mergeElements, moveElement, newMoment, removeElement, restoreCandidate,
+  setMomentEdge, setPhotoDuration,
 } from "../src/lib/planEdit";
+import { enableSound, setSoundFade, setSoundVolume } from "../src/lib/soundEdit";
 import { catalog, planDocument, waveform } from "./fixtures";
 
 const base = planDocument.plan;
@@ -54,6 +55,17 @@ function randomWalk(): Plan {
     }
   }
   return plan;
+}
+
+/** The plan with the first moment heard whole. */
+const heard = () => enableSound(base, moment.id);
+
+/** Two touching moments of the second video at the front, both heard. */
+function touching(): Plan {
+  const first = newMoment(base, secondVideo.source, { start: 0, end: 4 });
+  const withFirst = addElements(base, [first], 0);
+  const second = newMoment(withFirst, secondVideo.source, { start: 4, end: 8 });
+  return enableSound(enableSound(addElements(withFirst, [second], 1), first.id), second.id);
 }
 
 export const scenarios: Record<string, () => Plan> = {
@@ -118,4 +130,9 @@ export const scenarios: Record<string, () => Plan> = {
   "restore what was deleted": () => restoreDeleted(removePart(base, 0, 1, total), new Map([[trackFile, trackLength]]), 1, total),
   "delete a part of a shifted music": () => removePart(setOffset(base, -15, shiftBounds(base)), 0, 0, total),
   "add music to a plan that has none": () => addTrack({ ...base, music: undefined }, trackFile, trackLength, null, total),
+  "enable the sound of a silent clip": heard,
+  "lower the sound of a clip": () => setSoundVolume(heard(), moment.id, 0.4, limits.audio),
+  "fade the sound of a clip": () => setSoundFade(setSoundFade(heard(), moment.id, "in", 0.5), moment.id, "out", 99),
+  "trim a clip with sound": () => setMomentEdge(setSoundFade(heard(), moment.id, "out", 99), moment.id, "end", (moment.start ?? 0) + 1.2, bounds),
+  "merge two clips with sound": () => { const plan = touching(); return mergeElements(plan, plan.elements[0]!.id); },
 };

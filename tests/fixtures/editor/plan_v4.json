@@ -541,6 +541,8 @@
       "coverage": null,
       "used": false
     },
+    "audio_clips": 0,
+    "audio_seconds": 0,
     "candidates": {
       "below_technical_threshold": 2,
       "candidates": 22,
@@ -600,5 +602,5 @@
     "usable_candidates": 20,
     "warnings": []
   },
-  "schema_version": 3
+  "schema_version": 4
 }

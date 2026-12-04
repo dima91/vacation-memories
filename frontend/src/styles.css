@@ -263,7 +263,7 @@ input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--accent);
 .zoom { display: flex; align-items: center; gap: 10px; color: var(--muted); }
 .zoom input { width: 160px; }
 .timeline__body { display: grid; grid-template-columns: var(--label) minmax(0, 1fr); }
-.timeline__labels { display: grid; grid-template-rows: 28px 90px 52px; }
+.timeline__labels { display: grid; grid-template-rows: 28px 90px 44px 52px; }
 .timeline__label { display: flex; align-items: center; color: var(--muted); }
 .timeline__viewport { overflow-x: auto; overflow-y: hidden; padding-bottom: 6px; }
 .timeline__content { position: relative; }
@@ -271,7 +271,19 @@ input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--accent);
 .ruler__tick { position: absolute; top: 0; height: 100%; padding: 4px 0 0 6px; border-left: 1px solid var(--ctl); color: var(--muted); font-size: var(--fs-small); user-select: none; }
 .lane { position: relative; border-bottom: 1px solid var(--line); }
 .lane--clips { height: 90px; } /* 4 + 64 px of clip, and a strip under it for the join markers */
+.lane--sound { height: 44px; }
 .lane--music { height: 52px; }
+/* The sound under a video clip: the whole stretch dimmed, what is heard on top in the blue of the tokens. */
+.snd { position: absolute; top: 4px; height: 36px; }
+.snd__body { position: relative; display: block; width: 100%; height: 100%; padding: 0; overflow: hidden; background: var(--panel2); border: 1px solid var(--line); border-radius: 4px; cursor: pointer; }
+.snd__body.is-selected { border-color: #fff; border-width: 2px; }
+.snd__body .wave { stroke: var(--ctl); }
+.snd__heard { position: absolute; top: 0; bottom: 0; overflow: hidden; background: var(--panel); box-shadow: inset 0 0 0 1px var(--blue); }
+.snd__heard .wave { stroke: var(--blue); }
+.snd__fade { position: absolute; top: 0; bottom: 0; background: rgba(19, 20, 21, 0.8); }
+.snd__fade--in { left: 0; clip-path: polygon(0 0, 100% 0, 0 100%); }
+.snd__fade--out { right: 0; clip-path: polygon(0 0, 100% 0, 100% 100%); }
+.snd__none { display: flex; align-items: center; height: 100%; padding: 0 6px; overflow: hidden; border: 1px dashed var(--line); border-radius: 4px; color: var(--muted); font-size: var(--fs-small); white-space: nowrap; }
 .lane__empty { position: absolute; inset: 0 auto 0 12px; display: flex; align-items: center; color: var(--muted); white-space: nowrap; }
 .lane__beyond { position: absolute; top: 0; bottom: 0; right: 0; background: rgba(19, 20, 21, 0.55); pointer-events: none; }
 .clip { position: absolute; top: 4px; height: 64px; }

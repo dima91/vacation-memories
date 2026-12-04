@@ -8,6 +8,7 @@ not write `status.json`. They use the same runner as the rest of the program (`-
 import contextlib
 import json
 import logging
+import math
 import os
 import threading
 from pathlib import Path
@@ -15,6 +16,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageOps
 
+from vacation_memories.analysis.media_probe import ProbeError, probe
 from vacation_memories.analysis.media_scanner import heic_available
 from vacation_memories.core.process import ToolError, ToolRunner
 from vacation_memories.editor.errors import ApiError, not_found
@@ -27,6 +29,9 @@ THUMB_LONG_SIDE = 320
 THUMB_QUALITY = 80
 WAVEFORM_BUCKETS = 800
 WAVEFORM_RATE = 8000
+SOUND_PEAKS_PER_SECOND = 10  # the sound of a video: a short clip of a long one still has a shape
+SOUND_MAX_BUCKETS = 12000  # twenty minutes at that rate
+CLIP_SOUND_EDGE_SECONDS = 0.1  # the shortest fade of a clip's sound, as in the render
 CLIP_SHORT_SIDE = 360
 CLIP_FPS = 24
 CLIP_PHOTO_LONG_SIDE = 1280
@@ -86,27 +91,47 @@ def thumbnail(workdir: Path, source: Path, kind: str, runner: ToolRunner, at: fl
             temporary.unlink()
 
 
-def waveform(workdir: Path, track: Path, runner: ToolRunner, buckets: int = WAVEFORM_BUCKETS) -> Path:
-    """The peaks (0 to 1) of a music track, `buckets` of them, and its length, as JSON."""
+def waveform(workdir: Path, track: Path, runner: ToolRunner, buckets: int = WAVEFORM_BUCKETS, *,
+             per_second: float | None = None) -> Path:
+    """The peaks (0 to 1) of a music track or of the sound of a video, and its length, as JSON.
+
+    A music track has `buckets` peaks. With `per_second` the file is a video: that many peaks a second, up to
+    `SOUND_MAX_BUCKETS`, on the video's own time (a sound that starts late is drawn late).
+    """
+    video = per_second is not None
     if not track.is_file():
-        raise not_found("track")
+        raise not_found("media" if video else "track")
     folder = _folder(workdir, "waveforms")
-    target = folder / f"{opaque_id(os.fsdecode(track))}.json"
+    kind = "-sound" if video else ""
+    target = folder / f"{opaque_id(os.fsdecode(track))}{kind}.json"
     info = track.stat()
-    signature = [info.st_size, info.st_mtime_ns, buckets]
+    signature = [info.st_size, info.st_mtime_ns, *((per_second, SOUND_MAX_BUCKETS) if video else (buckets,))]
     try:
         if json.loads(target.read_text(encoding="utf-8")).get("signature") == signature:
             return target
     except (OSError, ValueError):
         pass
+    if video:
+        try:
+            has_audio = probe(track, runner).audio is not None
+        except ProbeError as error:
+            raise ApiError(422, "unreadable_media", "cannot read the video") from error
+        if not has_audio:
+            raise ApiError(422, "no_sound", "the video has no sound")
+    unreadable = ("unreadable_media", "cannot read the sound of the video") if video else (
+        "unreadable_track", "cannot read the music track")
+    resample = ["-af", f"aresample={WAVEFORM_RATE}:async=1:first_pts=0"] if video else []
     try:
-        result = runner.ffmpeg(["-i", str(track), "-vn", "-ac", "1", "-ar", str(WAVEFORM_RATE), "-f", "s16le", "-"],
-                               timeout=FFMPEG_TIMEOUT_SECONDS)
+        result = runner.ffmpeg(["-i", str(track), "-vn", *resample, "-ac", "1", "-ar", str(WAVEFORM_RATE),
+                                "-f", "s16le", "-"], timeout=FFMPEG_TIMEOUT_SECONDS)
     except ToolError as error:
-        raise ApiError(422, "unreadable_track", "cannot read the music track") from error
+        raise ApiError(422, *unreadable) from error
     samples = np.frombuffer(result.stdout[: len(result.stdout) // 2 * 2], dtype="<i2")
     if samples.size == 0:
-        raise ApiError(422, "unreadable_track", "the music track has no audio")
+        raise ApiError(422, *(("no_sound", "the video has no sound") if video else (
+            "unreadable_track", "the music track has no audio")))
+    if video:
+        buckets = min(SOUND_MAX_BUCKETS, max(1, math.ceil(samples.size / WAVEFORM_RATE * per_second)))
     peaks = [round(float(np.abs(chunk).max()) / 32768, 3) for chunk in np.array_split(samples, min(buckets, samples.size))]
     temporary = folder / f".{target.name}.{os.getpid()}.{threading.get_ident()}.tmp"
     try:
@@ -124,16 +149,38 @@ def clip_size(output: OutputSpec) -> tuple[int, int]:
     return round(output.width * scale / 2) * 2, round(output.height * scale / 2) * 2
 
 
+def _has_sound(source: Path, runner: ToolRunner) -> bool:
+    try:
+        return probe(source, runner).audio is not None
+    except ProbeError:
+        return False  # FFmpeg says what is wrong with the file when it makes the preview
+
+
+def _sound_filter(element: PlanElement) -> str:
+    """The clip's stretch of sound with its volume and fades, on the preview's time (0 is the clip's start)."""
+    sound = element.audio
+    start, end = sound.start - element.start, sound.end - element.start
+    fade_in, fade_out = (max(fade, CLIP_SOUND_EDGE_SECONDS) for fade in (sound.fade_in, sound.fade_out))
+    gain = (f"if(between(t,{start:.3f},{end:.3f}),{sound.volume:g}"
+            f"*min(1,min((t-{start:.3f})/{fade_in:.3f},({end:.3f}-t)/{fade_out:.3f})),0)")
+    # `first_pts=0` keeps a sound that starts late in sync; small frames make the fades smooth.
+    return f"aresample=48000:async=1:first_pts=0,asetnsamples=n=480,volume='{gain}':eval=frame"
+
+
 def clip_preview(workdir: Path, input_dir: Path, element: PlanElement, output: OutputSpec,
                  runner: ToolRunner) -> Path:
-    """A low-resolution video of one element (a photo for its duration, a moment of a video), cached."""
+    """A low-resolution video of one element (a photo for its duration, a moment of a video), cached.
+
+    A moment whose `audio` is set plays it with its volume and fades, without music; otherwise it is silent.
+    """
     source = Path(input_dir) / element.source
     if not source.is_file():
         raise not_found("media")
     width, height = clip_size(output)
     info = source.stat()
+    sound = None if element.audio is None else element.audio.to_dict()
     signature = opaque_id(f"{element.source}|{element.start}|{element.end}|{element.duration}|{width}x{height}|"
-                          f"{info.st_size}|{info.st_mtime_ns}")[:10]
+                          f"{info.st_size}|{info.st_mtime_ns}|{json.dumps(sound)}")[:10]
     prefix = opaque_id(element.id)
     folder = _folder(workdir, "clips")
     target = folder / f"{prefix}-{signature}.mp4"
@@ -141,7 +188,7 @@ def clip_preview(workdir: Path, input_dir: Path, element: PlanElement, output: O
         return target
     frame = (f"scale={width}:{height}:force_original_aspect_ratio=decrease,"
              f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={CLIP_FPS},format=yuv420p")
-    encode = ["-vf", frame, "-an", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "30", "-movflags", "+faststart"]
+    encode = ["-vf", frame, "-c:v", "libx264", "-preset", "ultrafast", "-crf", "30", "-movflags", "+faststart"]
     temporary = folder / f".{prefix}-{signature}.{os.getpid()}.partial.mp4"
     prepared = folder / f".{prefix}-{signature}.{os.getpid()}.jpg"
     with _clip_lock:
@@ -151,10 +198,13 @@ def clip_preview(workdir: Path, input_dir: Path, element: PlanElement, output: O
             if element.kind == PHOTO:
                 _upright(source, CLIP_PHOTO_LONG_SIDE).save(prepared, format="JPEG", quality=85)
                 arguments = ["-loop", "1", "-framerate", str(CLIP_FPS), "-t", f"{element.duration:.3f}",
-                             "-i", str(prepared), *encode]
+                             "-i", str(prepared), "-an", *encode]
             else:
+                audio = ["-an"]
+                if element.audio is not None and _has_sound(source, runner):
+                    audio = ["-af", _sound_filter(element), "-c:a", "aac", "-b:a", "96k", "-ac", "2"]
                 arguments = ["-ss", f"{element.start:.3f}", "-t", f"{element.end - element.start:.3f}",
-                             "-i", str(source), *encode]
+                             "-i", str(source), *audio, *encode]
             try:
                 runner.ffmpeg([*arguments, "-f", "mp4", str(temporary)], timeout=FFMPEG_TIMEOUT_SECONDS)
             except ToolError as error:

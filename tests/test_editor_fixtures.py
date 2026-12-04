@@ -27,7 +27,7 @@ from vacation_memories.evaluate.synthetic_media import populate_vacation
 FIXTURES = Path(__file__).parent / "fixtures" / "editor"
 TRACK = "brano.wav"
 FOLDER = "vacation"
-PLAN_FIXTURES = ("plan_document.json", "plan_v3.json")
+PLAN_FIXTURES = ("plan_document.json", "plan_v4.json")
 
 
 def write_track(path: Path, seconds: float = 20.0) -> None:
@@ -90,7 +90,7 @@ def live_documents(root: Path) -> dict[str, object]:
         status, _, saved = client.put(f"/api/projects/{project}/plan", plan, headers={"If-Match": revision})
         assert status == 200, saved
         documents["plan_document.json"] = saved
-        documents["plan_v3.json"] = saved["plan"]
+        documents["plan_v4.json"] = saved["plan"]
         documents["project_planned.json"] = client.get(f"/api/projects/{project}")[2]
         documents["catalog.json"] = client.get(f"/api/projects/{project}/catalog")[2]
         track = documents["catalog.json"]["music"]["tracks"][0]["id"]
@@ -148,7 +148,7 @@ def live(tmp_path_factory):
 
 
 @pytest.mark.parametrize("name", ["folders.json", "project_new.json", "project_planned.json", "status_done.json",
-                                  "plan_document.json", "plan_v3.json", "catalog.json", "waveform.json",
+                                  "plan_document.json", "plan_v4.json", "catalog.json", "waveform.json",
                                   "project_rendered.json"])
 def test_the_stored_fixture_has_the_shape_of_the_live_answer(live, name):
     stored = json.loads((FIXTURES / name).read_text(encoding="utf-8"))
@@ -164,8 +164,8 @@ def test_the_fixtures_name_no_host_path():
 def test_the_plan_fixture_is_a_valid_current_plan():
     from vacation_memories.planning.edit_plan import plan_from_dict
 
-    plan = plan_from_dict(json.loads((FIXTURES / "plan_v3.json").read_text(encoding="utf-8")))
-    assert plan.schema_version == 3 and plan.music is not None and len(plan.excluded) == 1
+    plan = plan_from_dict(json.loads((FIXTURES / "plan_v4.json").read_text(encoding="utf-8")))
+    assert plan.schema_version == 4 and plan.music is not None and len(plan.excluded) == 1
     assert any(effect.origin == "user" for element in plan.elements for effect in element.effects)
 
 

@@ -11,17 +11,17 @@
       "removed": 0,
       "total": 18
     },
-    "generated_at": "2026-11-15T10:06:08+00:00",
+    "generated_at": "2026-11-29T09:21:29+00:00",
     "present": true
   },
   "busy": false,
   "exports": [
     {
-      "modified": "2026-11-15T10:07:01+00:00",
+      "modified": "2026-11-29T09:22:23+00:00",
       "name": "memories",
       "partial": false,
       "path": "projects/vacation-1b24e0c1/memories.mp4",
-      "size": 6981476
+      "size": 6981399
     }
   ],
   "folder": "vacation",
@@ -33,11 +33,11 @@
       "key": "done",
       "message": "the job finished"
     },
-    "finished_at": "2026-11-15T10:07:01+00:00",
-    "id": "405a6c71f1ae",
+    "finished_at": "2026-11-29T09:22:23+00:00",
+    "id": "ff917018aebd",
     "name": "memories",
-    "plan_revision": "9c8b3fa49692d642",
-    "started_at": "2026-11-15T10:06:15+00:00",
+    "plan_revision": "c9c3b6a0d1e4fba9",
+    "started_at": "2026-11-29T09:21:36+00:00",
     "state": "done",
     "type": "export"
   },
@@ -45,11 +45,11 @@
     "edited": true,
     "error": null,
     "present": true,
-    "revision": "9c8b3fa49692d642",
+    "revision": "c9c3b6a0d1e4fba9",
     "valid": true
   },
   "preview": {
-    "modified": "2026-11-15T10:06:14+00:00",
+    "modified": "2026-11-29T09:21:35+00:00",
     "name": "memories_preview",
     "outdated": false,
     "present": true

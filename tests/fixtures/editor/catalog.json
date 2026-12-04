@@ -12,7 +12,7 @@
       "files": 18,
       "readable_files": 18
     },
-    "generated_at": "2026-11-15T17:42:21+00:00"
+    "generated_at": "2026-11-29T16:28:27+00:00"
   },
   "music": {
     "tracks": [
@@ -422,7 +422,7 @@
       "status": "discarded"
     }
   ],
-  "revision": "35ed3bc9fee294c8",
+  "revision": "e97bc0095e49738f",
   "transitions": [
     {
       "default_seconds": 1.0,
@@ -452,6 +452,7 @@
   "videos": [
     {
       "duration": 12.0,
+      "has_audio": false,
       "media": "8ddf12666f27ff1c",
       "moments": [
         {
@@ -544,6 +545,7 @@
     },
     {
       "duration": 12.0,
+      "has_audio": false,
       "media": "356143d817904fbd",
       "moments": [
         {

@@ -186,6 +186,18 @@ export function peaksBetween(peaks: readonly number[], trackSeconds: number, sta
   return peaks.slice(first, last);
 }
 
+/**
+ * The bars of a stretch of a video's sound. Its track may end before the picture: the rest is silence, so that the bars
+ * stay on their seconds instead of stretching over the whole width.
+ */
+export function soundPeaks(peaks: readonly number[], trackSeconds: number, start: number, end: number): number[] {
+  if (peaks.length === 0 || trackSeconds <= 0) return [];
+  const per = trackSeconds / peaks.length;
+  const wanted = Math.max(0, Math.ceil(end / per) - Math.floor(start / per));
+  const found = peaksBetween(peaks, trackSeconds, start, end);
+  return [...found, ...new Array<number>(Math.max(0, wanted - found.length)).fill(0)];
+}
+
 // --- small helpers ---
 
 export const clamp = (value: number, low: number, high: number): number => Math.min(high, Math.max(low, value));
