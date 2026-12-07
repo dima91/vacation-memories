@@ -304,9 +304,11 @@ export function Workspace({ project, initial, catalog, incomplete, onSaved, onJo
       latest.current = next;
       dispatch({ type: "edit", plan: next, group });
       // what is lost is counted from the start of the gesture: the notice stays while it is gone and leaves when it is back
-      const lost = quiet ? 0 : lostEffects(start, next);
-      if (lost > 0) notify(plural("notice.effects", lost), true);
-      if (!quiet && lostSound(start, next) > 0) notify(t("notice.soundRemoved"), true);
+      if (!quiet) {
+        const lost = lostEffects(start, next);
+        const texts = [lost > 0 ? plural("notice.effects", lost) : "", lostSound(start, next) > 0 ? t("notice.soundRemoved") : ""].filter(Boolean);
+        if (texts.length > 0) notify(texts.join(". "), true);
+      }
       return next;
     };
     const defaults = () => defaultsOf(catalogRef.current.transitions);

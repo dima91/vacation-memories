@@ -192,3 +192,29 @@ test("a trim dragged past the sound and back keeps it, with the notice only whil
   expect(after.audio?.start).toBeCloseTo(after.start!, 5);
   expect(after.effects).toHaveLength(effects.length);
 });
+
+test("a trim that takes away a transition and the sound says both in its notice", async ({ page, request }) => {
+  const { index, clip } = target();
+  const start = clip.start!;
+  await prepare(request, false);
+  const { plan, revision } = await readPlan(request, state().project);
+  // two seconds: a fade-in of 1.2 s, a dip after it and the sound of the last second
+  const effects = [
+    { id: "fx-901", type: "fade_in", offset: 0, duration: 1.2, origin: "user" },
+    { id: "fx-902", type: "dip", offset: 1.3, duration: 0.5, origin: "user" },
+  ];
+  const audio: Sound = { start: start + 1, end: start + 2, volume: 1, fade_in: 0, fade_out: 0, origin: "user" };
+  const elements = (plan.elements as Heard[]).map((element, position) => {
+    if (element.id === clip.id) return { ...element, end: start + 2, duration: 2, effects, audio };
+    if (position === index + 1) return { ...element, effects: element.effects.filter((effect) => effect.type !== "dissolve") };
+    return element;
+  });
+  await writePlan(request, state().project, { ...plan, elements }, revision);
+  await openEditor(page);
+  await clipButtons(page).nth(index).click();
+  await page.getByRole("slider", { name: "Fine del momento" }).fill(String(start + 1.2)); // the dip and the sound no longer fit
+  const notice = page.locator(".toast");
+  await expect(notice).toContainText("Una transizione è stata tolta");
+  await expect(notice).toContainText("Audio della clip disattivato");
+  await saved(page);
+});
