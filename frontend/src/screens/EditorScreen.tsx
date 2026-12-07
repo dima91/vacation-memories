@@ -154,6 +154,7 @@ export function Workspace({ project, initial, catalog, incomplete, onSaved, onJo
   const [renderError, setRenderError] = useState<unknown>(null);
   const [sounds, setSounds] = useState<ReadonlyMap<string, Waveform | null>>(() => new Map()); // by the video's media id
   const requested = useRef(new Set<string>());
+  const soundQueue = useRef<Promise<void>>(Promise.resolve()); // one video at a time: each is a whole FFmpeg read
   const playerRef = useRef<HTMLVideoElement | null>(null);
 
   const jobRunning = isRunning(project.job);
@@ -251,13 +252,13 @@ export function Workspace({ project, initial, catalog, incomplete, onSaved, onJo
     for (const media of soundKey ? soundKey.split("\n") : []) {
       if (requested.current.has(`sound:${media}`)) continue;
       requested.current.add(`sound:${media}`);
-      api.sound(project.id, media).then(
+      soundQueue.current = soundQueue.current.then(() => api.sound(project.id, media).then(
         (waveform) => setSounds((current) => new Map(current).set(media, waveform)),
         (failure) => {
           if (failure instanceof ApiFailure && failure.code === "no_sound") setSilent((current) => new Set(current).add(media));
           setSounds((current) => new Map(current).set(media, null));
         },
-      );
+      ));
     }
   }, [soundKey, project.id]);
 

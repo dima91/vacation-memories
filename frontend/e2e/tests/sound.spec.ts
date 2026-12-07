@@ -218,3 +218,32 @@ test("a trim that takes away a transition and the sound says both in its notice"
   await expect(notice).toContainText("Audio della clip disattivato");
   await saved(page);
 });
+
+test("the sound of the videos is asked for one video at a time", async ({ page, request }) => {
+  await prepare(request, true);
+  const { project } = state();
+  const { plan, revision } = await readPlan(request, project);
+  const catalog = (await (await request.get(`/api/projects/${project}/catalog`)).json()) as { videos: { source: string }[] };
+  const used = new Set(plan.elements.map((element) => element.source));
+  const other = catalog.videos.find((video) => !used.has(video.source));
+  if (!other) throw new Error("the setup has no video outside the plan");
+  // a second video in the plan: its sound is asked for too
+  const added: Element = { id: "e2e-second-video", type: "video", source: other.source, start: 0, end: 2, duration: 2, origin: "user", effects: [] };
+  await writePlan(request, project, { ...plan, elements: [...plan.elements, added] }, revision);
+  const videos = new Set([...plan.elements, added].filter((element) => element.type === "video").map((element) => element.source));
+  let running = 0;
+  let most = 0;
+  let done = 0;
+  await page.route("**/sound/*", async (route) => {
+    running += 1;
+    most = Math.max(most, running);
+    await new Promise((resolve) => setTimeout(resolve, 300)); // a slow FFmpeg read: the requests would pile up
+    const response = await route.fetch();
+    running -= 1;
+    done += 1;
+    await route.fulfill({ response });
+  });
+  await openEditor(page);
+  await expect.poll(() => done, { timeout: 20_000 }).toBe(videos.size);
+  expect(most).toBe(1);
+});
