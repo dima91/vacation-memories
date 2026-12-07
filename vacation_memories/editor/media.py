@@ -22,6 +22,7 @@ from vacation_memories.core.process import ToolError, ToolRunner
 from vacation_memories.editor.errors import ApiError, not_found
 from vacation_memories.editor.ids import opaque_id
 from vacation_memories.planning.edit_plan import PHOTO, OutputSpec, PlanElement
+from vacation_memories.rendering.render_config import RenderConfig
 
 logger = logging.getLogger(__name__)
 
@@ -31,7 +32,6 @@ WAVEFORM_BUCKETS = 800
 WAVEFORM_RATE = 8000
 SOUND_PEAKS_PER_SECOND = 10  # the sound of a video: a short clip of a long one still has a shape
 SOUND_MAX_BUCKETS = 12000  # twenty minutes at that rate
-CLIP_SOUND_EDGE_SECONDS = 0.1  # the shortest fade of a clip's sound, as in the render
 CLIP_SHORT_SIDE = 360
 CLIP_FPS = 24
 CLIP_PHOTO_LONG_SIDE = 1280
@@ -160,7 +160,7 @@ def _sound_filter(element: PlanElement) -> str:
     """The clip's stretch of sound with its volume and fades, on the preview's time (0 is the clip's start)."""
     sound = element.audio
     start, end = sound.start - element.start, sound.end - element.start
-    fade_in, fade_out = (max(fade, CLIP_SOUND_EDGE_SECONDS) for fade in (sound.fade_in, sound.fade_out))
+    fade_in, fade_out = (max(fade, RenderConfig.clip_audio_edge_seconds) for fade in (sound.fade_in, sound.fade_out))
     gain = (f"if(between(t,{start:.3f},{end:.3f}),{sound.volume:g}"
             f"*min(1,min((t-{start:.3f})/{fade_in:.3f},({end:.3f}-t)/{fade_out:.3f})),0)")
     # `first_pts=0` keeps a sound that starts late in sync; small frames make the fades smooth.

@@ -225,7 +225,7 @@ export function lostEffects(before: Plan, after: Plan): number {
   return lost;
 }
 
-/** `AUDIO_MIN_RANGE_SECONDS`: the shortest stretch of sound a clip keeps. */
+/** `AUDIO_MIN_RANGE_SECONDS`, the shortest stretch of sound a clip keeps: the editor passes the server's (`limits.audio.min_length`). */
 const SOUND_MIN_SECONDS = 0.5;
 
 /** The end of every edit: the transitions settled, and the destination times (the server's) dropped until it computes them again. */
@@ -353,13 +353,15 @@ export interface TrimBounds {
 }
 
 /** One edge of a moment moved: kept inside its video, off the neighboring moments, at least the minimum long. */
-export function setMomentEdge(plan: Plan, id: string, edge: "start" | "end", value: number, bounds: TrimBounds, minimum = MIN_EFFECT_SECONDS): Plan {
+export function setMomentEdge(
+  plan: Plan, id: string, edge: "start" | "end", value: number, bounds: TrimBounds, minimum = MIN_EFFECT_SECONDS, soundMinimum = SOUND_MIN_SECONDS,
+): Plan {
   const element = plan.elements.find((entry) => entry.id === id);
   if (!element || element.type !== "video" || element.start === undefined || element.end === undefined) return plan;
   const start = edge === "start" ? clamp(snap(value), bounds.start.min, Math.min(bounds.start.max, element.end - bounds.minLength)) : element.start;
   const end = edge === "end" ? clamp(snap(value), Math.max(bounds.end.min, element.start + bounds.minLength), bounds.end.max) : element.end;
   if (sameSeconds(start, element.start) && sameSeconds(end, element.end)) return plan;
   const trimmed = { ...element, start: round6(start), end: round6(end), duration: round6(end - start) };
-  const elements = plan.elements.map((entry) => (entry.id === id ? fitSound(element, trimmed, SOUND_MIN_SECONDS) : entry));
+  const elements = plan.elements.map((entry) => (entry.id === id ? fitSound(element, trimmed, soundMinimum) : entry));
   return conclude({ ...plan, elements }, plan, minimum);
 }

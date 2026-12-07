@@ -412,7 +412,7 @@ export function Workspace({ project, initial, catalog, incomplete, onSaved, onJo
         apply((_, start) => {
           const element = start.elements.find((entry) => entry.id === id);
           const bounds = element ? trimRange(limits.current.elements[id], element) : null;
-          return bounds ? setMomentEdge(start, id, edge, value, bounds, minimum()) : start;
+          return bounds ? setMomentEdge(start, id, edge, value, bounds, minimum(), limits.current.audio.min_length) : start;
         }, `${edge}:${id}`);
       },
       seal: () => dispatch({ type: "seal" }),
