@@ -3,7 +3,7 @@
 // transition, a library transition, a track or a part of the music (U6). Without a selection it summarizes the whole video.
 import { useEffect, useId, useRef, useState, type MutableRefObject, type ReactNode } from "react";
 import { urls } from "../api/client";
-import type { Catalog, CatalogItem, CatalogVideo, JobInfo, PlanDocument, PlanElement, Progress, ProjectState, Score, StatusResponse, Waveform } from "../api/types";
+import type { Catalog, CatalogItem, CatalogVideo, JobInfo, Plan, PlanDocument, PlanElement, Progress, ProjectState, Score, StatusResponse, Waveform } from "../api/types";
 import { exitText, useI18n, type MessageKey, type Translator } from "../i18n";
 import { discardKey, similarTo } from "../lib/catalog";
 import { PLACEMENTS, boundsOf, placeEffect, defaultsOf, type LibraryKind, type Placement } from "../lib/effectEdit";
@@ -27,6 +27,7 @@ export interface DetailProps {
   projectId: string;
   project: ProjectState;
   document: PlanDocument | null;
+  savedPlan: Plan | null; // as the server has it, without the edits still to save
   catalog: Catalog;
   waveforms: ReadonlyMap<string, Waveform | null>;
   sounds: ReadonlyMap<string, Waveform | null>; // by the video's media id
@@ -170,7 +171,9 @@ const CLIP_SETTLE_MS = 600;
 /** The preview of a clip of the plan, made again after an edit of what it shows or plays. */
 function ClipPlayer({ props, element }: { props: DetailProps; element: PlanElement }) {
   const { t } = useI18n();
-  const version = useSettled(`${element.start ?? ""}:${element.end ?? ""}:${element.duration}:${JSON.stringify(element.audio ?? null)}`, CLIP_SETTLE_MS);
+  // the server makes the preview from the saved plan: a version of an edit still to save would keep the old video
+  const made = props.savedPlan?.elements.find((entry) => entry.id === element.id) ?? element;
+  const version = useSettled(`${made.start ?? ""}:${made.end ?? ""}:${made.duration}:${JSON.stringify(made.audio ?? null)}`, CLIP_SETTLE_MS);
   const doc = props.document;
   const refs = doc?.refs[element.id];
   if (!doc || !refs) return null;

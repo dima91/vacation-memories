@@ -55,7 +55,7 @@ export function auditHtml(html: string, where: string): HtmlNode {
 const render = (element: ReactElement): string => renderToStaticMarkup(element);
 
 const detail = (selection: Selection, overrides: Partial<DetailProps> = {}): ReactElement => (
-  <DetailPanel projectId={projectPlanned.id} project={projectPlanned} document={planDocument} catalog={catalog} waveforms={waveforms} sounds={sounds}
+  <DetailPanel projectId={projectPlanned.id} project={projectPlanned} document={planDocument} savedPlan={planDocument.plan} catalog={catalog} waveforms={waveforms} sounds={sounds}
     selection={selection} playhead={3} seekVersion={0} job={null} collapsed={false} actions={editable} render={rendering} playerRef={createRef<HTMLVideoElement>()}
     onTime={noop} onSelect={noop} onToggle={noop} {...overrides} />
 );
@@ -800,14 +800,15 @@ test("a video whose sound cannot be read says so about the video, not about a mu
   assert.doesNotMatch(html, /questo brano/);
 });
 
-test("the preview of a clip has a new address after a change, or the browser would play the one it already has", () => {
+test("the preview of a clip has a new address after a saved change, or the browser would play the one it already has", () => {
   const { document, library, clip } = withSound();
-  const address = (doc: typeof planDocument): string => {
-    const html = render(detail({ kind: "sound", element: clip.id }, { document: doc, catalog: library }));
+  const address = (saved: typeof planDocument, onScreen = saved): string => {
+    const html = render(detail({ kind: "sound", element: clip.id }, { document: onScreen, savedPlan: saved.plan, catalog: library }));
     return all(parseHtml(html), (node) => node.tag === "video")[0]!.attrs.src!;
   };
   const louder = clone(document);
   louder.plan.elements.find((element) => element.id === clip.id)!.audio!.volume = 1.2;
   assert.notEqual(address(louder), address(document));
   assert.equal(address(clone(document)), address(document), "the same clip, the same address");
+  assert.equal(address(document, louder), address(document), "an edit still to save keeps the address");
 });

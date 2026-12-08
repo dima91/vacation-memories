@@ -154,6 +154,7 @@ export function Workspace({ project, initial, catalog, incomplete, onSaved, onJo
   const [renderError, setRenderError] = useState<unknown>(null);
   const [sounds, setSounds] = useState<ReadonlyMap<string, Waveform | null>>(() => new Map()); // by the video's media id
   const requested = useRef(new Set<string>());
+  const soundQueue = useRef<Promise<void>>(Promise.resolve()); // one video at a time: each is a whole FFmpeg read
   const playerRef = useRef<HTMLVideoElement | null>(null);
 
   const jobRunning = isRunning(project.job);
@@ -251,13 +252,13 @@ export function Workspace({ project, initial, catalog, incomplete, onSaved, onJo
     for (const media of soundKey ? soundKey.split("\n") : []) {
       if (requested.current.has(`sound:${media}`)) continue;
       requested.current.add(`sound:${media}`);
-      api.sound(project.id, media).then(
+      soundQueue.current = soundQueue.current.then(() => api.sound(project.id, media).then(
         (waveform) => setSounds((current) => new Map(current).set(media, waveform)),
         (failure) => {
           if (failure instanceof ApiFailure && failure.code === "no_sound") setSilent((current) => new Set(current).add(media));
           setSounds((current) => new Map(current).set(media, null));
         },
-      );
+      ));
     }
   }, [soundKey, project.id]);
 
@@ -304,9 +305,11 @@ export function Workspace({ project, initial, catalog, incomplete, onSaved, onJo
       latest.current = next;
       dispatch({ type: "edit", plan: next, group });
       // what is lost is counted from the start of the gesture: the notice stays while it is gone and leaves when it is back
-      const lost = quiet ? 0 : lostEffects(start, next);
-      if (lost > 0) notify(plural("notice.effects", lost), true);
-      if (!quiet && lostSound(start, next) > 0) notify(t("notice.soundRemoved"), true);
+      if (!quiet) {
+        const lost = lostEffects(start, next);
+        const texts = [lost > 0 ? plural("notice.effects", lost) : "", lostSound(start, next) > 0 ? t("notice.soundRemoved") : ""].filter(Boolean);
+        if (texts.length > 0) notify(texts.join(". "), true);
+      }
       return next;
     };
     const defaults = () => defaultsOf(catalogRef.current.transitions);
@@ -409,7 +412,7 @@ export function Workspace({ project, initial, catalog, incomplete, onSaved, onJo
         apply((_, start) => {
           const element = start.elements.find((entry) => entry.id === id);
           const bounds = element ? trimRange(limits.current.elements[id], element) : null;
-          return bounds ? setMomentEdge(start, id, edge, value, bounds, minimum()) : start;
+          return bounds ? setMomentEdge(start, id, edge, value, bounds, minimum(), limits.current.audio.min_length) : start;
         }, `${edge}:${id}`);
       },
       seal: () => dispatch({ type: "seal" }),
@@ -615,7 +618,7 @@ export function Workspace({ project, initial, catalog, incomplete, onSaved, onJo
         <div className="editor__panels">
           <MediaPanel projectId={project.id} catalog={view} document={doc} waveforms={waveforms} selection={selection}
             tab={tab} actions={actions} onTab={setTab} onSelect={select} />
-          <DetailPanel projectId={project.id} project={project} document={doc} catalog={view} waveforms={waveforms} sounds={sounds}
+          <DetailPanel projectId={project.id} project={project} document={doc} savedPlan={session.document.plan} catalog={view} waveforms={waveforms} sounds={sounds}
             selection={selection} playhead={playhead} seekVersion={seekVersion} job={status} collapsed={collapsed} actions={actions}
             render={render} playerRef={playerRef} onTime={setPlayhead} onSelect={select} onToggle={() => setCollapsed((value) => !value)} />
         </div>

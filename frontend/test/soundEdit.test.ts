@@ -39,6 +39,12 @@ test("a trim that leaves less than half a second takes the sound away, and lostS
   assert.equal(lostSound(plan, setMomentEdge(plan, "a", "start", 11, trims)), 0);
 });
 
+test("a trim keeps the sound only if it lasts the shortest length it is given, the server's", () => {
+  const plan = timeline(moment("a", 10, 20, sound(10, 12)));
+  assert.notEqual(soundOf(setMomentEdge(plan, "a", "start", 11.3, trims), "a"), undefined, "0.7 s are more than the default half second");
+  assert.equal(soundOf(setMomentEdge(plan, "a", "start", 11.3, trims, undefined, 1), "a"), undefined);
+});
+
 test("the fades shrink when the stretch gets shorter, the fade-in first kept", () => {
   const plan = timeline(moment("a", 0, 4, sound(0, 4, { fade_in: 1.5, fade_out: 2 })));
   const trimmed = soundOf(setMomentEdge(plan, "a", "end", 3, trims), "a")!;

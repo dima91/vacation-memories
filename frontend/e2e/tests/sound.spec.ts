@@ -92,6 +92,26 @@ test("the volume and a fade-in are saved, and the preview of the clip is asked f
   await expect(soundButton(page)).toHaveAccessibleName(/volume 50%$/);
 });
 
+test("with a slow save, the preview of the clip is asked for again only once the server has the edit", async ({ page, request }) => {
+  await prepare(request, true);
+  await openEditor(page);
+  await selectSound(page);
+  await expect.poll(() => detail(page).locator("video").evaluate((video: HTMLVideoElement) => video.readyState)).toBe(4);
+  const events: string[] = [];
+  await page.route("**/plan", async (route) => {
+    if (route.request().method() !== "PUT") return route.continue();
+    await new Promise((resolve) => setTimeout(resolve, 1500)); // longer than the preview waits for the edit to rest
+    const response = await route.fetch();
+    events.push("saved");
+    await route.fulfill({ response });
+  });
+  page.on("request", (sent) => { if (/\/clip\/[0-9a-f]+\?v=/.test(sent.url())) events.push("preview"); });
+  await page.getByRole("slider", { name: "Volume", exact: true }).fill("50");
+  await expect.poll(() => events.length).toBeGreaterThanOrEqual(2);
+  expect(events).toEqual(["saved", "preview"]);
+  await saved(page);
+});
+
 test("Delete silences the clip, Undo brings the sound back, and the buttons turn it off and on", async ({ page, request }) => {
   await prepare(request, true);
   const { clip } = target();
@@ -171,4 +191,59 @@ test("a trim dragged past the sound and back keeps it, with the notice only whil
   expect(after.audio?.end).toBeCloseTo(short.end, 5);
   expect(after.audio?.start).toBeCloseTo(after.start!, 5);
   expect(after.effects).toHaveLength(effects.length);
+});
+
+test("a trim that takes away a transition and the sound says both in its notice", async ({ page, request }) => {
+  const { index, clip } = target();
+  const start = clip.start!;
+  await prepare(request, false);
+  const { plan, revision } = await readPlan(request, state().project);
+  // two seconds: a fade-in of 1.2 s, a dip after it and the sound of the last second
+  const effects = [
+    { id: "fx-901", type: "fade_in", offset: 0, duration: 1.2, origin: "user" },
+    { id: "fx-902", type: "dip", offset: 1.3, duration: 0.5, origin: "user" },
+  ];
+  const audio: Sound = { start: start + 1, end: start + 2, volume: 1, fade_in: 0, fade_out: 0, origin: "user" };
+  const elements = (plan.elements as Heard[]).map((element, position) => {
+    if (element.id === clip.id) return { ...element, end: start + 2, duration: 2, effects, audio };
+    if (position === index + 1) return { ...element, effects: element.effects.filter((effect) => effect.type !== "dissolve") };
+    return element;
+  });
+  await writePlan(request, state().project, { ...plan, elements }, revision);
+  await openEditor(page);
+  await clipButtons(page).nth(index).click();
+  await page.getByRole("slider", { name: "Fine del momento" }).fill(String(start + 1.2)); // the dip and the sound no longer fit
+  const notice = page.locator(".toast");
+  await expect(notice).toContainText("Una transizione è stata tolta");
+  await expect(notice).toContainText("Audio della clip disattivato");
+  await saved(page);
+});
+
+test("the sound of the videos is asked for one video at a time", async ({ page, request }) => {
+  await prepare(request, true);
+  const { project } = state();
+  const { plan, revision } = await readPlan(request, project);
+  const catalog = (await (await request.get(`/api/projects/${project}/catalog`)).json()) as { videos: { source: string }[] };
+  const used = new Set(plan.elements.map((element) => element.source));
+  const other = catalog.videos.find((video) => !used.has(video.source));
+  if (!other) throw new Error("the setup has no video outside the plan");
+  // a second video in the plan: its sound is asked for too
+  const added: Element = { id: "e2e-second-video", type: "video", source: other.source, start: 0, end: 2, duration: 2, origin: "user", effects: [] };
+  await writePlan(request, project, { ...plan, elements: [...plan.elements, added] }, revision);
+  const videos = new Set([...plan.elements, added].filter((element) => element.type === "video").map((element) => element.source));
+  let running = 0;
+  let most = 0;
+  let done = 0;
+  await page.route("**/sound/*", async (route) => {
+    running += 1;
+    most = Math.max(most, running);
+    await new Promise((resolve) => setTimeout(resolve, 300)); // a slow FFmpeg read: the requests would pile up
+    const response = await route.fetch();
+    running -= 1;
+    done += 1;
+    await route.fulfill({ response });
+  });
+  await openEditor(page);
+  await expect.poll(() => done, { timeout: 20_000 }).toBe(videos.size);
+  expect(most).toBe(1);
 });
