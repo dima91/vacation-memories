@@ -4,9 +4,11 @@
 //
 // What an edit changes in the transitions is settled here only as far as it must for the plan to stay saveable: an
 // effect that no longer fits its clip is shortened or removed, the dissolve of a clip that has no clip before it goes.
+// A clip carries its sound, which a trim or a merge fits to it (`soundEdit.ts`).
 import type { CatalogItem, Effect, EffectType, Exclusion, Plan, PlanElement } from "../api/types";
 import { STEP, snap } from "./drag";
 import type { Range } from "./limits";
+import { fitSound } from "./soundEdit";
 import { clamp } from "./timeline";
 
 export const MIN_EFFECT_SECONDS = 0.2;
@@ -223,6 +225,9 @@ export function lostEffects(before: Plan, after: Plan): number {
   return lost;
 }
 
+/** `AUDIO_MIN_RANGE_SECONDS`, the shortest stretch of sound a clip keeps: the editor passes the server's (`limits.audio.min_length`). */
+const SOUND_MIN_SECONDS = 0.5;
+
 /** The end of every edit: the transitions settled, and the destination times (the server's) dropped until it computes them again. */
 export function conclude(plan: Plan, previous: Plan, minimum: number): Plan {
   const settled = settle(plan, previous, minimum);
@@ -258,6 +263,56 @@ export function moveElement(plan: Plan, id: string, slot: number, minimum = MIN_
   return conclude({ ...plan, elements: [...rest.slice(0, to), moved, ...rest.slice(to)] }, plan, minimum);
 }
 
+/** The clip that can be joined to this one: the next, when it is a moment of the same video that starts where this one ends. */
+export function mergeableWith(plan: Plan, id: string): PlanElement | null {
+  const index = plan.elements.findIndex((element) => element.id === id);
+  const first = plan.elements[index];
+  const second = plan.elements[index + 1];
+  if (!first || !second || first.type !== "video" || second.type !== "video" || first.source !== second.source) return null;
+  if (first.end === undefined || second.start === undefined) return null;
+  return Math.abs(first.end - second.start) <= TOLERANCE ? second : null;
+}
+
+/** The transitions a merge takes off the seam: the fade out of the first, the fade in and the dissolve of the second. */
+export function seamEffects(plan: Plan, id: string): number {
+  const second = mergeableWith(plan, id);
+  const first = plan.elements.find((element) => element.id === id);
+  if (!first || !second) return 0;
+  return first.effects.filter((effect) => effect.type === "fade_out").length
+    + second.effects.filter((effect) => effect.type === "fade_in" || effect.type === "dissolve").length;
+}
+
+/**
+ * Joins a moment to the next one when their edges touch: one clip, with the first's id, from the start of the first to the end of
+ * the second. The two moments are gone for good: their stretch goes into `excluded`, so they are not listed again and the planner
+ * does not pick them again (a clip of the plan may lie over an exclusion; the rules do not look at it). The seam is no longer an edge, so what sat on it goes: the fade out of the first, and the fade in and the dissolve of
+ * the second. The rest stays, the second's transitions moved by the length of the first.
+ */
+export function mergeElements(plan: Plan, id: string, minimum = MIN_EFFECT_SECONDS): Plan {
+  const second = mergeableWith(plan, id);
+  const index = plan.elements.findIndex((element) => element.id === id);
+  const first = plan.elements[index];
+  if (!first || !second || first.start === undefined || second.end === undefined) return plan;
+  const later = second.effects
+    .filter((effect) => effect.type === "fade_out" || effect.type === "dip")
+    .map((effect) => ({ ...effect, offset: round6(effect.offset + first.duration) }));
+  const effects = [...first.effects.filter((effect) => effect.type !== "fade_out"), ...later];
+  // Two heard clips become one stretch, from the first's start to the second's end; one alone keeps its own.
+  const audio = first.audio && second.audio
+    ? { ...first.audio, end: second.audio.end, fade_out: second.audio.fade_out, origin: "user" as const }
+    : first.audio ?? second.audio;
+  const merged: PlanElement = {
+    ...first,
+    origin: first.origin === "user" || second.origin === "user" ? "user" : first.origin,
+    end: second.end,
+    duration: round6(second.end - first.start),
+    effects,
+    ...(audio ? { audio } : {}),
+  };
+  const elements = plan.elements.flatMap((element, position) => (position === index ? [merged] : position === index + 1 ? [] : [element]));
+  return withExclusion(conclude({ ...plan, elements }, plan, minimum), exclusionOf(first.source, first.start, second.end));
+}
+
 /** A photo hidden or a moment deleted: it leaves the timeline and the planner will not choose it again. */
 export function excludeElement(plan: Plan, id: string, minimum = MIN_EFFECT_SECONDS): Plan {
   const element = plan.elements.find((entry) => entry.id === id);
@@ -281,8 +336,6 @@ export function restoreWhere(plan: Plan, selected: (exclusion: Exclusion) => boo
 export const restoreCandidate = (plan: Plan, item: CatalogItem): Plan =>
   restoreWhere(plan, (exclusion) => covers(exclusion, item.source, item.start, item.end));
 
-export const restoreMoments = (plan: Plan): Plan => restoreWhere(plan, (exclusion) => exclusion.start !== null);
-
 /** The duration of a photo, in the server's range and on the grid of a tenth of a second; it becomes the user's. */
 export function setPhotoDuration(plan: Plan, id: string, seconds: number, bounds: Range = PHOTO_BOUNDS, minimum = MIN_EFFECT_SECONDS): Plan {
   const element = plan.elements.find((entry) => entry.id === id);
@@ -300,12 +353,15 @@ export interface TrimBounds {
 }
 
 /** One edge of a moment moved: kept inside its video, off the neighboring moments, at least the minimum long. */
-export function setMomentEdge(plan: Plan, id: string, edge: "start" | "end", value: number, bounds: TrimBounds, minimum = MIN_EFFECT_SECONDS): Plan {
+export function setMomentEdge(
+  plan: Plan, id: string, edge: "start" | "end", value: number, bounds: TrimBounds, minimum = MIN_EFFECT_SECONDS, soundMinimum = SOUND_MIN_SECONDS,
+): Plan {
   const element = plan.elements.find((entry) => entry.id === id);
   if (!element || element.type !== "video" || element.start === undefined || element.end === undefined) return plan;
   const start = edge === "start" ? clamp(snap(value), bounds.start.min, Math.min(bounds.start.max, element.end - bounds.minLength)) : element.start;
   const end = edge === "end" ? clamp(snap(value), Math.max(bounds.end.min, element.start + bounds.minLength), bounds.end.max) : element.end;
   if (sameSeconds(start, element.start) && sameSeconds(end, element.end)) return plan;
-  const elements = plan.elements.map((entry) => (entry.id === id ? { ...entry, start: round6(start), end: round6(end), duration: round6(end - start) } : entry));
+  const trimmed = { ...element, start: round6(start), end: round6(end), duration: round6(end - start) };
+  const elements = plan.elements.map((entry) => (entry.id === id ? fitSound(element, trimmed, soundMinimum) : entry));
   return conclude({ ...plan, elements }, plan, minimum);
 }

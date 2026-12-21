@@ -1,10 +1,12 @@
 """The editing rules (`plan_rules`): limits, checks and duration, with their edge cases. No media involved."""
 
 import json
+from dataclasses import replace
 
 import pytest
 
 from vacation_memories.planning.edit_plan import (
+    ClipAudio,
     EditPlan,
     Effect,
     MusicPart,
@@ -18,6 +20,8 @@ from vacation_memories.planning.edit_plan import (
     plan_layout,
 )
 from vacation_memories.planning.plan_rules import (
+    AUDIO_MAX_VOLUME,
+    AUDIO_MIN_RANGE_SECONDS,
     MOMENT_MIN_SECONDS,
     MUSIC_MIN_AUDIBLE_SECONDS,
     MUSIC_MIN_PART_SECONDS,
@@ -487,3 +491,33 @@ class TestChecks:
         plan = plan_of(photo(4.0), photo(4.0, dissolve(2.0, USER), name="q.jpg"), moment(0.0, 6.0, dissolve(1.0)))
         assert problems(plan) == []
         assert plan_layout(plan, RULES).duration == pytest.approx(plan_duration(plan, RULES))
+
+
+# --- the sound of the clips ---------------------------------------------------------------------------------------------
+
+
+OUTSIDE = "the sound stays inside its clip (2-6 s of the video)"
+
+
+class TestSound:
+    @pytest.mark.parametrize("audio, message", [
+        (ClipAudio(3.0, 5.0), None),
+        (ClipAudio(2.0, 6.0, AUDIO_MAX_VOLUME, 2.0, 2.0, USER), None),
+        (ClipAudio(1.5, 5.0), OUTSIDE),
+        (ClipAudio(3.0, 6.5), OUTSIDE),
+        (ClipAudio(3.0, 5.0, volume=1.6), "the volume is at most 1.5, got 1.6"),
+        (ClipAudio(3.0, 5.0, fade_in=1.5, fade_out=1.0), "the fades last at most the sound, 2 s"),
+        (ClipAudio(3.0, 3.0 + AUDIO_MIN_RANGE_SECONDS / 2, origin=USER), "the sound lasts at least 0.5 s"),
+        (ClipAudio(3.0, 3.0 + AUDIO_MIN_RANGE_SECONDS / 2), None),  # a short stretch of the planner is not checked
+    ])
+    def test_the_sound_of_a_clip(self, audio, message):
+        expected = [] if message is None else [f"elements[0].audio: {message}"]
+        assert problems(plan_of(replace(moment(2.0, 6.0), audio=audio))) == expected
+
+    def test_every_clip_is_checked_and_a_silent_one_passes(self):
+        loud = replace(moment(0.0, 4.0, source="w.mp4"), audio=ClipAudio(0.0, 4.0, 2.0))
+        assert problems(plan_of(moment(0.0, 4.0), loud)) == ["elements[1].audio: the volume is at most 1.5, got 2"]
+
+    def test_the_limits_carry_the_values_of_the_sound(self):
+        limits = plan_limits(plan_of(moment(0.0, 4.0)), RULES).to_dict()
+        assert limits["audio"] == {"max_volume": 1.5, "min_length": 0.5, "step": 0.1}

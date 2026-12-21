@@ -13,6 +13,7 @@ from fractions import Fraction
 from pathlib import Path
 
 from vacation_memories.core.process import ToolRunner
+from vacation_memories.rendering.clip_audio import DUCK_RATE, ClipTrack
 from vacation_memories.rendering.encoders import Encoder, fps_mode_args, software_encoder, thread_args
 from vacation_memories.rendering.music import LoopedTrack, PartsMusic
 from vacation_memories.rendering.render_config import RenderConfig
@@ -21,6 +22,7 @@ from vacation_memories.rendering.render_filters import (
     MixPart,
     audio_graph,
     block_graph,
+    clip_mix_statements,
     fps_text,
     parts_audio_graph,
 )
@@ -32,6 +34,13 @@ class MusicFades:
 
     fade_in: float
     fade_out: float
+
+
+def _music_inputs(music: LoopedTrack | PartsMusic | None) -> int:
+    """How many FFmpeg inputs the music takes."""
+    if isinstance(music, PartsMusic):
+        return len(music.parts)
+    return 0 if music is None else music.repeats
 
 
 class Assembler:
@@ -70,14 +79,17 @@ class Assembler:
         encoder: Encoder,
         music: LoopedTrack | PartsMusic | None,
         fades: MusicFades,
+        clips: ClipTrack | None = None,
     ) -> None:
-        """Join the inputs, add the music (or silence) and write the file."""
+        """Join the inputs, add the music (or silence) and the sound of the clips, and write the file."""
         total = sum(item.frames - item.dissolve_frames for item in items)
-        self._run(inputs, items, target, encoder, total, music=music, fades=fades, audio=True, final=True)
+        self._run(
+            inputs, items, target, encoder, total, music=music, fades=fades, audio=True, final=True, clips=clips,
+        )
 
     def _run(
         self, inputs, items, target: Path, encoder: Encoder, total: int, *, music, fades: MusicFades | None,
-        audio: bool, final: bool,
+        audio: bool, final: bool, clips: ClipTrack | None = None,
     ) -> None:
         duration = float(total / self.fps)
         graph = block_graph(items, self.fps, output_filters=encoder.filter_suffix)
@@ -88,7 +100,7 @@ class Assembler:
             arguments += [*decode, "-i", str(path)]
         maps = ["-map", "[vout]"]
         if audio:
-            graph += ";" + self._audio(arguments, len(inputs), music, fades, duration)
+            graph += ";" + self._audio(arguments, len(inputs), music, fades, duration, clips)
             maps += ["-map", "[aout]"]
 
         arguments += [*filtering, "-filter_complex", graph, *maps, "-map_metadata", "-1", "-map_chapters", "-1", "-sn", "-dn"]
@@ -104,8 +116,25 @@ class Assembler:
         arguments += [*encode, str(target)]
         self.runner.ffmpeg(arguments)
 
-    def _audio(self, arguments: list[str], first: int, music, fades: MusicFades, duration: float) -> str:
-        """The audio graph, and the music files as FFmpeg inputs (appended to `arguments`, from input `first`)."""
+    def _audio(
+        self, arguments: list[str], first: int, music, fades: MusicFades, duration: float, clips: ClipTrack | None,
+    ) -> str:
+        """The audio graph, and its files as FFmpeg inputs (appended to `arguments`, from input `first`)."""
+        if clips is None:
+            return self._music(arguments, first, music, fades, duration, "aout")
+        rate = self.config.audio_sample_rate
+        graph = self._music(arguments, first, music, fades, duration, "music")
+        track_input = first + _music_inputs(music)
+        arguments += ["-f", "f32le", "-ar", str(rate), "-ac", "2", "-i", str(clips.track)]
+        arguments += ["-f", "f32le", "-ar", str(DUCK_RATE), "-ac", "1", "-i", str(clips.gain)]
+        mix = clip_mix_statements(
+            music_label="music", track_input=track_input, gain_input=track_input + 1, sample_rate=rate,
+            duration=duration, limit=self.config.clip_audio_limit,
+        )
+        return f"{graph};{mix}"
+
+    def _music(self, arguments: list[str], first: int, music, fades: MusicFades, duration: float, label: str) -> str:
+        """The graph of the music (or silence) into `label`."""
         rate = self.config.audio_sample_rate
         if isinstance(music, PartsMusic):
             parts = []
@@ -113,7 +142,7 @@ class Assembler:
                 arguments += ["-i", str(part.path)]
                 parts.append(MixPart(first + number, part.start, part.end, part.muted, part.fade_in, part.fade_out))
             return parts_audio_graph(parts, offset=music.offset, duration=duration, sample_rate=rate,
-                                     fade_out=fades.fade_out)
+                                     fade_out=fades.fade_out, out_label=label)
         music_inputs: list[int] = []
         if music is not None:
             music_inputs = list(range(first, first + music.repeats))
@@ -126,4 +155,5 @@ class Assembler:
             fade_out=fades.fade_out,
             music_inputs=music_inputs,
             crossfade=music.crossfade if music else 0.0,
+            out_label=label,
         )

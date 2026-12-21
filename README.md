@@ -170,7 +170,7 @@ docker compose run --rm --no-deps -T app --no-ai --duration 90s
 | `--structure` | `narrative` (default: opening, beginning, development, finale, closing) or `chronological` |
 | `--preview` | quick trial: short side 540 px, 24 fps, fast encoder; writes `<name>_preview.mp4` |
 | `--no-ai`, `--require-ai` | without the vision model; or stop (code 4) if it is not available |
-| `--model`, `--ai-frames`, `--ai-time-budget` | vision model, a fixed number of analyzed frames, or the seconds the AI may take (default 600) |
+| `--model`, `--ai-frames`, `--ai-time-budget` | vision model, a fixed number of analyzed frames, or the seconds the AI may take (default 3000) |
 | `--ollama-url`, `--allow-remote-ollama` | address of Ollama; one that is not on this machine is refused unless allowed |
 | `--assume-tz` | time zone of the files without a date in their metadata, e.g. `Europe/Rome` (`ASSUME_TZ` in `.env`) |
 | `--jobs`, `--hwaccel`, `--nice` | parallel FFmpeg processes (`auto` or a number), hardware encoder (default `none`), lower priority (0-19) |
@@ -267,12 +267,18 @@ filled, whether a budget was redistributed, how much the AI covered, and why the
 is not enough. `render_report.json` describes the rendering and the checks of the final file; a `--preview` writes
 `render_report_preview.json` instead, so it never overwrites it.
 
-The plan is `schema_version: 2`. Every clip has a stable `id`, an `origin` (`planner`, or `user` for a clip added by
+The plan is `schema_version: 4`. Every clip has a stable `id`, an `origin` (`planner`, or `user` for a clip added by
 hand) and its `effects` (`fade_in`, `fade_out`, `dissolve`, `dip`, each with `offset` and `duration`): a dissolve is
 stored once, in the incoming clip, and the fade from black and to black are effects of the first and last clip. At
 plan level `excluded` lists the moments deleted by hand, which the planner never chooses again, and `music` the
 tracks, their parts and the shift of the music. A schema 1 plan is still read and rendered as before (its
-`transition_in` becomes a dissolve effect); it is written as schema 2 the next time it is saved.
+`transition_in` becomes a dissolve effect), and so are schema 2 and 3 plans; they are written as schema 4 the next time
+they are saved. Versions of the program before schema 4 do not read it.
+
+A video clip may have `audio`, the stretch of its own sound that is heard: `start` and `end` (seconds of its video,
+inside the clip), `volume` (0 to 1.5), `fade_in`, `fade_out` and `origin`. A clip without it is silent. The planner
+writes it where the sound is interesting; the render plays it, crossfaded and faded as the picture is, and lowers the
+music under it.
 
 The renderer applies the effects of every clip: `fade_in` and `fade_out` at the edges of the clip (also in the middle
 of the video), a `dip` (to black and back) anywhere, and the dissolves as before. The fade from black and to black of
@@ -287,7 +293,7 @@ long as the last `fade_out` effect of the video (3 s without one), and a music t
 A plan without a `music` block plays the `--music` file as before.
 
 A full run or `--dry-run` over a plan that holds edits made by hand (clips with `origin: user`, a changed photo
-duration, effects of the user, `excluded`, `music`) first copies it into `WORK_DIR/plan_history/` (the last 10
+duration, effects or clip sound of the user, `excluded`, `music`) first copies it into `WORK_DIR/plan_history/` (the last 10
 copies) and keeps its `excluded` moments out of the new plan. A plan without edits is simply replaced.
 
 After every analysis (`--analyze-only`, `--dry-run`, a full run) the pipeline also writes
@@ -367,7 +373,8 @@ other web page open in your browser can use it.
   the selection. While another process uses the project, or the analysis runs, the plan is read-only.
 - **A new plan.** "Rigenera il piano…" in the settings builds the plan again, after a confirmation. If the current plan has
   your edits a copy goes into `plan_history/`, and the hidden photos and deleted moments are not chosen again. A
-  reordering or a removal from the timeline is not, by itself, recognized as an edit: for what must not come back use
+  reordering or a removal from the timeline, or turning the sound of a clip off, is not, by itself, recognized as an edit:
+  for what must not come back use
   "Nascondi" or "Elimina".
 - **Editing the transitions.** A transition of the library (Transizioni tab: "Taglio netto", "Da nero", "A nero",
   "Dissolvenza", "Passaggio per il nero") is dragged onto a clip of the timeline; without a drag, the buttons of a selected
@@ -388,12 +395,20 @@ other web page open in your browser can use it.
   (0.1 s, Shift 1 s) or the Detail slider, and "Riporta la musica all'inizio" brings it back; the part beyond the end of the
   video is dimmed, and the export cuts it there with the final fade-out. Once the plan has a `music` block it replaces the
   `--music` option.
+- **Editing the sound of the clips.** The "Audio video" lane, under the clips, shows the sound of every video clip: what
+  is heard is in color. A click on it selects the sound apart from the clip: the Detail panel has the volume (0 to 150%),
+  the fade-in, the fade-out and "Disattiva audio" ("Attiva audio" on a silent clip, which makes the whole clip heard); the
+  two handles on the lane, or the arrow keys on them (0.1 s, Shift 1 s), choose the stretch that is heard (at least
+  0.5 s). Delete turns the sound off. The sound belongs to its clip: it moves and leaves with it, a trim cuts it (and
+  turns it off, with a notice, when less than half a second is left), and two merged moments join theirs. The dissolves
+  and fades of the video apply to the sound too. A video without an audio track says "Senza audio".
 - **Preview.** The preview of the whole video is a job (`--render-only --preview`, short side 540 px, 24 fps) that starts by
   itself after every new plan, unless "Prepara l'anteprima dopo ogni nuovo piano" is off in the settings; "Anteprima
   completa" in the summary of the Detail panel starts it by hand. It plays in the summary; after any edit it is marked
   "Anteprima non aggiornata" (top bar and summary) and "Aggiorna l'anteprima" makes it again. It is not real time, and a plan
-  saved while it renders leaves it marked as outdated. The preview of a single clip, in the Detail panel, follows the trim
-  and the duration (a moment after the last change) and has a retry button if FFmpeg could not make it. A moment that is
+  saved while it renders leaves it marked as outdated. The preview of a single clip, in the Detail panel, plays the clip's
+  sound with its volume and fades (no music: hear the mix in the preview of the whole video) and follows the trim, the
+  duration and the sound (a moment after the last change) and has a retry button if FFmpeg could not make it. A moment that is
   not in the timeline, and a whole video of the Media panel, play in the same way (the first request for a long video waits
   for FFmpeg); playing them does not move the playhead. A photo outside the timeline shows its thumbnail.
 - **Export.** "Esporta video" in the top bar asks for a file name (no extension: `memories` by default, the same as the
@@ -474,21 +489,34 @@ starts the editor and shows it. Closing the window stops the containers. `--reco
 settings" action of the menu entry) asks the folders again; `--stop` stops a running launcher and its containers;
 `--browser PATH` chooses another Chrome; the log is
 `~/.config/vacation-memories/launcher.log`. Your repository `.env` is not used by the launcher. The launcher runs the
-editor (and Ollama, in the background, with the Intel GPU if `/dev/dri` exists): for the command line and the
-`evaluate` commands use the repository (see "Installation").
+editor (and Ollama, in the background, with the Intel GPU if `/dev/dri` exists) and creates the volume
+`vacation-ollama-models` if it is missing (`docker volume create`, harmless when it exists); if that fails, Ollama is
+not started and the editor works without it. For the command line and the `evaluate` commands use the repository (see
+"Installation").
 
-To build it yourself instead, once the image of that version is on Docker Hub (the CI publishes it on the release tag,
-see "Continuous integration"; `IMAGE_REPO` is the value of the `IMAGE_NAME` variable, e.g. `yourname/vacation-memories`).
-The file is `dist/vacation-memories`:
+To remove what the launcher left on the computer, run `--uninstall`: it stops the launcher, removes the containers and
+the networks, deletes `~/.config/vacation-memories/`, `~/.local/share/vacation-memories/` (the extracted files and the
+default music folder) and the menu entry. Add `--remove-images` for the Docker images, `--remove-models` for the Docker
+volume `vacation-ollama-models` (the AI models, several GB, shared with an installation from the repository) and
+`--remove-work-data` for the projects and the **exported videos** in the work folder (only what the application wrote
+there; it asks for a confirmation, or add `--yes`). `--all` is the three together. The folders with the vacations and
+the music are never touched.
+
+To build it yourself instead, use `scripts/build.sh` (the same script the CI runs). It needs the Docker CLI, git and the
+`dev` profile of `compose.yaml`:
 
 ```sh
-docker compose --profile dev build launcher-build
-IMAGE_REPO=yourname/vacation-memories APP_VERSION=0.2.0 docker compose run --rm -T launcher-build
+scripts/build.sh yourname v0.3.0                  # image yourname/vacation-memories + dist/vacation-memories-0.3.0-linux-x86_64
+docker login && scripts/build.sh yourname v0.3.0 --push   # also push every image tag
+scripts/build.sh yourname develop --skip-launcher        # only the image, tagged :develop
+scripts/build.sh --clean-by-ns yourname                  # remove the local yourname/vacation-memories:* tags (asks first)
+scripts/build.sh --clean-by-version develop --yes        # remove every */vacation-memories:develop; with both flags, only their AND
 ```
 
-Without the CI, publish the image yourself first: `docker build --target runtime --build-arg APP_VERSION=0.2.0 -t
-yourname/vacation-memories:0.2.0 .` and `docker push yourname/vacation-memories:0.2.0` (it logs in with your Docker Hub
-account).
+`--skip-image` builds only the launcher, which pulls `yourname/vacation-memories:<version>`, so that image must exist
+on Docker Hub. The image tags are: for `vX.Y.Z` the tags `X.Y.Z`, `X.Y`, `X` and `latest`; for a pre-release
+(`vX.Y.Z-rc1`) only `X.Y.Z-rc1`; for any other ref (`develop`, `feature/x`) its name made usable as a tag
+(`feature-x`); and always `sha-<commit>`. The launcher file and its `.sha256` are written in `dist/`.
 
 The file embeds `compose.yaml` and the files it needs, so it can be copied to another PC on its own. It is built on an
 old glibc and runs on any Linux x86-64 with a newer one. A change to `requirements-launcher.txt` needs
@@ -738,7 +766,7 @@ The image carries its version in the label `org.opencontainers.image.version` an
 `doctor` prints it with the FFmpeg version. Set it at build time:
 
 ```sh
-APP_VERSION=0.2.0 docker compose build app      # or APP_VERSION in .env
+APP_VERSION=0.3.0 docker compose build app      # or APP_VERSION in .env
 docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.version"}}' vacation-memories:local
 ```
 
@@ -805,7 +833,9 @@ loaded one is there (do not add `--build`). To update the program, transfer a ne
 `scripts/test-docker.sh` tests the images and the compose files with the Docker CLI alone, on synthetic media. It
 ignores `.env` and the environment of the shell: its folders are in `./.test-docker` (removed at the end), the
 project has its own name, and Ollama is simulated by `compose.test.yaml`, so no model is needed and nothing of the
-normal setup is touched. It needs Docker Compose 2.24.4 or later and a few minutes.
+normal setup is touched. It needs Docker Compose 2.24.4 or later and a few minutes (the `pytest` check is the longest).
+Before each check it prints its number, its name and how many are left, and after it the result and the seconds taken.
+The image build shows its output as it runs; the other checks show theirs only when they fail.
 
 ```sh
 scripts/test-docker.sh                 # all the checks
@@ -885,8 +915,8 @@ On a tag `vX.Y.Z` the workflow also checks that `X.Y.Z` is the `__version__` of 
 model (`-m ollama`) do not run in CI: they are skipped there because no Ollama is reachable.
 
 **Releasing.** The `publish-image` job builds the `runtime` target and pushes `<IMAGE_NAME>:X.Y.Z`, plus
-`<IMAGE_NAME>:latest` unless the version is a pre-release (`X.Y.Z-rc1`). The tags come from
-`scripts/ci_image_tags.sh`, which also refuses an unusable name or tag. Set up once, on GitHub (Settings → Secrets and
+`<IMAGE_NAME>:X.Y`, `:X`, `:latest` and `:sha-<commit>` unless the version is a pre-release (`X.Y.Z-rc1`). Both jobs call
+`scripts/build.sh`; the tags come from `scripts/ci_image_tags.sh`, which also refuses an unusable name or tag. Set up once, on GitHub (Settings → Secrets and
 variables → Actions) and on Docker Hub:
 
 | Where | Name | Value |

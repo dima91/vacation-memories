@@ -27,6 +27,7 @@ def test_defaults():
     assert settings.ollama_url == "http://localhost:11434"
     assert settings.require_ai is False
     assert settings.no_ai is False
+    assert settings.no_audio_analysis is False
 
 
 def test_precedence_is_cli_then_env_then_file_then_default(tmp_path):
@@ -340,3 +341,12 @@ class TestMusicFolder:
     def test_the_music_folder_comes_from_the_configuration_file(self, tmp_path):
         config = write_config(tmp_path, 'music_dir = "/songs"\n')
         assert resolve(cli={"config": config}).music_dir == Path("/songs")
+
+
+def test_the_audio_analysis_can_be_turned_off_from_the_command_line_and_from_the_file(tmp_path):
+    from vacation_memories.cli import build_parser
+
+    assert vars(build_parser().parse_args(["--no-audio-analysis"]))["no_audio_analysis"] is True
+    assert resolve(cli={"no_audio_analysis": True}).no_audio_analysis is True
+    config = write_config(tmp_path, "no_audio_analysis = true\n")
+    assert resolve(cli={"config": config}).no_audio_analysis is True

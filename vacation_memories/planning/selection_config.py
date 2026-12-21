@@ -62,6 +62,8 @@ class SelectionConfig:
     variety_weight: float = 0.15
     motion_weight: float = 0.10
     temporal_weight: float = 0.15
+    audio_weight: float = 0.15  # only for clips whose sound was analyzed: the others are scored without it
+    audio_threshold: float = 0.6  # at or above it a clip's sound is interesting: it can also save a poor video
     full_motion: float = 0.08  # median luma change between frames that counts as fully dynamic
     photo_motion: float = 0.3  # a photo has no motion: this neutral value stands for it
     temporal_window_minutes: float = 30.0  # candidates closer than this count as the same moment
@@ -153,7 +155,7 @@ def selection_from_mapping(data: object) -> SelectionConfig:
 def validate(config: SelectionConfig) -> None:
     for name in ("technical_threshold", "max_black_fraction", "narrative_weight", "technical_weight",
                  "redundancy_similarity", "redundancy_penalty", "transition_time_share", "moment_share_penalty",
-                 "max_file_share", "photo_motion"):
+                 "max_file_share", "photo_motion", "audio_weight", "audio_threshold"):
         if not 0 <= getattr(config, name) <= 1:
             raise ValueError(f"selection.{name} must be between 0 and 1")
     if abs(config.narrative_weight + config.technical_weight - 1) > 1e-6:

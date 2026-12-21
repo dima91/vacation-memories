@@ -372,12 +372,13 @@ def populate_vacation(
     video_scenes: tuple[float, ...] = (4.0, 4.0),
     blurred: int = 0,
     first_scene: int = 100,
+    video_audio: bool = False,
 ) -> list[GeneratedFile]:
     """A synthetic vacation: distinct mosaic photos and clips spread over `days` days with known dates.
 
     `day_weights` sets the share of the material of each day (e.g. `[8, 1, 1]` puts 80% on the first).
     Clips are made of consecutive scenes of `video_scenes` seconds. The last `blurred` photos are
-    strongly blurred, so they fall below the technical threshold.
+    strongly blurred, so they fall below the technical threshold. With `video_audio` the clips carry a tone.
     """
     root = Path(output_dir)
     weights = day_weights or [1.0] * days
@@ -406,7 +407,8 @@ def populate_vacation(
             else:
                 rel = folder.relative_to(root) / f"VID_{number:04d}.mp4"
                 scenes = [(scene + offset, seconds) for offset, seconds in enumerate(video_scenes)]
-                make_video(root / rel, scenes, width, height, 10, seed=seed, creation_time=when, mosaic=True)
+                make_video(root / rel, scenes, width, height, 10, seed=seed, creation_time=when, mosaic=True,
+                           audio=video_audio)
                 manifest.append(GeneratedFile(rel, "video", width, height, sum(video_scenes), when, "container"))
                 scene += len(video_scenes)
             os.utime(root / rel, (_UNRELATED_MTIME, _UNRELATED_MTIME))

@@ -42,7 +42,7 @@ def analyzed(tmp_path_factory):
 def test_it_is_written_atomically_in_the_workdir(analyzed):
     _, work, _, document = analyzed
     assert [p.name for p in work.glob("*candidates*")] == [CANDIDATES_NAME]  # no temporary file left behind
-    assert document["version"] == 1 and document["generated_at"]
+    assert document["version"] == 2 and document["generated_at"]
 
 
 def test_every_media_file_is_listed_with_the_size_and_mtime_it_had(analyzed):
@@ -162,3 +162,13 @@ def test_writing_again_replaces_the_file(analyzed):
     first = (work / CANDIDATES_NAME).read_text()
     write_candidates(analysis, work)
     assert json.loads((work / CANDIDATES_NAME).read_text())["candidates"] == json.loads(first)["candidates"]
+
+
+def test_the_sound_of_the_clips_is_recorded(analyzed):
+    _, _, analysis, document = analyzed
+    assert document["audio"] == {"analyzed": True} and analysis.audio_analyzed
+    assert all(isinstance(item["has_audio"], bool) for item in document["files"])
+    for item in document["candidates"]:
+        assert isinstance(item["audio_interesting"], bool)
+        assert item["audio_score"] is None or 0 <= item["audio_score"] <= 1
+        assert item["type"] == "video" or item["audio_score"] is None

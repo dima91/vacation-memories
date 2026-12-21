@@ -89,3 +89,9 @@ test("the controls of the editing are as big as the others: 36 px buttons, 44 px
   assert.ok(Number(handle?.[1]) >= 12, "the handles have a grab area");
   assert.match(css, /\.thumb \{[^}]*aspect-ratio: 4 \/ 3/);
 });
+
+test("the timeline has a row for the sound of the clips, between the clips and the music", () => {
+  assert.match(css, /\.timeline__labels \{[^}]*grid-template-rows: 28px 90px 44px 52px/);
+  assert.match(css, /\.lane--sound \{ height: 44px; \}/);
+  assert.match(css, /\.snd__heard \{[^}]*var\(--blue\)/, "what is heard is drawn with a token, whose contrast is checked above");
+});

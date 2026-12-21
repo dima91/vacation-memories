@@ -33,7 +33,10 @@ Dockerfile
 **/*.mp3
 **/*.wav
 **/*.m4a
-scripts/
+scripts/*
+# Only the YAMNet build stage reads these (Dockerfile, stage yamnet-model).
+!scripts/fetch_yamnet.py
+!scripts/convert_yamnet.py
 .test-docker/
 dist/
 build/

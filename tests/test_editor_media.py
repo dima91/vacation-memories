@@ -5,13 +5,18 @@ import os
 import time
 import wave
 
+import numpy as np
 import pytest
 from editor_fakes import make_media
+
+from tests.render_fakes import (
+    BLUE, BT709_FILTER, RED, X264, audio_samples, ffmpeg, probe_file, solid_clip, sound_clip, tone_level,
+)
 
 from vacation_memories.core.process import ToolRunner
 from vacation_memories.editor import media
 from vacation_memories.editor.errors import ApiError
-from vacation_memories.planning.edit_plan import OutputSpec, PlanElement
+from vacation_memories.planning.edit_plan import ClipAudio, OutputSpec, PlanElement
 
 OUTPUT = OutputSpec(1920, 1080, 30.0)
 
@@ -150,3 +155,99 @@ def test_the_preview_of_a_clip_whose_file_is_gone_is_a_404(workdir, tmp_path):
     with pytest.raises(ApiError) as error:
         media.clip_preview(workdir, tmp_path, PlanElement("gone.jpg", "photo", 2.0), OUTPUT, ToolRunner())
     assert error.value.status == 404
+
+
+# --- the sound of the videos --------------------------------------------------------------------------------------------
+
+
+def sound_of(workdir, source, **options):
+    path = media.waveform(workdir, source, ToolRunner(), per_second=media.SOUND_PEAKS_PER_SECOND, **options)
+    return json.loads(path.read_text())
+
+
+def test_the_sound_of_a_long_video_is_capped_and_a_short_clip_still_has_bars(workdir, tmp_path):
+    long = tmp_path / "long.mp4"
+    ffmpeg("-f", "lavfi", "-i", "color=c=red:s=64x36:r=1:d=1500", "-f", "lavfi", "-i",
+           "sine=frequency=440:sample_rate=8000:duration=1500", "-vf", BT709_FILTER, *X264, "-c:a", "aac", str(long))
+    data = sound_of(workdir, long)
+    assert data["duration"] == pytest.approx(1500, abs=1)
+    assert len(data["peaks"]) == media.SOUND_MAX_BUCKETS == 12000
+    assert len(data["peaks"]) * 4 / data["duration"] >= 10  # the bars of a 4 s clip of it
+
+
+def test_the_sound_of_a_short_video_has_ten_peaks_a_second(workdir, tmp_path):
+    clip = sound_clip(tmp_path / "a.mp4", RED, 3)
+    data = sound_of(workdir, clip)
+    assert len(data["peaks"]) == pytest.approx(30, abs=2) and max(data["peaks"]) > 0.05
+
+
+def test_the_sound_that_starts_late_is_drawn_late(workdir, tmp_path):
+    late = tmp_path / "late.mp4"
+    ffmpeg("-f", "lavfi", "-i", "color=c=red:s=320x180:r=30:d=3", "-itsoffset", "1.0", "-f", "lavfi", "-i",
+           "sine=frequency=440:sample_rate=44100:duration=2", "-vf", BT709_FILTER, *X264, "-c:a", "aac", str(late))
+    peaks = sound_of(workdir, late)["peaks"]
+    assert max(peaks[:8]) < 0.01 and max(peaks[12:]) > 0.05
+
+
+def test_the_waveform_of_a_track_and_the_sound_of_a_video_do_not_share_a_cache(workdir, tmp_path):
+    clip = sound_clip(tmp_path / "a.mp4", RED, 3)
+    assert len(sound_of(workdir, clip)["peaks"]) < 40
+    assert len(json.loads(media.waveform(workdir, clip, ToolRunner()).read_text())["peaks"]) == media.WAVEFORM_BUCKETS
+
+
+@pytest.mark.parametrize("name, code", [("mute.mp4", "no_sound"), ("broken.mp4", "unreadable_media")])
+def test_a_video_with_no_sound_to_draw_is_a_422_with_its_code(workdir, tmp_path, name, code):
+    source = tmp_path / name
+    if name == "mute.mp4":
+        solid_clip(source, BLUE, 1)
+    else:
+        source.write_bytes(b"not a video")
+    with pytest.raises(ApiError) as error:
+        sound_of(workdir, source)
+    assert (error.value.status, error.value.code) == (422, code)
+
+
+def preview(workdir, root, element):
+    return media.clip_preview(workdir, root, element, OUTPUT, ToolRunner())
+
+
+def heard_level(path, second, length=0.2):
+    return tone_level(audio_samples(path, second - length / 2, length), 440)
+
+
+def clip_with_sound(source, **sound):
+    """Seconds 1-5 of `source`; its sound, if any, is given in seconds of the source."""
+    return PlanElement(source, "video", 4.0, start=1.0, end=5.0, id="m",
+                       audio=ClipAudio(**sound) if sound else None)
+
+
+def test_the_preview_of_a_clip_plays_its_sound_with_volume_and_fades(workdir, tmp_path):
+    sound_clip(tmp_path / "a.mp4", RED, 5)
+    # The whole sound at full volume, as the reference: the mono source becomes stereo as in the render.
+    full = heard_level(preview(workdir, tmp_path, clip_with_sound("a.mp4", start=1.0, end=5.0)), 2.2, 0.6)
+    assert full > 0.05
+    path = preview(workdir, tmp_path, clip_with_sound("a.mp4", start=2.0, end=4.0, volume=0.5, fade_in=0.5))
+    # In the preview, which starts at second 1 of the source, the sound goes from 1 to 3 s.
+    assert heard_level(path, 0.5, 0.6) < 0.003 and heard_level(path, 3.5, 0.6) < 0.003
+    assert heard_level(path, 1.25) / full == pytest.approx(0.25, abs=0.03)  # halfway through the fade-in
+    assert heard_level(path, 2.2, 0.6) / full == pytest.approx(0.5, abs=0.03)
+    assert probe_size(path)[2] == pytest.approx(4.0, abs=0.3)
+
+
+def test_the_preview_of_a_silent_clip_has_no_sound(workdir, tmp_path):
+    sound_clip(tmp_path / "a.mp4", RED, 5)
+    assert probe_file(preview(workdir, tmp_path, clip_with_sound("a.mp4"))).audio is None
+
+
+def test_a_changed_sound_makes_a_new_preview(workdir, tmp_path):
+    sound_clip(tmp_path / "a.mp4", RED, 5)
+    first = preview(workdir, tmp_path, clip_with_sound("a.mp4", start=1.0, end=5.0))
+    assert preview(workdir, tmp_path, clip_with_sound("a.mp4", start=1.0, end=5.0)) == first
+    second = preview(workdir, tmp_path, clip_with_sound("a.mp4", start=1.0, end=5.0, volume=0.2))
+    assert second != first and not first.exists()
+
+
+def test_a_clip_with_sound_on_a_silent_file_has_a_preview_without_it(workdir, tmp_path):
+    solid_clip(tmp_path / "mute.mp4", BLUE, 5)
+    path = preview(workdir, tmp_path, clip_with_sound("mute.mp4", start=1.0, end=5.0))
+    assert probe_file(path).audio is None and np.isclose(probe_size(path)[2], 4.0, atol=0.3)

@@ -327,7 +327,7 @@ Two levels, with different purpose and cost. The perceptual hash finds nearly id
 ### 5. AI analysis (optional, survivors only)
 The pipeline must also work **without AI** (`--no-ai`), using only quality, duplicates, motion and temporal distribution.
 
-When the AI is active, send to the model **only the candidates that passed filters 3 and 4**, limited by a budget computed at runtime (see "Runtime profile") and in any case to about 2-3 times the number of clips needed for the edit (`ai_frames_per_clip`, default 3, in the selection configuration). Without `--ai-frames` or `--ai-time-budget` the time budget is 600 s.
+When the AI is active, send to the model **only the candidates that passed filters 3 and 4**, limited by a budget computed at runtime (see "Runtime profile") and in any case to about 2-3 times the number of clips needed for the edit (`ai_frames_per_clip`, default 3, in the selection configuration). Without `--ai-frames` or `--ai-time-budget` the time budget is 3000 s.
 
 - Model configurable with `--model`, with the `VACATION_MEMORIES_MODEL` variable or with the configuration, in that order of precedence. The compose file sets the variable from `OLLAMA_MODEL`, so it takes precedence over any model in the configuration file and always matches the one downloaded by `ollama-pull`. Default: `qwen3-vl:4b-instruct-q4_K_M` (**instruct non-thinking** variant, 4-bit, about 3.3 GB; tag verified on the model page at ollama.com). Warning: the `qwen3-vl:4b` tag is the *thinking* variant and `qwen3-vl:latest` is the 8B, so neither must be used as default. The installed tag is checked with `ollama list`. If the model is not present, a clear error message and fallback to `--no-ai`, except with `--require-ai` (code 4).
 - `/api/chat` endpoint with the image in base64, `stream: false`, **structured output through the `format` parameter with a JSON schema**, `temperature: 0`, a contained `num_predict`, a long `keep_alive` for the duration of the job. At the end of the job the app asks Ollama to unload the model (`keep_alive: 0`), so the RAM is freed (configurable).
@@ -352,19 +352,31 @@ When the AI is active, send to the model **only the candidates that passed filte
 - Do not infer identities, personal emotions or specific places that cannot be observed with sufficient reliability.
 - Persistent cache per (file, timestamp, model, prompt, resolution).
 
+### 5b. Audio analysis (optional, clips only)
+The sound of a clip can make a moment worth keeping even when the picture is poor. It is judged by a local classifier, with no network at runtime.
+
+- **Model:** Google's YAMNet (AudioSet, 521 classes) as an ONNX graph run by `onnxruntime`. No official ONNX build exists, so the image build converts the official weights in a throwaway stage (`yamnet-model` of the Dockerfile): the sources and the weights are downloaded once and checked against pinned SHA-256 digests, the converted graph is compared with the official model, and TensorFlow never reaches the runtime image. The files are in `/opt/models` (`VACATION_MEMORIES_MODELS` points elsewhere).
+- **Scores:** the audio of a file is decoded once (FFmpeg, 16 kHz mono) and scored in windows of 0.96 s every 0.48 s. A window scores the highest probability among the interesting classes: speech (including children and conversation), laughter, cheering, applause and shouts, singing and live music. Wind, sea, animals and crowd babble do not count. The `audio_score` (0-1) of a segment is the highest score of the windows that overlap it; it is `null` for photos, for clips without an audio stream and when the analysis is off.
+- **Interesting sound:** a segment whose `audio_score` reaches `audio_threshold` (0.6). In a clip, the segments between the first and the last interesting one count as interesting too: sound with pauses is one continuous piece. The threshold and the gap filling are applied at selection time, so they are not part of the cache of the candidates.
+- **Effect on the selection (section 6):** `audio` is a component of `narrative_score` (weight 0.15, only for clips whose sound was analyzed, the others are scored without it), and an interesting segment is not discarded by the technical threshold, unless it is mostly black. It then competes under the ordinary rules, with no extra budget.
+- **Switch:** on by default. `--no-audio-analysis` (`no_audio_analysis` in the configuration file) and the `audio_analysis` setting of the editor's project turn it off; no model is loaded and the plan gets no sound-driven segment. Changing it needs a new analysis: the cache key carries `audio=yamnet-1` or `audio=off`. If the model files are missing the analysis goes on without audio and says so (`doctor`: `WARN`).
+- **`candidates.json`** (version 2): `files[].has_audio`, `candidates[].audio_score` and `audio_interesting`, and `audio.analyzed`. `has_audio` comes from the metadata pass (FFprobe), not from the classifier.
+- **In the plan:** the planner gives a video element its `audio` (section 7): one stretch at full volume, from the first to the last segment with interesting sound that the clip shows, with no fades; under 0.5 s there is none, and the reason of the clip says it is kept for its sound. The start offset of the audio stream is ignored. The renderer plays it (section 8, "Sound of the clips") and the editor changes it in the "Video audio" lane (section 12 of `UI-SPEC.md`).
+- **To tune:** weight 0.15, threshold 0.6 and the list of classes are initial values; YAMNet's behavior on real vacation audio (wind, sea, crowds) is unknown until the first real evaluation.
+
 ### 6. Selection
 The score separates **two dimensions**, computed and saved separately:
 
 - **`technical_score` (0-1):** sharpness, exposure, contrast, stability (section 3). Measures how well the shot turned out, regardless of what it shows. Always computed.
-- **`narrative_score` (0-1):** measures how worthwhile it is to tell that moment. Components: the AI's `narrative_value`, uniqueness, contribution to variety (`moment_type`, `category`), motion, temporal distribution. Without AI only the non-semantic components are used (uniqueness, motion, temporal distribution) and the report says so.
+- **`narrative_score` (0-1):** measures how worthwhile it is to tell that moment. Components: the AI's `narrative_value`, uniqueness, contribution to variety (`moment_type`, `category`), motion, temporal distribution and, for clips whose sound was analyzed, the `audio_score` (section 5b). Without AI only the non-semantic components are used (uniqueness, motion, temporal distribution) and the report says so.
 
 Combination rules:
 
-1. **Minimum technical threshold:** below the threshold (blurry, black, badly wrong exposure) the candidate is discarded, whatever its narrative value. The threshold uses the normalization of section 3, so night scenes are not discarded just for being dark.
+1. **Minimum technical threshold:** below the threshold (blurry, black, badly wrong exposure) the candidate is discarded, whatever its narrative value. The threshold uses the normalization of section 3, so night scenes are not discarded just for being dark. The exception is a segment with interesting sound (section 5b), which stays, unless it is mostly black.
 2. **Above the threshold, narrative prevails:** final score as a weighted sum, with greater weight on the narrative (initial values: 0.65 narrative and 0.35 technical, to be tuned). A unique, slightly imperfect moment can beat a perfect but banal shot.
 3. **Redundancy penalty** on candidates similar to those already chosen. In the MVP the similarity comes from the `hash` backend of section 4; with the semantic level (Milestone 2) the penalty becomes proportional to the similarity and to the temporal neighborhood.
 
-Weights, thresholds and shares live in a single configuration that can be edited, not scattered in the code: `planning/selection_config.py` holds the defaults and the `[selection]` table of the configuration file changes them (unknown keys and inconsistent values, such as weights that do not add up to 1 or shares that do not add up to 1, are rejected with code 2). The components of `narrative_score` have initial weights: AI value 0.45, uniqueness 0.15, variety 0.15, motion 0.10, temporal distribution 0.15.
+Weights, thresholds and shares live in a single configuration that can be edited, not scattered in the code: `planning/selection_config.py` holds the defaults and the `[selection]` table of the configuration file changes them (unknown keys and inconsistent values, such as weights that do not add up to 1 or shares that do not add up to 1, are rejected with code 2). The components of `narrative_score` have initial weights: AI value 0.45, uniqueness 0.15, variety 0.15, motion 0.10, temporal distribution 0.15, audio 0.15 (a component that is absent is left out and the others are rescaled, as without AI).
 
 Use of `moment_type` in the edit (initial values to be tuned on the first real dataset). The rules apply to clips with a known `moment_type`, so with partial AI coverage only to the analyzed ones; without AI use the fallbacks described in "Adapting to the available material":
 
@@ -426,13 +438,15 @@ Configuration and CLI:
 
 At plan level: `schema_version`, `requested_duration`, `planned_duration`, `output` (`width`, `height`, `fps`), time zone assumed for dates and the `runtime` block (see "Runtime profile"). A plan with an unsupported `schema_version` is rejected with a clear error (code 2).
 
-**Schema 2** (from U1, details in section 8 of `UI-SPEC.md`), written by the planner and by the editor:
+**Schema 4** is the current one, written by the planner and by the editor (details in section 8 of `UI-SPEC.md`). Schema 2 (from U1) introduced the first three points below; schema 3, used only between releases, kept the sound of the clips as ranges of the timeline.
 - every element has a stable `id` (the candidate id, or `user-<n>` for an element added by hand) and `origin` (`planner` or `user`); a photo also has `duration_origin`;
 - the transitions are `effects` of the element (`fade_in`, `fade_out`, `dissolve`, `dip`, each with `id`, `offset`, `duration`, `origin`), in place of `transition_in` (section 8);
 - at plan level, `excluded` (moments deleted and photos hidden by the user, which the planner does not select again) and `music` (tracks, parts and `offset`, section 9);
-- a schema 1 plan is migrated when read, renders as before and is rewritten as schema 2 at the first save. The limits computed for the editor are never written into the plan.
+- a video element may have `audio`, the stretch of its own sound that is heard: `start` and `end` in seconds of its source, inside the clip, with `volume`, `fade_in`, `fade_out` and `origin`; without it the clip is silent. A photo never has it, and there is no plan-level `audio` block;
+- a schema 2 plan has no sound and is read as it is. In a schema 3 plan each range of the timeline is laid on the clips under it when the plan is read: a clip under several ranges gets one stretch, from the first to the last, at the highest volume; a stretch under 0.5 s is dropped if the planner wrote it and lengthened to 0.5 s inside its clip if the user did, except when it is only the spill into a dissolve of a range that goes on in the clip next to it: that clip carries the range, and the piece is dropped;
+- a schema 1 plan is migrated when read, renders as before and is rewritten as the current schema at the first save. The limits computed for the editor are never written into the plan.
 
-**Regeneration.** When a full run or `--dry-run` overwrites a plan with user edits (`origin: user`, `duration_origin: user`, effects with `origin: user`, `excluded`, changed music), it first copies it into `<workdir>/plan_history/` (the last 10 copies) and passes `excluded` to the planner.
+**Regeneration.** When a full run or `--dry-run` overwrites a plan with user edits (`origin: user`, `duration_origin: user`, effects and clip sound with `origin: user`, `excluded`, changed music), it first copies it into `<workdir>/plan_history/` (the last 10 copies) and passes `excluded` to the planner.
 
 ### 8. Rendering
 - FFmpeg via `subprocess` with an argument list, **never `shell=True`**; paths with spaces and special characters handled correctly.
@@ -452,10 +466,21 @@ The renderer does not assemble the sources directly: it first normalizes each cl
 - **Variable frame rate (VFR):** FFprobe detects VFR videos (typical of smartphones) by comparing `r_frame_rate` and `avg_frame_rate` and, in doubtful cases, the packet timestamps. The `is_vfr` flag goes into the cached metadata. All segments are converted to a **constant** frame rate equal to `output.fps` with the `fps` filter and explicit CFR mode (`-fps_mode cfr`, or `-vsync cfr` on older versions: read the FFmpeg version at startup). No frame blending by default. Videos with a frame rate higher than `output.fps` (60, 120 or 240 fps) are downsampled, not slowed down.
 - **Orientation:** the rotation indicated by the metadata (rotation tag or display matrix) is applied to the pixels and then removed from the segment's metadata. Photos (HEIC included) are decoded with Pillow (`pillow-heif` for HEIC), EXIF orientation is applied and an already oriented image is passed to FFmpeg, written as a temporary file in `<workdir>/tmp`: so there is no dependence on FFmpeg's HEIC support or its orientation handling. No dependence on the player's automatic rotation.
 - **Uniform format:** same output resolution (with a blurred background for different proportions), `setsar=1`, `yuv420p`, same `time_base`. The `xfade` filter requires inputs with identical resolution, pixel format, frame rate and time base, so every deviation must be corrected here and not in assembly. HDR or 10-bit clips (e.g. iPhone HLG) must be converted to SDR BT.709; if the correct conversion is not available, a warning in the log.
-- **Audio:** in the MVP the movie has only the music, so the segments have no audio. When the original audio is kept (Milestone 3), each segment will have an audio stream with uniform parameters (same sample rate and channels, silence generated for clips without audio) and a duration equal to that of the video within 1 frame.
+- **Audio:** the segments have no audio. The original sound of the clips is a separate track, made after the segments (see "Sound of the clips").
 - Each segment is validated with FFprobe before assembly (see "FFprobe verification").
 
 **Phase B — assembly.** Concatenation of the segments according to the rules in "Transitions", then music with fades. Do not build a single filtergraph with hundreds of inputs: for long timelines assembly is done in blocks of limited size (derived by the runtime profile from the available RAM, about 100 MiB per clip of a block and at most 40 clips, and overridable), with the boundaries between blocks preferably on hard cuts, and the blocks are then joined. A dissolve across a block boundary is made when the blocks are joined, so the block size, and with it the machine, changes neither the transitions nor the duration of the video.
+
+#### Sound of the clips
+
+Each video clip with `audio` (section 7) is heard from `audio.start` to `audio.end` of its source, at its `volume`.
+
+- The stretch belongs to its clip: it is heard wherever the final layout has the clip (the frame rate of the preview moves it), and a skipped clip takes its sound with it. A stretch that reaches the end of the clip reaches the end of what is shown. One that goes beyond its clip (a plan edited by hand: `--render-only` does not run the editing rules) is cut at the edges of the clip, with a warning.
+- Sound follows the picture: across a dissolve the two clips crossfade, and a `fade_in`, `fade_out` or `dip` of the video fades the sound too. The clip's own `fade_in` and `fade_out` apply on top; each end of a stretch fades for at least 0.1 s (where two ramps meet, the lower one wins). So two heard clips on a hard cut dip briefly at the cut.
+- Photos and clips without an audio stream are silent. A source whose sound cannot be read is silent there, with a warning, and the render goes on. An audio stream that starts later than its video stays in sync with it.
+- Only the heard stretches are decoded (FFmpeg, stereo at the output sample rate) and added into one temporary track as long as the video, kept on disk. The segments, the blocks and their cache do not change.
+- The last assembly pass mixes the track with the music, which is ducked under it (section 9), and a limiter holds the peaks. When no sound is heard (no `audio`, volume 0, clips without an audio stream) the pass is the same as for a plan without sound.
+- `render_report.json` and the preview report have a `clip_audio` block: the number of clips with `audio`, the seconds actually heard and the sources whose sound failed (`null` when no clip has it).
 
 #### Transitions (dissolves and cuts)
 
@@ -486,7 +511,7 @@ The renderer does not assemble the sources directly: it first normalizes each cl
 - expected resolution, SAR 1:1, pixel format `yuv420p`;
 - constant frame rate equal to `output.fps` (`r_frame_rate` and `avg_frame_rate` coincide), uniform `time_base`;
 - no residual rotation tag;
-- duration equal to the expected one within 1 frame; with audio (Milestone 3), audio and video duration within 1 frame.
+- duration equal to the expected one within 1 frame.
 
 A non-conforming segment is regenerated once with more conservative parameters. If it remains non-conforming, the clip is skipped with a warning, the adjacent transitions are recalculated and the total duration updated: a single defective clip does not interrupt rendering.
 
@@ -503,7 +528,8 @@ At the end of rendering `<workdir>/render_report.json` records planned and obtai
 - `--music` is optional: without music the file still has a silent AAC track, so players and FFprobe checks behave the same.
 - Milestone 1: background adapted to the video's duration, with fade-in and fade-out. Longer track: cut with a final fade-out. Shorter track: loop with crossfade and a warning in the log.
 - From U1 and U2 (D6 of `UI-SPEC.md`): the plan's `music` block holds several tracks in order, each with its parts (`start`, `end`, `muted`, `fade_in`, `fade_out`), and a global `offset` (positive: the music starts later; negative: it skips the beginning). Paths are relative to the music root (`music_dir`, `/music` in the compose file); `--music` accepts a path relative to it, and an absolute path under it stays valid. The music beyond the end of the video is cut, with a fade-out as long as the final `fade_out` effect, or the default without one. A plan without a `music` block uses `--music` as above, so a single unchanged track behaves as in Milestone 1.
-- Milestone 3: `librosa` for beats and sections, cut alignment, duration adaptation, occasional original audio. No frequent cuts in quiet moments.
+- **Ducking:** where the sound of a clip is heard, the music gain goes down to `1 - (1 - 0.25) * min(volume, 1)`: 25% at volume 1 or more, unchanged at volume 0. The 0.5 s ramp ends where the sound starts and begins again where it stops; where two ramps overlap, the lower gain wins. The level, the ramp, the shortest fade of a clip's sound and the limiter are in the render configuration: initial values, to tune by ear on real videos.
+- Milestone 3: `librosa` for beats and sections, cut alignment, duration adaptation. No frequent cuts in quiet moments.
 
 ### 10. Cache
 Metadata, scenes, hashes, AI results and scores are in an `sqlite3` database in `<workdir>` (`cache.sqlite3`, WAL mode, a single writer process, workdir on a local filesystem: on NFS/SMB WAL is not reliable and the README says so). It has three tables, with a schema version (an older database is recreated): `metadata` (per file, with the VFR flag), `technical` (per file: the candidate segments with their technical scores, hashes and motion) and `vision` (per file and timestamp, with the model, prompt and resolution in the key). The normalized segments are files in `<workdir>/segments/`, keyed by source, extent and output parameters, and not reused when the way segments are made changes. The key of a source file is its path **relative to `--input`** with size and mtime: the cache stays valid when moving the media to another PC or into a container, as long as mtime is preserved (`rsync -a`, `cp -p`). Invalidate when the file, the model or the relevant parameters change.
@@ -712,7 +738,7 @@ Implemented (E2):
 - blind variant mapping not present in the report before the ratings.
 
 ### Milestone 3 — Music-driven editing
-Beat tracking, more refined transitions, original audio, duration adaptation, alignment of narrative section boundaries to music sections (energetic Opening, Closing on the outro). The original audio also brings the "Video audio" lane of the editor and the `audio` block of the plan (schema 3, D5 of `UI-SPEC.md`).
+Beat tracking, more refined transitions, duration adaptation, and alignment of narrative section boundaries to music sections (energetic Opening, Closing on the outro). The original audio of the clips, in the render and in the editor, is already done.
 
 ### Milestone 4 — Review
 Replaced by the interactive editor of `UI-SPEC.md` (steps U1–U8): reviewing, excluding and editing the plan happen there.

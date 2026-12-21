@@ -67,6 +67,8 @@ def test_the_scenarios_cover_every_kind_of_edit():
             kinds.add("transition")
         if plan.get("music") != base.get("music"):
             kinds.add("music")
+        if any("audio" in element for element in plan["elements"]):
+            kinds.add("sound")
         for element in plan["elements"]:
             if element["type"] == PHOTO and element.get("duration_origin") == "user":
                 kinds.add("duration")
@@ -74,4 +76,4 @@ def test_the_scenarios_cover_every_kind_of_edit():
                 before = next(entry for entry in base["elements"] if entry["id"] == element["id"])
                 if (before["start"], before["end"]) != (element["start"], element["end"]):
                     kinds.add("trim")
-    assert kinds >= {"removal", "addition", "reorder", "exclusion", "duration", "trim", "transition", "music"}
+    assert kinds >= {"removal", "addition", "reorder", "exclusion", "duration", "trim", "transition", "music", "sound"}

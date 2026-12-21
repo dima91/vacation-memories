@@ -1,6 +1,7 @@
 """Makes the synthetic material the browser tests work on, in `dev-media`:
 
-- `e2e-vacation`: 16 photos, 2 videos, 2 days;
+- `e2e-vacation`: 16 photos, 2 videos with a tone, 2 days (a folder made before the videos had sound is left as it is:
+  delete `dev-media/e2e-vacation` once to make it again, the sound tests need it);
 - `e2e-music`: two synthetic tracks (sine tones), the music root of the tests (step U6). Run the tests with
   `MUSIC_DIR=./dev-media/e2e-music`, so that the editor lists these and never the folder of the real music.
 
@@ -34,7 +35,8 @@ def write_tone(path: Path, hertz: float, seconds: float, rate: int = 8000) -> No
 if FOLDER.exists():
     print(f"{FOLDER} exists: left as it is")
 else:
-    files = populate_vacation(FOLDER, photos=16, videos=2, days=2, video_scenes=(4.0, 4.0, 4.0), blurred=2, size=(320, 240))
+    files = populate_vacation(FOLDER, photos=16, videos=2, days=2, video_scenes=(4.0, 4.0, 4.0), blurred=2, size=(320, 240),
+                              video_audio=True)
     print(f"{len(files)} synthetic files written in {FOLDER}")
 
 MUSIC.mkdir(parents=True, exist_ok=True)

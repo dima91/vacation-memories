@@ -79,6 +79,12 @@ function statusIn(item: CatalogItem, plan: Plan): CatalogStatus {
   return item.discard ? "discarded" : "available";
 }
 
+/** The catalog with these videos (media ids) marked as without sound: the server found out when it read them. */
+export function withoutSound(catalog: Catalog, silent: ReadonlySet<string>): Catalog {
+  if (silent.size === 0) return catalog;
+  return { ...catalog, videos: catalog.videos.map((video) => (silent.has(video.media) ? { ...video, has_audio: false } : video)) };
+}
+
 /**
  * The statuses of the catalog follow the plan on screen, not the one the server last read: an element added, removed or
  * hidden shows at once. A moment in the plan has the plan's start and end (it may be trimmed), and the moments the user
@@ -98,7 +104,8 @@ export function withPlan(catalog: Catalog, plan: Plan): Catalog {
     ...catalog,
     photos: catalog.photos.map(update),
     videos: catalog.videos.map((video) => {
-      const found = video.moments.map(update);
+      // A deleted moment (or one absorbed by a merge) is gone for the user: it stays in `excluded` only so the planner never picks it again.
+      const found = video.moments.map(update).filter((item) => item.status !== "excluded");
       const known = new Set(found.map((item) => item.id));
       const made = plan.elements.filter((element) => element.type === "video" && element.source === video.source && !known.has(element.id))
         .map((element) => momentOfPlan(element, video.media));
@@ -107,5 +114,3 @@ export function withPlan(catalog: Catalog, plan: Plan): Catalog {
   };
 }
 
-export const hiddenMoments = (catalog: Catalog): CatalogItem[] =>
-  catalog.videos.flatMap((video) => video.moments.filter((moment) => moment.status === "excluded"));

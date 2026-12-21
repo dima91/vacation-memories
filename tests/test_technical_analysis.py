@@ -4,10 +4,13 @@ import numpy as np
 import pytest
 from image_fakes import natural_image, recompress, scale_brightness
 from PIL import ImageFilter
+from render_fakes import solid_clip, sound_clip
 
+from vacation_memories.analysis.audio_classifier import AudioClassifier
+from vacation_memories.analysis.cache_manager import CacheManager
 from vacation_memories.analysis.duplicate_detector import HashBackend, find_duplicates
 from vacation_memories.analysis.media_scanner import scan_media
-from vacation_memories.analysis.technical_analysis import analyze_media
+from vacation_memories.analysis.technical_analysis import analysis_params, analyze_media
 from vacation_memories.evaluate import synthetic_media as sm
 
 BACKEND = HashBackend()
@@ -147,3 +150,35 @@ def test_the_analysis_can_be_stopped_between_and_inside_files(tmp_path):
     with pytest.raises(KeyboardInterrupt):
         analyze_media(scan_media(tmp_path), BACKEND, check=check)
     assert len(calls) == 2  # once before the file, then inside the decode
+
+
+class TestAudio:
+    """The sound of a clip is scored with the real classifier; the media are synthetic."""
+
+    @pytest.fixture(scope="class")
+    def sound(self, tmp_path_factory):
+        root = tmp_path_factory.mktemp("sound")
+        sound_clip(root / "tone.mp4", "0xff0000", 3.0)
+        solid_clip(root / "mute.mp4", "0x00ff00", 3.0)
+        natural_image(1).save(root / "photo.jpg")
+        return root
+
+    def test_clips_with_sound_get_a_score_and_the_others_do_not(self, sound):
+        found = by_id(analyze(sound, audio=AudioClassifier()))
+        scored = [c for c in found.values() if c.rel_path.name == "tone.mp4"]
+        assert scored and all(0.0 <= c.audio_score <= 1.0 for c in scored)
+        assert all(c.audio_score is None for c in found.values() if c.rel_path.name != "tone.mp4")
+
+    def test_without_a_classifier_no_clip_is_scored(self, sound):
+        assert all(c.audio_score is None for c in analyze(sound))
+
+    def test_the_score_survives_the_cache(self, sound, tmp_path):
+        with CacheManager(tmp_path) as cache:
+            first = analyze(sound, audio=AudioClassifier(), cache=cache)
+            again = analyze(sound, audio=None, cache=cache)  # another key: recomputed, without sound
+            cached = analyze(sound, audio=AudioClassifier(), cache=cache)
+        assert [c.audio_score for c in cached] == [c.audio_score for c in first]
+        assert all(c.audio_score is None for c in again)
+
+    def test_with_and_without_audio_analysis_the_cache_keys_differ(self):
+        assert analysis_params(BACKEND, 0.5, 10, 3, True) != analysis_params(BACKEND, 0.5, 10, 3, False)

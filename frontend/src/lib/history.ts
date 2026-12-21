@@ -15,6 +15,10 @@ export interface History<T> {
 
 export const startHistory = <T>(present: T): History<T> => ({ past: [], present, future: [], group: null });
 
+/** The present as it was before the gesture `group` began, if that gesture is the one in progress. */
+export const gestureStart = <T>(history: History<T>, group: string | null | undefined): T | undefined =>
+  group != null && history.group === group ? history.past[history.past.length - 1] : undefined;
+
 export const canUndo = (history: History<unknown>): boolean => history.past.length > 0;
 export const canRedo = (history: History<unknown>): boolean => history.future.length > 0;
 

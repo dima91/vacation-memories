@@ -80,7 +80,7 @@ def build_catalog(document: dict | None, plan: EditPlan | None, tracks: Iterable
         if entry["type"] == "video":
             catalog["videos"].append({
                 "media": file_id(path), "source": path, "duration": entry.get("duration"),
-                "readable": entry.get("readable", True),
+                "readable": entry.get("readable", True), "has_audio": entry.get("has_audio"),
                 "moments": sorted(moments.get(path, []), key=lambda moment: moment["start"]),
             })
     return catalog

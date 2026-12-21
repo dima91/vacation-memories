@@ -8,6 +8,7 @@ export type Selection =
   | { kind: "video"; media: string }
   | { kind: "library"; type: LibraryKind } // a transition of the library, or the hard cut
   | { kind: "effect"; element: string; id: string }
+  | { kind: "sound"; element: string } // the sound of a clip of the plan, edited apart from its picture
   | { kind: "track"; file: string }
   | { kind: "part"; track: number; part: number };
 

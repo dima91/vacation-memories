@@ -10,10 +10,18 @@ const ASPECTS = ["16:9", "9:16", "1:1", "4:3"] as const;
 const RESOLUTIONS = ["480p", "720p", "1080p", "1440p", "4k"] as const;
 type AiChoice = "auto" | "yes" | "no";
 
+// The reason the server gives for `ai_unavailable` (`model_missing`: Ollama answers but the model is not there yet).
+export function aiChoiceBody(reason: string): MessageKey {
+  if (reason === "model_missing") return "ai.choice.model_missing";
+  if (reason === "ollama_unreachable") return "ai.choice.unreachable";
+  return "ai.choice.body";
+}
+
 interface Form {
   ai: AiChoice;
   aiTimeBudget: string;
   aiFrames: string;
+  audioAnalysis: boolean;
   assumeTz: string;
   duration: string;
   structure: Structure;
@@ -31,6 +39,7 @@ export function formFrom(settings: Settings): Form {
     ai: settings.ai === null ? "auto" : settings.ai ? "yes" : "no",
     aiTimeBudget: settings.ai_time_budget === null ? "" : String(settings.ai_time_budget),
     aiFrames: settings.ai_frames === null ? "" : String(settings.ai_frames),
+    audioAnalysis: settings.audio_analysis,
     assumeTz: settings.assume_tz ?? "",
     duration: settings.duration,
     structure: settings.structure,
@@ -52,6 +61,7 @@ export function settingsFrom(form: Form): Settings {
     ai: form.ai === "auto" ? null : form.ai === "yes",
     ai_time_budget: numberOrNull(form.aiTimeBudget),
     ai_frames: numberOrNull(form.aiFrames),
+    audio_analysis: form.audioAnalysis,
     assume_tz: form.assumeTz.trim() === "" ? null : form.assumeTz.trim(),
     duration: form.duration.trim(),
     structure: form.structure,
@@ -97,7 +107,7 @@ export function SettingsForm({ project, mode, onSaved, onStarted, onBack, ai, tr
   const [error, setError] = useState<unknown>(null);
   const [saved, setSaved] = useState<Requirement[] | null>(null);
   const [working, setWorking] = useState(false);
-  const [choice, setChoice] = useState(false);
+  const [choice, setChoice] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
   const set = <K extends keyof Form>(key: K, value: Form[K]) => {
     setForm((current) => ({ ...current, [key]: value }));
@@ -121,14 +131,14 @@ export function SettingsForm({ project, mode, onSaved, onStarted, onBack, ai, tr
 
   const start = async (withAi?: boolean) => {
     setWorking(true);
-    setChoice(false);
+    setChoice(null);
     setConfirming(false);
     try {
       if (withAi === undefined && !(await save())) return;
       await api.startPlan(project.id, withAi);
       onStarted();
     } catch (failure) {
-      if (failure instanceof ApiFailure && failure.code === "ai_unavailable") setChoice(true);
+      if (failure instanceof ApiFailure && failure.code === "ai_unavailable") setChoice(String(failure.details.reason ?? ""));
       else setError(failure);
     } finally {
       setWorking(false);
@@ -176,6 +186,14 @@ export function SettingsForm({ project, mode, onSaved, onStarted, onBack, ai, tr
           <input id="s-budget" type="number" min={1} inputMode="numeric" value={form.aiTimeBudget} disabled={form.ai === "no"}
             onChange={(event) => set("aiTimeBudget", event.target.value)} aria-describedby="s-budget-hint" />
         </Field>
+        <div className="field">
+          <label className="check">
+            <input type="checkbox" checked={form.audioAnalysis} id="s-audio-analysis" aria-describedby="s-audio-analysis-hint"
+              onChange={(event) => set("audioAnalysis", event.target.checked)} />
+            <span>{t("settings.audioAnalysis")}</span>
+          </label>
+          <p className="field__hint" id="s-audio-analysis-hint">{t("settings.audioAnalysis.hint")}</p>
+        </div>
         <Field id="s-tz" label={t("settings.assumeTz")} hint={t("settings.assumeTz.hint")} error={fieldError("assume_tz")}>
           <input id="s-tz" type="text" value={form.assumeTz} placeholder="Europe/Rome" onChange={(event) => set("assumeTz", event.target.value)} aria-describedby="s-tz-hint" />
         </Field>
@@ -267,11 +285,11 @@ export function SettingsForm({ project, mode, onSaved, onStarted, onBack, ai, tr
 
       {confirming ? <RegenerateDialog edited={project.plan.edited} working={working} onConfirm={() => void start()} onCancel={() => setConfirming(false)} /> : null}
 
-      {choice ? (
+      {choice !== null ? (
         <div className="notice notice--warn" role="alertdialog" aria-labelledby="ai-choice-title" aria-describedby="ai-choice-body">
           <div>
             <p id="ai-choice-title"><strong>{t("ai.choice.title")}</strong></p>
-            <p id="ai-choice-body">{t("ai.choice.body")}</p>
+            <p id="ai-choice-body">{t(aiChoiceBody(choice))}</p>
             <div className="actions">
               <button type="button" className="btn" onClick={() => void start()}>{t("ai.choice.wait")}</button>
               <button type="button" className="btn" onClick={() => void start(false)}>{t("ai.choice.without")}</button>

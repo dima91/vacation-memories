@@ -17,6 +17,7 @@ from pathlib import Path
 from vacation_memories.ai.ollama_client import OllamaClient
 from vacation_memories.ai.vision_analyzer import AiCoverage, VisionAnalyzer, analyze_candidates, prioritize
 from vacation_memories.ai.vision_schema import VisionResult
+from vacation_memories.analysis.audio_classifier import AudioClassifier, AudioModelError
 from vacation_memories.analysis.cache_manager import CacheManager
 from vacation_memories.analysis.duplicate_detector import DuplicateResult, HashBackend, find_duplicates
 from vacation_memories.analysis.media_scanner import MediaFile, scan_media
@@ -32,14 +33,21 @@ from vacation_memories.core.runtime_profile import (
     record_model_placement,
 )
 from vacation_memories.planning.edit_planner import estimated_clip_count
-from vacation_memories.planning.scene_ranker import Discarded, Ranking, capture_time, rank_candidates, technical_filter
+from vacation_memories.planning.scene_ranker import (
+    Discarded,
+    Ranking,
+    capture_time,
+    interesting_audio,
+    rank_candidates,
+    technical_filter,
+)
 from vacation_memories.rendering.renderer import Progress
 
 logger = logging.getLogger(__name__)
 
 RUNTIME_PROFILE_NAME = "runtime_profile.json"
 CANDIDATES_NAME = "candidates.json"
-CANDIDATES_VERSION = 1
+CANDIDATES_VERSION = 2
 
 
 class RequirementsError(Exception):
@@ -59,6 +67,7 @@ class AnalysisRequest:
     ai_resolution: int
     ai_frames: int | None
     ai_time_budget: float | None
+    no_audio_analysis: bool = False  # leave the sound of the clips unanalyzed
 
 
 @dataclass
@@ -71,6 +80,8 @@ class Analysis:
     ai_results: dict[str, VisionResult]
     duplicates: DuplicateResult  # the grouping of the candidates above the technical threshold
     files: list[MediaFile] = field(default_factory=list)  # every media file found, readable or not
+    audio_analyzed: bool = False  # the sound of the clips was scored
+    audio_interesting: set[str] = field(default_factory=set)  # ids of the segments whose sound is worth keeping
 
     @cached_property
     def duplicates_of_everything(self) -> DuplicateResult:
@@ -111,7 +122,10 @@ def run_analysis(
         readable = [media for media, _ in loaded]
 
         progress.phase("technical analysis", len(readable))
-        candidates = analyze_media(readable, backend, cache=cache, check=controller.check, progress=progress.advance)
+        audio = _audio_classifier(request)
+        candidates = analyze_media(readable, backend, audio=audio, runner=ToolRunner(controller), cache=cache,
+                                   check=controller.check, progress=progress.advance)
+        audio_interesting = interesting_audio(candidates, config)
         passed, discarded = technical_filter(candidates, config)
         duplicates = find_duplicates([candidate.duplicate_item() for candidate in passed], backend)
         representatives = duplicates.representatives()
@@ -135,7 +149,19 @@ def run_analysis(
         "duplicates": len(passed) - len(survivors),
         "eligible": len(survivors),
     }
-    return Analysis(ranking, coverage, counts, metadata, candidates, ai_results, duplicates, files)
+    return Analysis(ranking, coverage, counts, metadata, candidates, ai_results, duplicates, files,
+                    audio is not None, audio_interesting)
+
+
+def _audio_classifier(request: AnalysisRequest) -> AudioClassifier | None:
+    if request.no_audio_analysis:
+        logger.info("audio analysis skipped (--no-audio-analysis)")
+        return None
+    try:
+        return AudioClassifier()
+    except AudioModelError as error:
+        logger.warning("%s: continuing without the audio analysis", error)
+        return None
 
 
 def write_candidates(analysis: Analysis, workdir: Path) -> Path:
@@ -169,6 +195,7 @@ def candidates_document(analysis: Analysis) -> dict:
         files.append({
             "path": media.rel_path.as_posix(), "type": media.kind, "size": media.size, "mtime_ns": media.mtime_ns,
             "readable": info is not None, "duration": None if info is None else info.duration,
+            "has_audio": info is not None and info.has_audio,
         })
 
     candidates = []
@@ -192,6 +219,8 @@ def candidates_document(analysis: Analysis) -> dict:
             "moment_type": None if ai is None else ai.moment_type,
             "category": None if ai is None else ai.category,
             "narrative_value": None if ai is None else ai.narrative_value,
+            "audio_score": None if candidate.audio_score is None else round(candidate.audio_score, 4),
+            "audio_interesting": candidate.id in analysis.audio_interesting,
             "description": None if ai is None else ai.description,
             "captured_at": captured.isoformat(timespec="milliseconds"),
             "day": captured.date().isoformat(),
@@ -201,6 +230,7 @@ def candidates_document(analysis: Analysis) -> dict:
         "version": CANDIDATES_VERSION,
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "counts": analysis.counts,
+        "audio": {"analyzed": analysis.audio_analyzed},
         "ai": {"used": analysis.ranking.ai_used,
                "coverage": None if analysis.coverage is None else analysis.coverage.to_dict()},
         "files": files,

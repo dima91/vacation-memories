@@ -67,18 +67,35 @@ mark() { touch "$SCRATCH/.$1"; }
 
 failures=0
 checks=0
+names=()
+functions=()
 
-run_check() { # name function: runs the function, shows its output only if it fails
-    local name=$1 function=$2 output
-    if [[ -n $FILTER && ! $name =~ $FILTER ]]; then return; fi
-    checks=$((checks + 1))
-    if output=$("$function" 2>&1); then
-        printf 'ok    %s\n' "$name"
-    else
-        failures=$((failures + 1))
-        printf 'FAIL  %s\n' "$name"
-        printf '%s\n' "$output" | tail -n 40 | sed 's/^/        /'
-    fi
+run_check() { # name function: queues a check that the filter keeps; all are queued first, so their number is known
+    if [[ -n $FILTER && ! $1 =~ $FILTER ]]; then return; fi
+    names+=("$1")
+    functions+=("$2")
+    checks=${#names[@]}
+}
+
+# The output of a check is shown only if it fails, except the build: it is long and its progress is the only sign of life.
+run_queued_checks() {
+    local index name function output started status
+    for index in "${!names[@]}"; do
+        name=${names[index]} function=${functions[index]} output='' started=$SECONDS status=0
+        printf '[%d/%d] %s ... (%d left after this)\n' $((index + 1)) "$checks" "$name" $((checks - index - 1))
+        if [[ $function == check_build ]]; then
+            "$function" || status=$?
+        else
+            output=$("$function" 2>&1) || status=$?
+        fi
+        if ((status == 0)); then
+            printf 'ok    %s (%d s)\n' "$name" $((SECONDS - started))
+        else
+            failures=$((failures + 1))
+            printf 'FAIL  %s (%d s)\n' "$name" $((SECONDS - started))
+            if [[ -n $output ]]; then printf '%s\n' "$output" | tail -n 40 | sed 's/^/        /'; fi
+        fi
+    done
 }
 
 # --- set-up, each step once, on demand ---
@@ -770,7 +787,7 @@ assert data["plan"]["present"] and data["analysis"]["complete"], data
 assert data["job"]["exit"]["key"] == "done", data["job"]
 print("analysis and plan done:", data["analysis"]["files"])' || return 1
     editor_get "/api/projects/$project/plan" | json_check '
-assert data["plan"]["schema_version"] == 2 and data["limits"]["elements"]
+assert data["plan"]["schema_version"] == 4 and data["limits"]["elements"]
 print("plan with", len(data["plan"]["elements"]), "elements")' || return 1
     editor_post "/api/projects/$project/jobs" '{"type": "preview"}' >/dev/null || return 1
     state=$(wait_for_editor_job "$project" 300)
@@ -909,10 +926,12 @@ check_stop_and_resume() {
     dc run -d -T --name "$STOP_CONTAINER" app "${job[@]}" >/dev/null || return 1
 
     local deadline=$((SECONDS + 240))
-    until docker top "$STOP_CONTAINER" 2>/dev/null | grep -q ffmpeg; do
+    # FFmpeg also runs before the rendering (an import of PySceneDetect starts it, the analysis too): wait for the phase.
+    until grep -qE '"phase": "(normalizing segments|encoding the video)"' "$work/status.json" 2>/dev/null \
+        && docker top "$STOP_CONTAINER" 2>/dev/null | grep -q ffmpeg; do
         [[ $(docker inspect -f '{{.State.Running}}' "$STOP_CONTAINER") == true ]] \
             || { echo "the job ended before the rendering:"; docker logs "$STOP_CONTAINER" 2>&1 | tail -n 15; return 1; }
-        ((SECONDS < deadline)) || { echo "FFmpeg did not start within 240 s"; return 1; }
+        ((SECONDS < deadline)) || { echo "the rendering did not start within 240 s"; return 1; }
         sleep 0.5
     done
 
@@ -1000,6 +1019,8 @@ run_check "editor: originals unchanged" check_editor_media_unchanged
 run_check "evaluate: prepare with the simulated Ollama, a page without external references" check_eval_prepare
 run_check "evaluate: report with --no-deps, an anonymous summary" check_eval_report
 run_check "stop: SIGTERM during rendering, then resume" check_stop_and_resume
+
+run_queued_checks
 
 echo
 if ((checks == 0)); then

@@ -66,6 +66,8 @@ export const api = {
   savePlan: (id: string, plan: Plan, revision: string) => request<PlanDocument>("PUT", `${project(id)}/plan`, plan, { "If-Match": revision }),
   catalog: (id: string) => request<Catalog>("GET", `${project(id)}/catalog`),
   waveform: (id: string, track: string) => request<Waveform>("GET", `${project(id)}/waveform/${track}`),
+  /** The peaks of the sound of a whole video (its opaque id); the error `no_sound` for a video without. */
+  sound: (id: string, media: string) => request<Waveform>("GET", `${project(id)}/sound/${media}`),
   startPlan: (id: string, ai?: boolean) => request<unknown>("POST", `${project(id)}/jobs`, ai === undefined ? { type: "plan" } : { type: "plan", ai }),
   /** A preview of the whole video, or the export with its name (without extension). */
   startRender: (id: string, type: "preview" | "export", name?: string) =>
@@ -78,7 +80,8 @@ export const api = {
 export const urls = {
   thumb: (id: string, media: string, seconds?: number) =>
     `/api${project(id)}/thumb/${media}${seconds === undefined ? "" : `?t=${seconds}`}`,
-  clip: (id: string, element: string) => `/api${project(id)}/clip/${element}`,
+  /** `version` is what the clip shows and plays: the browser keeps the data of a video it has under the same address. */
+  clip: (id: string, element: string, version?: string) => `/api${project(id)}/clip/${element}${version === undefined ? "" : `?v=${encodeURIComponent(version)}`}`,
   candidateClip: (id: string, clip: string) => `/api${project(id)}/candidate/${clip}`,
   source: (id: string, media: string) => `/api${project(id)}/source/${media}`,
   video: (id: string, name: string) => `/api${project(id)}/video/${encodeURIComponent(name)}`,

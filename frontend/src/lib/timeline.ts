@@ -28,6 +28,9 @@ export function clampZoom(zoom: number): number {
   return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom));
 }
 
+/** The zoom after a wheel tick: wheel up (negative delta) zooms in, smoothly for notches and pinch alike. */
+export const zoomAfterWheel = (zoom: number, deltaY: number): number => clampZoom(zoom * Math.exp(-deltaY * 0.002));
+
 export interface View {
   window: number; // seconds at zoom 1
   zoom: number; // 1 to 6
@@ -92,9 +95,22 @@ export interface ClipRect {
  * that overlaps them (`layout_timeline`).
  */
 function startAfter(element: PlanElement, cursor: number): number {
-  if (element.timestamp !== undefined) return element.timestamp;
+  return element.timestamp ?? afterPrevious(element, cursor);
+}
+
+function afterPrevious(element: PlanElement, cursor: number): number {
   const dissolve = element.effects.find((effect) => effect.type === "dissolve")?.duration ?? 0;
   return Math.max(0, cursor - dissolve);
+}
+
+/** Where every clip starts from the lengths and the dissolves alone, never the server's frames: the same seconds before and after an edit. */
+export function computedStarts(elements: readonly PlanElement[]): number[] {
+  let cursor = 0;
+  return elements.map((element) => {
+    const start = afterPrevious(element, cursor);
+    cursor = start + element.duration;
+    return start;
+  });
 }
 
 /** Where every clip sits on the time axis: the server's `timestamp`, or the end of the previous clip. */
@@ -168,6 +184,18 @@ export function peaksBetween(peaks: readonly number[], trackSeconds: number, sta
   const first = clamp(Math.floor(start / per), 0, peaks.length);
   const last = clamp(Math.ceil(end / per), first, peaks.length);
   return peaks.slice(first, last);
+}
+
+/**
+ * The bars of a stretch of a video's sound. Its track may end before the picture: the rest is silence, so that the bars
+ * stay on their seconds instead of stretching over the whole width.
+ */
+export function soundPeaks(peaks: readonly number[], trackSeconds: number, start: number, end: number): number[] {
+  if (peaks.length === 0 || trackSeconds <= 0) return [];
+  const per = trackSeconds / peaks.length;
+  const wanted = Math.max(0, Math.ceil(end / per) - Math.floor(start / per));
+  const found = peaksBetween(peaks, trackSeconds, start, end);
+  return [...found, ...new Array<number>(Math.max(0, wanted - found.length)).fill(0)];
 }
 
 // --- small helpers ---

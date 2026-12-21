@@ -7,6 +7,7 @@ import subprocess
 from fractions import Fraction
 from pathlib import Path
 
+import numpy as np
 from PIL import Image, ImageDraw
 
 from vacation_memories.analysis.media_probe import probe
@@ -36,6 +37,16 @@ def solid_clip(path: Path, color: str, seconds: float, size=(320, 180), fps: int
     ffmpeg(
         "-f", "lavfi", "-i", f"color=c={color}:s={size[0]}x{size[1]}:r={fps}:d={seconds}",
         "-vf", BT709_FILTER, *extra, *X264, *codec_args, str(path),
+    )
+    return path
+
+
+def sound_clip(path: Path, color: str, seconds: float, size=(320, 180), fps: int = 30, *, audio: str = "sine=frequency=440") -> Path:
+    """H.264 clip of one color with an AAC audio track made by the FFmpeg source `audio` (a sine tone by default)."""
+    ffmpeg(
+        "-f", "lavfi", "-i", f"color=c={color}:s={size[0]}x{size[1]}:r={fps}:d={seconds}",
+        "-f", "lavfi", "-i", f"{audio}:sample_rate=44100:duration={seconds}",
+        "-vf", BT709_FILTER, *X264, "-c:a", "aac", "-shortest", str(path),
     )
     return path
 
@@ -168,3 +179,24 @@ def volume(path: Path, start: float = 0.0, length: float | None = None) -> tuple
     mean = float(result.stderr.split("mean_volume:")[1].split("dB")[0])
     peak = float(result.stderr.split("max_volume:")[1].split("dB")[0])
     return mean, peak
+
+
+def audio_samples(path: Path, start: float = 0.0, length: float | None = None, rate: int = 48000) -> np.ndarray:
+    """The left channel of a stretch of `path`, as floats at `rate` (a downmix would change the levels)."""
+    window = ["-ss", str(start)] + (["-t", str(length)] if length else [])
+    result = subprocess.run(
+        ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", *window, "-i", str(path), "-vn",
+         "-af", "pan=mono|c0=c0", "-ar", str(rate), "-f", "f32le", "-"],
+        check=True, stdin=subprocess.DEVNULL, capture_output=True,
+    )
+    return np.frombuffer(result.stdout, dtype="<f4")
+
+
+def tone_level(samples: np.ndarray, frequency: float, rate: int = 48000) -> float:
+    """Amplitude of the sine of `frequency` Hz in `samples` (0 when it is not there)."""
+    if not len(samples):
+        return 0.0
+    window = np.hanning(len(samples))
+    spectrum = np.abs(np.fft.rfft(samples * window)) * 2 / window.sum()
+    frequencies = np.fft.rfftfreq(len(samples), 1 / rate)
+    return float(spectrum[np.abs(frequencies - frequency) <= 10].max())

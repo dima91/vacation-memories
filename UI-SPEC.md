@@ -2,7 +2,7 @@
 
 Status: **approved** (decisions closed on 2026-11-14, section 16; `SPEC.md` updated, section 17). It extends `SPEC.md`: `SPEC.md` describes the application, the CLI and the containers, with short references to the editor; this document describes the editor in detail. The two must stay consistent.
 
-Visual reference: `docs/ui-mockup/` (board "Layout B - lightweight", 1440×900, plus the screenshots). The mockup works on fake data, is HTML written for a design editor and **is not code to copy**. It is kept only locally (ignored by git), so everything normative is written here: the mockup is the reference only for the look (layout, spacing, components) of what this document does not describe in detail. Behavior is only what this document says. The mockup shows a "Video audio" lane that is not built (D5).
+Visual reference: `docs/ui-mockup/` (board "Layout B - lightweight", 1440×900, plus the screenshots). The mockup works on fake data, is HTML written for a design editor and **is not code to copy**. It is kept only locally (ignored by git), so everything normative is written here: the mockup is the reference only for the look (layout, spacing, components) of what this document does not describe in detail. Behavior is only what this document says. The mockup's "Video audio" lane was built after the other two (D5).
 
 ## 1. Goal
 
@@ -67,7 +67,7 @@ browser (host) ──► nginx ────────────────�
   - `ui/thumbs/`, `ui/waveforms/`, `ui/clips/`: caches of thumbnails, waveforms and per-clip previews, regenerable;
   - the videos: `<name>_preview.mp4` (preview) and `<name>.mp4` (export), default name `memories`.
 - **"Analysis present"**: every readable media file of the folder is in `candidates.json` with the same size and mtime. Otherwise the analysis is incomplete and the editor offers to complete it (the cache makes the files already analyzed immediate). The AI coverage is reported apart: a time budget can leave it partial by design.
-- **Plan regeneration** (full run or `--dry-run` from the CLI, or a change of the settings in the editor): if the existing plan contains user edits (`origin: user`, `duration_origin: user`, effects with `origin: user`, `excluded`, changed music), before overwriting it the pipeline copies it into `plan_history/` and passes `excluded` to the planner, which does not select those moments again. The editor asks for a confirmation first. This rule applies to the CLI too.
+- **Plan regeneration** (full run or `--dry-run` from the CLI, or a change of the settings in the editor): if the existing plan contains user edits (`origin: user`, `duration_origin: user`, effects and clip sound with `origin: user`, `excluded`, changed music), before overwriting it the pipeline copies it into `plan_history/` and passes `excluded` to the planner, which does not select those moments again. The editor asks for a confirmation first. This rule applies to the CLI too.
 - No absolute host path in the API responses: paths relative to the media root and to the music root, and opaque ids.
 
 ## 6. Jobs
@@ -90,18 +90,18 @@ browser (host) ──► nginx ────────────────�
 
 Shown before the first analysis and reachable later from the top bar. Every field corresponds to a CLI option, with the same validation and error messages; the interface adds none.
 
-- **Analysis**: AI yes or no (default yes if Ollama and the model are available, otherwise no, with the reason); AI time budget (`--ai-time-budget`, default 600 s), or an exact number of frames (`--ai-frames`, under "Advanced"); assumed time zone for the `mtime` fallback (`--assume-tz`, default `ASSUME_TZ` of the compose file). The model is shown but not chosen: it is `OLLAMA_MODEL` of the compose file, the one `ollama-pull` downloads.
+- **Analysis**: AI yes or no (default yes if Ollama and the model are available, otherwise no, with the reason); AI time budget (`--ai-time-budget`, default 3000 s), or an exact number of frames (`--ai-frames`, under "Advanced"); assumed time zone for the `mtime` fallback (`--assume-tz`, default `ASSUME_TZ` of the compose file). The model is shown but not chosen: it is `OLLAMA_MODEL` of the compose file, the one `ollama-pull` downloads.
 - **Edit**: duration (`--duration`, same formats and limits, default 5:00), asked before the analysis because it sizes the AI budget; structure (narrative or chronological); aspect; resolution; music (tracks from the music root, optional).
 - **Advanced** (collapsed): `--jobs`, `--hwaccel`, `--nice`.
 - **What each change requires** (as in `SPEC.md`): model or AI → AI analysis again (cache); duration or structure → new plan (regeneration, section 5), no analysis; resolution or aspect → only the `output` of the plan and the rendering; music → only the `music` block of the plan.
 - Saved in `project.json`. The child process receives them as CLI options, which take precedence over `docker/compose.toml` (precedence of "Headless execution" in `SPEC.md`).
 - The `[selection]` table of the configuration file is not exposed: it stays an expert setting in TOML.
 
-## 8. Data model: `edit_plan.json`, schema 2
+## 8. Data model: `edit_plan.json`, schema 4
 
-The plan moves to **`schema_version: 2`**. A v1 plan is migrated when read and rewritten as v2 at the first save; any other version is rejected (code 2), as today.
+The plan moved to **`schema_version: 2`** with the editor, to `3` with the first version of the original audio of the clips, and is now **`schema_version: 4`**, where each clip carries its own sound (D5). A v1, v2 or v3 plan is migrated when read and rewritten as v4 at the first save; any other version is rejected (code 2), as today. Versions of the program before schema 4 do not read a v4 plan.
 
-| Editor | Plan v2 |
+| Editor | Plan (v2 and later) |
 |---|---|
 | Sequence of the timeline (photos and moments in order) | `elements`, as today, in playback order |
 | Identity of a clip (selection, undo, URLs) | `id` in every element, unique in the plan: the candidate id for the planner's clips, `user-<n>` for those added by the user. It does not change when the clip is trimmed |
@@ -115,12 +115,14 @@ The plan moves to **`schema_version: 2`**. A v1 plan is migrated when read and r
 | Dissolve between A and B | one effect only, `dissolve` in B with `offset: 0`, the meaning of `transition_in` in v1. "Dissolve at the end" of A writes it in B (D4) |
 | Fade from black at the start and to black at the end of the video | `fade_in` effect of the first clip and `fade_out` effect of the last one, written by the planner with the configuration defaults (1 s and 3 s). No longer global for v2 plans (D4) |
 | "Hard cut" | no dissolve at that boundary (it is not an effect) |
+| Sound of a clip (the "Video audio" lane, v4) | `audio: { start, end, volume, fade_in, fade_out, origin }` **in the video element**; no `audio`: the clip is silent |
 | Requested duration (5:00), output | `requested_duration`, `output`, as today |
 
 Notes:
 - **Migration v1 → v2**: the `transition_in` of B becomes a `dissolve` in B with `offset: 0` and `origin: planner` (the 25% limit stays, D3); the global fades become the effects of the first and last clip, with the configuration values; the `id` comes from `source` and the extent; `music` is absent (the `--music` of the command line still applies). The rendering of a migrated plan is the same as today.
 - **Music fade-out at the end**: the duration of the final `fade_out` effect if present, otherwise the configuration default (section 9 of `SPEC.md`, "in sync with the music's fade-out").
-- No `audio` block in v2: the original audio of the clips comes with Milestone 3 (D5).
+- **Sound of a clip (v4)**: `audio: { start, end, volume, fade_in, fade_out, origin }` in a video element; `start` and `end` are seconds of its **source**, inside the clip's `[start, end]`; `volume` from 0 to 1.5, in steps of a tenth for the user; `fade_in` and `fade_out` in seconds (default 0), together at most the stretch; `origin: planner|user`. A stretch of the user lasts at least 0.5 s (`plan_rules`). One stretch per clip. A photo never has it (code 2), and there is no plan-level `audio` block. The sound travels with its element: moving, removing and undoing need nothing. A trim cuts the stretch to the new edges (an edge that was at the edge of the clip follows the new one), shrinks the fades to fit (the fade-in first kept) and drops a stretch left under 0.5 s, with a notice. Merging two moments joins two stretches into one, from the start of the first to the end of the second, with the volume and fade-in of the first and the fade-out of the second; if only one had sound it is kept as it is. A clip added by the user is silent. The planner writes the sound from the segments with interesting sound (section 5b of `SPEC.md`).
+- **Migration v3 → v4**: a v3 plan had `audio: { ranges: [ { start, end, volume, origin } ] }`, stretches of the timeline. When it is read, each range is laid on the clips under it with the plan's layout (default transition rules) and turned into source seconds. A clip under several ranges gets one stretch from the first to the last, at the highest volume, `origin: user` if any range was; fades are 0. A stretch under 0.5 s is dropped if the planner wrote it and lengthened to 0.5 s inside its clip if the user did. One exception: a user's piece that only spills into a dissolve, of a range that goes on in the video next to it, is dropped, because lengthened it would be heard after the dissolve.
 - All times in seconds, with a tenth of a second of precision for the user's edits; the renderer rounds to frames.
 - The plan stays **hand-editable** and renderable with `--render-only`, and the loading stays strict (unknown keys → code 2): the limits computed for the editor are never written into the plan, they travel next to it in the API.
 
@@ -138,10 +140,11 @@ All under `/api`, JSON. `{p}` is the project id.
 | PUT | `/projects/{p}/settings` | Saves the settings; errors with the field |
 | GET | `/projects/{p}/plan` | Current plan, `revision` and `limits` (an object next to the plan, keyed by element and effect id) |
 | PUT | `/projects/{p}/plan` | Saves the whole plan. Requires `If-Match: <revision>`; returns the normalized plan, the limits and the warnings. Validation errors with message and field path. Atomic write. 409 with an outdated `revision` or during "Analysis and plan" |
-| GET | `/projects/{p}/catalog` | From `candidates.json` and the plan: photos (groups by score, duplicates grouped, hidden, discarded), videos with their moments, transition library, tracks of the music root |
+| GET | `/projects/{p}/catalog` | From `candidates.json` and the plan: photos (groups by score, duplicates grouped, hidden, discarded), videos with their moments and `has_audio`, transition library, tracks of the music root |
 | GET | `/projects/{p}/thumb/{media}` | Thumbnail (`ui/thumbs/`, cache) |
 | GET | `/projects/{p}/waveform/{track}` | Peaks of the waveform of a music track (`ui/waveforms/`, cache) |
-| GET | `/projects/{p}/clip/{element}` | Low-resolution preview of one element (`ui/clips/`, cache), with `Range` |
+| GET | `/projects/{p}/sound/{media}` | Peaks of the sound of a whole video, 10 per second up to 12000, on the video's own time (`ui/waveforms/`, cache); 404 for a photo, 422 `no_sound` for a video without an audio stream |
+| GET | `/projects/{p}/clip/{element}` | Low-resolution preview of one element (`ui/clips/`, cache), with `Range`; a clip with `audio` plays its stretch with its volume and fades, without music and without the video's transitions |
 | GET | `/projects/{p}/candidate/{clip}` | Low-resolution preview of a moment of the analysis, in the plan or not (`clip` is the `clip` of its catalog item; `ui/clips/`, cache), with `Range`; 404 for a photo |
 | GET | `/projects/{p}/source/{media}` | Low-resolution preview of a whole video of the folder (`ui/clips/`, cache, made on first use), with `Range`; 404 for a photo |
 | POST | `/projects/{p}/jobs` | Starts a job (`plan`, `preview`, `export` with the file name); returns its id; 409 if a job is running |
@@ -170,11 +173,11 @@ Rules:
 ├────────────────────────────────────────────────┴────────────────────┤
 │ FINAL TIMELINE: title · counter · P/V legend · music · ‹ › · zoom    │
 │ ruler (clickable)                                                    │
-│ Photos and videos (64 px) · Music (44 px)                            │
+│ Photos and videos (64 px) · Video audio (36 px) · Music (44 px)      │
 └─────────────────────────────────────────────────────────────────────┘
 ```
 
-The timeline is as tall as in the mockup minus the "Video audio" lane (D5).
+The timeline has the three lanes of the mockup. The heights in the sketch are those of the items: a clip is 64 px tall in a 90 px lane (the strip under it holds the join markers), a sound 36 px in a 44 px lane, a music part 44 px in a 52 px lane; each item is 4 px below the top of its lane, and the ruler is 28 px tall.
 
 "Lightweight" style: flat panels separated by a thin line (no bordered cards with rounded corners), outlined secondary buttons, a single filled button (Export). Media tabs underlined with the accent color.
 
@@ -218,7 +221,7 @@ Fonts: Bricolage Grotesque (titles), IBM Plex Sans (text), IBM Plex Mono (number
 - **Click on a free point** of the bar: adds a moment (~6 s, `origin: user`).
 - **Dragging the edges** of a moment changes its start and end (limits: inside the video, without overlapping the neighboring moments, at least 1 s; also with the arrow keys).
 - A moment is dragged onto the timeline; a whole video is dragged to add all its moments not yet used.
-- **Deleting** a moment also removes it from the timeline (it goes into `excluded`); "Restore deleted moments".
+- **Deleting** a moment also removes it from the timeline (it goes into `excluded`, so the planner never chooses it again). A deleted moment is **not listed any more**, not even dimmed: there is no "Restore deleted moments" (only Undo, right after). Hidden **photos** keep their "Hidden" group and "Restore".
 
 **Transitions** (library)
 - Hard cut (removes), Dissolve, From black, To black; default durations from the single configuration (today 0.8 s, 1 s and 3 s), plus Dip to black (D1).
@@ -229,13 +232,14 @@ Fonts: Bricolage Grotesque (titles), IBM Plex Sans (text), IBM Plex Mono (number
 
 ## 12. Timeline
 
-**Structure and scale.** Two lanes on the same time axis: *Photos and videos* and *Music*. Visible window `WIN = max(90, ceil((total + 5) / 10) × 10)` seconds; ticks every 10 s (20 s if `WIN > 150`). **Zoom 1×–6×**; above 1× a horizontal scrollbar appears; ‹ › buttons to scroll; the lane labels stay fixed. The **ruler** is clicked or dragged to move the playhead (also with the arrow keys, ±1 s, Shift ±5 s).
+**Structure and scale.** Three lanes on the same time axis: *Photos and videos*, *Video audio* and *Music*. Visible window `WIN = max(90, ceil((total + 5) / 10) × 10)` seconds; ticks every 10 s (20 s if `WIN > 150`). **Zoom 1×–6×**; above 1× a horizontal scrollbar appears; ‹ › buttons to scroll; the lane labels stay fixed. The **ruler** is clicked or dragged to move the playhead (also with the arrow keys, ±1 s, Shift ±5 s).
 
 **"Photos and videos" lane**
 - Clips are laid out in sequence. They are **reordered by dragging** (insertion mark) and added by dragging from the Media panel.
 - Duration of a **photo**: two handles (visible only with the photo selected), 1–30 s, step 0.1 s; arrows ±0.1 s (Shift ±1 s); alternatively the "Duration" slider in the Detail panel.
 - Duration of a **video moment**: not changed here, it follows from the trim of the moment (Videos panel or Detail).
 - Empty: message "The timeline is empty. Drag photos and moments here from the Media panel."
+- **Joining moments**: two consecutive clips that are moments of the **same video** whose edges touch (`end` of the first = `start` of the second, within 1 ms) can be joined into one clip: the "Merge with the next" button of the Detail panel, or the **marker on the seam**, a small button in a strip under the clips (it never covers a clip). The result keeps the id and the start of the first and takes the end of the second; it is `origin: user` if either was. What sat on the seam goes (the `fade_out` of the first, the `fade_in` and the incoming `dissolve` of the second) with a notice and Undo; the other transitions stay, those of the second shifted by the length of the first. The two moments it came from are **deleted for good**: their stretch goes into `excluded` (so they are not listed, not dimmed, not restorable, and the planner never picks them again), and the video shows one moment. Removing the joined clip from the timeline does not bring the halves back. It is one step of the history. Nothing is joined that is not touching, not in the same video, not a video, or not the next clip.
 
 **Transitions as overlays on the clip** (in the upper band of the clip)
 - Position (D1): `fade_in` and an incoming `dissolve` at the start of the clip, `fade_out` at the end, a `dip` anywhere. An effect dropped elsewhere snaps to the nearest allowed position. A `dissolve` dropped at the end of a clip is written in the next one (D4).
@@ -246,6 +250,12 @@ Fonts: Bricolage Grotesque (titles), IBM Plex Sans (text), IBM Plex Mono (number
 - Removal: "Remove transition" button, Delete key, or dragging "Hard cut" onto it.
 - **Clarifications (U6)**: a boundary has one transition, so putting one where another is replaces it (a `fade_in` or a `dissolve` at the start of a clip replace each other, a `dissolve` also takes the `fade_out` of the clip before, a `fade_out` takes the dissolve into the next clip); a `dissolve` dropped on the first half of a clip joins it to the clip before, on the second half to the next one; a click alternative for the `dip` ("Dip to black here") puts it at the playhead when it is on the clip, in the middle otherwise; the library lists "Hard cut" first, and "Apply" has nothing to do for the `dip`.
 
+**"Video audio" lane**
+- Under every video clip, the waveform of its source between the clip's `start` and `end` (silence where the sound of the video is over). The heard stretch is drawn in color, with its fades as ramps; the rest is dimmed. Photos have nothing. A video without an audio stream says "No sound" and has no controls. While the waveform loads, or if it fails, the heard stretch is still drawn and the controls work.
+- A click selects the **sound** of the clip, a selection apart from the clip itself.
+- With a heard sound selected, two **handles** move the start and the end of the stretch inside the clip, at least 0.5 s apart; arrows ±0.1 s (Shift ±1 s).
+- Delete or Backspace turns the sound off, with the "Element removed · Undo" notice.
+
 **"Music" lane**
 - The tracks are laid out in sequence and are dragged by their name to change their **order**; every track is **cut** at the playhead into parts, with mute, fade-in and fade-out, and "Delete part" (the following ones shift; if it was the last part, the track leaves the video).
 - **Shift**: by dragging the body of a part, with the arrows ±0.1 s (Shift ±1 s), or with the "Shift" slider in the Detail panel; "Move the music back to the start". The value is `music.offset`.
@@ -253,7 +263,7 @@ Fonts: Bricolage Grotesque (titles), IBM Plex Sans (text), IBM Plex Mono (number
 - **Beyond the end of the video**: the music stays visible, dimmed, after the "end of video" line; **in the export it is cut** at the end of the video with the final fade-out (section 8). "Show all the music" button to see the whole tracks.
 
 **Undo / redo and notices**
-- Undo and redo cover every change to the plan (clips, durations, trims, exclusions, music, transitions), 60 steps; several changes in the same gesture (a drag, a slider) count as one.
+- Undo and redo cover every change to the plan (clips, durations, trims, exclusions, music, transitions, the sound of the clips), 60 steps; several changes in the same gesture (a drag, a slider) count as one. A trim of a moment and the edges of a clip's sound are worked out at every step from the plan as the gesture found it: going too far and back in one drag loses neither sound, fades nor transitions, and the notice of what was removed stays only while it is gone.
 - After a removal a notice appears at the bottom, "Element removed · Undo", for 7 s.
 - Not undone: selection, zoom, playhead position, open tabs, settings (which have their own confirmation).
 
@@ -261,7 +271,9 @@ Fonts: Bricolage Grotesque (titles), IBM Plex Sans (text), IBM Plex Mono (number
 
 ## 13. Detail panel and preview
 
-It changes with the type of the selected element: photo, video, moment, music part, track, transition (from the library or on the timeline), whole timeline. It shows: preview, scores (interest = `final`, narrative, technical), information, specific controls and actions (sections 11 and 12), with a help text explaining the effect.
+It changes with the type of the selected element: photo, video, moment, the sound of a clip, music part, track, transition (from the library or on the timeline), whole timeline. It shows: preview, scores (interest = `final`, narrative, technical), information, specific controls and actions (sections 11 and 12), with a help text explaining the effect.
+
+**Sound of a clip**: the preview of the clip, the waveform of its stretch of the video, start and end of what is heard (from the start of the clip) and the origin; "Volume" (0–150%, steps of 10%), "Fade-in" and "Fade-out" (0.1 s; each as far as the other leaves), and "Turn sound off". On a silent clip, "Turn sound on" makes the whole clip heard at 100%. A video without an audio stream only says so.
 
 **Whole timeline** (no selection): current duration against the requested one (`mm:ss of 5:00`, computed by `plan_rules`, D2), number of photos and moments, transitions, music, format; job progress; "Full preview" and "Export video".
 
@@ -276,7 +288,7 @@ The playhead follows the actual playback; the mockup's playhead running without 
 - **The preview of the whole video** starts by itself when the analysis job that makes a plan ends well, if the `auto_preview` setting (a project setting in `project.json`, on by default, in "Edit" of the settings, no CLI option) is on and nothing else is running. "Full preview" and "Update preview" in the summary start it by hand. It is marked outdated when the plan on disk is newer than the video or when the plan changed since the revision the preview job started from (the job records `plan_revision`, so a plan saved during the render counts); the mark is in the top bar and in the summary.
 - **The export** is the "Export video" button of the top bar (also in the summary): a dialog asks for the name (the server's rule, mirrored by the page; the name of the last export is offered again, and a name already in use is announced, since the render replaces it), shows the progress with the stop button, and at the end says where the file is (`path`, relative to `WORK_DIR`, in every entry of `exports`) with the download. The button is off, with the reason, while a job runs, while the project is busy, with no valid plan and while the edits are not saved yet (the render reads the plan on disk). A render keeps the plan it read when it started: while it runs, a saved change is flagged in the summary and in the dialog, and a finished export tells when the plan changed after it.
 - **Failures**: code 3 shows the CLI's message and offers `<name>.partial.mp4`; the other codes show their message and the log line; a stopped job (143) is not shown as a failure and starts again with the same name.
-- **The preview of a clip** is asked for again a moment after the last change of the clip (trim, duration), so a slider makes one request, not one per step; if FFmpeg fails the player offers a retry.
+- **The preview of a clip** is asked for again a moment after the last change of the clip (trim, duration, sound), so a slider makes one request, not one per step; if FFmpeg fails the player offers a retry.
 
 ## 14. States and edge cases
 
@@ -334,7 +346,7 @@ All approved as proposed, except D7 (React and TypeScript instead of Preact + ht
 
 **D4 — A single representation of the transitions.** Decided: `effects` replaces `transition_in` (schema v2) and the v1 plans are still read; a dissolve is stored once, in the incoming clip with `offset: 0`; the global fades from and to black become effects of the first and last clip.
 
-**D5 — Original audio of the videos.** The "Video audio" lane needs the original audio, planned for Milestone 3, and section 1 forbids building features the renderer does not support. Decided: no lane and no `audio` block in these steps; both come with Milestone 3 (schema 3, trivial migration).
+**D5 — Original audio of the videos.** The "Video audio" lane needs the original audio, and section 1 forbids building features the renderer does not support. Decided: no lane and no `audio` block in steps U1–U8; both come with Milestone 3 (schema 3, trivial migration). The `audio` block (section 8) is built first, with the planner and the renderer; the lane in the editor comes after. The ranges are free stretches of the timeline in the plan; the edits of the clips move them with the clips (section 8). **Update (2026-11-29, after U8):** the lane is built, and the sound moved into the clips (schema 4): one stretch per clip, with its volume and fades, edited apart from the picture. Ranges of the timeline could not keep two levels across a dissolve and had to be moved back under their clips after every edit.
 
 **D6 — Music with several tracks, parts and shift.** `SPEC.md` (Milestone 1) has a single track adapted to the duration. Decided: the renderer supports several tracks, parts and `offset` in U2; a single track without changes keeps the behavior of `SPEC.md` (cut with fade-out, or loop with crossfade). The plan saves the path relative to the music root (`music_dir` setting, `/music` in the compose file), so it stays valid between the development PC and the server.
 
@@ -363,6 +375,7 @@ All approved as proposed, except D7 (React and TypeScript instead of Preact + ht
 - **One file**: `scripts/launcher.py` uses the standard library only and is built with PyInstaller, a **build-time tool** in the `launcher-build` service (`dev` profile, pinned in `requirements-launcher.txt`, no network at run time, the repository mounted, output `dist/vacation-memories`, never in `runtime`). The executable embeds `compose.yaml`, `compose.intel-gpu.yaml`, `compose.selinux.yaml`, `docker/nginx.conf` and `docker/compose.toml`, plus `dist_config.json` with the image repository (`IMAGE_REPO`, no default) and the version (`APP_VERSION`). At each start it extracts them into `~/.local/share/vacation-memories/<version>/`, because the bind mounts need paths that outlive the process, and runs `docker compose --project-name vacation-memories-app --project-directory … --env-file …`. It is built on an old glibc (`python:3.12-slim-bullseye`, 2.31) so it runs on older hosts too.
 - **Images from Docker Hub**: `nginx` and `ollama` are public pinned images; `app` and `editor` use `${VM_IMAGE:-vacation-memories:local}` (compose default unchanged), which the launcher sets to `<IMAGE_REPO>:<version>`; it runs `docker compose pull editor` when the image is not on the machine and `up -d --no-build`. The image is published by the `publish-image` job of `ci.yml` on a `vX.Y.Z` tag, after both test jobs pass, as `<IMAGE_NAME>:<version>` (plus `latest` unless the version is a pre-release): `IMAGE_NAME` is a repository variable, `<namespace>/<image_name>` without a registry prefix, and the login uses the secrets `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN`. The `release` job of the same workflow then builds the launcher with `IMAGE_REPO` set to the same value and attaches it, as `vacation-memories-<version>-linux-x86_64` with its `.sha256`, to the GitHub release of the tag, whose notes are the `## [<version>]` section of `CHANGELOG.md` (a missing or empty section fails the `tests` job first, so nothing is published); a version with a hyphen is a pre-release. Publishing by hand (`docker build --target runtime`, `docker push`) still works; the build service never logs in or pushes.
 - **Environment variables**: asked on the first start, because a double click has no terminal, in a page served by the launcher on `127.0.0.1` (random port, token, `Host` and `Origin` checks, a CSP with a nonce, no external resource) and shown in the same Chrome window, which then goes to `http://127.0.0.1:8080`. Asked: `MEDIA_DIR` (must exist), `WORK_DIR` (default `~/VacationMemories`), `MUSIC_DIR` (optional: empty means an empty folder in the data directory, because compose binds with `create_host_path: false`), `ASSUME_TZ`, `OLLAMA_MODEL`, and the Intel GPU and SELinux overrides, pre-filled from `/dev/dri` and `/sys/fs/selinux/enforce`. Computed: `HOST_UID`, `HOST_GID`, `APP_VERSION`, `VM_IMAGE`. The answers are saved in `~/.config/vacation-memories/answers.json` and written for compose to `compose.env` (mode 0600); the repository's `.env` is never read or written. `--reconfigure` (and the menu action) asks again.
+- **Removal**: `--uninstall` (command line only: the editor runs in a container that sees neither `~/.config` nor `~/.local/share`, and the launcher window disappears once the editor is ready). It runs before the log file is opened, stops a running launcher as `--stop` does, then `docker compose down --remove-orphans` and deletes `~/.config/vacation-memories/`, `~/.local/share/vacation-memories/` and the menu entry. `--remove-images` (also the images of other versions, by the repository of `dist_config.json`), `--remove-models` (the external volume `vacation-ollama-models`, shared with a repository installation) and `--remove-work-data` (only what the application writes at the top of `WORK_DIR`, never the folder's other files; it holds the exported videos, so it asks for a confirmation or `--yes`) are opt-in; `--all` is the three. A failed Docker command is a warning, not a stop. `MEDIA_DIR` and `MUSIC_DIR` are never touched.
 - **Not decided here**: the Docker Hub namespace and image name, which are the user's (the `IMAGE_NAME` variable).
 
 ## 17. Changes to SPEC.md and CLAUDE.md

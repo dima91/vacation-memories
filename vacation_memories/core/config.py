@@ -32,7 +32,7 @@ CONFIG_ENV = ENV_PREFIX + "CONFIG"
 DEFAULT_MODEL = "qwen3-vl:4b-instruct-q4_K_M"
 DEFAULT_OLLAMA_URL = "http://localhost:11434"
 OLLAMA_DEFAULT_PORT = 11434
-DEFAULT_AI_TIME_BUDGET_SECONDS = 600.0  # used when neither --ai-frames nor --ai-time-budget is given
+DEFAULT_AI_TIME_BUDGET_SECONDS = 3000.0  # used when neither --ai-frames nor --ai-time-budget is given
 DEFAULT_AI_RESOLUTION = 512  # long side of the image sent to the model
 MIN_AI_RESOLUTION = 128
 MAX_AI_RESOLUTION = 768
@@ -70,6 +70,7 @@ class Settings:
     allow_remote_ollama: bool
     require_ai: bool
     no_ai: bool
+    no_audio_analysis: bool
     model: str
     ai_frames: int | None
     ai_time_budget: float | None
@@ -249,6 +250,7 @@ _PARSERS: dict[str, Callable[[object], object]] = {
     "allow_remote_ollama": _boolean,
     "require_ai": _boolean,
     "no_ai": _boolean,
+    "no_audio_analysis": _boolean,
     "model": _text,
     "ai_frames": _positive_integer,
     "ai_time_budget": _positive_float,
@@ -282,6 +284,7 @@ _DEFAULTS: dict[str, object] = {
     "allow_remote_ollama": False,
     "require_ai": False,
     "no_ai": False,
+    "no_audio_analysis": False,
     "model": DEFAULT_MODEL,
     "ai_frames": None,
     "ai_time_budget": None,

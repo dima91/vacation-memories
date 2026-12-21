@@ -257,6 +257,8 @@ def plan_arguments(input_dir: Path, workdir: Path, settings: dict, *, ai: bool) 
                  "--resolution", settings["resolution"]]
     if settings["assume_tz"]:
         arguments += ["--assume-tz", settings["assume_tz"]]
+    if not settings["audio_analysis"]:
+        arguments.append("--no-audio-analysis")
     if not ai:
         return [*arguments, "--no-ai"]
     arguments.append("--require-ai")  # a result without AI is never produced silently

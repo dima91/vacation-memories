@@ -29,18 +29,21 @@ Basic version of the narrative structure of section 6:
 `--structure chronological` drops the sections: one chronological selection over the whole vacation.
 `plan_random` is the random baseline of the evaluation: the same sections and durations, filled by chance.
 
-The plan is written as schema 2 (`UI-SPEC.md`, section 8): ids, `origin: planner`, the dissolve of each
+The plan is written as schema 4 (`UI-SPEC.md`, section 8): ids, `origin: planner`, the dissolve of each
 clip as an effect and the fade from black and to black as effects of the first and last clip. The moments
-the user deleted in the editor (`excluded`) are never chosen again, and the new plan keeps them.
+the user deleted in the editor (`excluded`) are never chosen again, and the new plan keeps them. Where the
+segments of a clip have interesting sound (`audio_interesting`, section 5b of `SPEC.md`) the clip gets its
+`audio`: one stretch at full volume, from the first to the last of those segments it shows.
 """
 
 import bisect
 import math
 import random
 from collections import Counter, defaultdict
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
+from pathlib import Path
 
 import numpy as np
 
@@ -48,6 +51,7 @@ from vacation_memories.analysis.technical_analysis import Candidate
 from vacation_memories.planning.edit_plan import (
     PHOTO,
     VIDEO,
+    ClipAudio,
     EdgeFades,
     EditPlan,
     Effect,
@@ -57,6 +61,7 @@ from vacation_memories.planning.edit_plan import (
     add_edge_fades,
     finalize_timeline,
 )
+from vacation_memories.planning.plan_rules import AUDIO_MIN_RANGE_SECONDS
 from vacation_memories.planning.scene_ranker import RankedCandidate, Ranking
 from vacation_memories.planning.selection_config import SECTIONS, SelectionConfig
 from vacation_memories.planning.transitions import (
@@ -219,12 +224,15 @@ def plan_edit(
     assumed_tz: str | None = None,
     excluded: Sequence[Exclusion] = (),
     fades: EdgeFades | None = None,
+    audio_interesting: Collection[str] = (),
 ) -> PlanningResult:
     """`excluded` are the moments the user deleted: they are not chosen and the plan keeps them.
 
     `fades` are the lengths of the fade from black at the start and to black at the end of the video.
+    `audio_interesting` are the ids of the segments whose sound is worth keeping (`scene_ranker.interesting_audio`).
     """
-    planner = _Planner(ranking, target, output, config, rules, structure, excluded=excluded, fades=fades)
+    planner = _Planner(ranking, target, output, config, rules, structure, excluded=excluded, fades=fades,
+                       audio_interesting=audio_interesting)
     return planner.run(assumed_tz)
 
 
@@ -249,7 +257,9 @@ def plan_random(
 
 
 class _Planner:
-    def __init__(self, ranking, target, output, config, rules, structure, *, excluded=(), fades=None):
+    def __init__(self, ranking, target, output, config, rules, structure, *, excluded=(), fades=None,
+                 audio_interesting=()):
+        self.audio_interesting = frozenset(audio_interesting)
         self.excluded: tuple[Exclusion, ...] = tuple(excluded)
         self.excluded_candidates = len(ranking.ranked)
         ranking = without_excluded(ranking, self.excluded)
@@ -304,6 +314,7 @@ class _Planner:
         plan = self._build_plan(sequence, assumed_tz)
         plan, layout = finalize_timeline(plan, self.rules)
         plan = replace(plan, elements=add_edge_fades(plan.elements, self.fades, min_seconds=self.rules.min_seconds))
+        plan = replace(plan, elements=[self._with_sound(element) for element in plan.elements])
         report = self._report(sequence, plan, layout)
         pools = {item.id: section.name for section in self.sections if section.name not in ("opening", "closing")
                  for item in section.pool}
@@ -824,6 +835,9 @@ class _Planner:
                 duration = end - start
                 if clip.extended:
                     reason += f"; continuous shot over {len(clip.windows)} adjacent segments"
+                if item.id in self.audio_interesting:
+                    below = item.technical_score < self.config.technical_threshold
+                    reason += "; kept for its sound despite the picture" if below else "; with interesting sound"
             score = {
                 "final": round(item.final_score, 4),
                 "technical_score": round(item.technical_score, 4),
@@ -844,6 +858,22 @@ class _Planner:
             ))
         return EditPlan(output=self.output, elements=elements, requested_duration=self.target, assumed_tz=assumed_tz,
                         excluded=self.excluded)
+
+    def _with_sound(self, element: PlanElement) -> PlanElement:
+        """The clip with its sound heard from the first to the last interesting segment it shows, if long enough."""
+        if element.kind != VIDEO:
+            return element
+        heard = []
+        for window in self.file_windows[Path(element.source)]:
+            low, high = max(window.candidate.start, element.start), min(window.candidate.end, element.end)
+            if window.id in self.audio_interesting and high > low:
+                heard.append((low, high))
+        if not heard:
+            return element
+        first, last = min(low for low, _ in heard), max(high for _, high in heard)
+        if last - first < AUDIO_MIN_RANGE_SECONDS:
+            return element
+        return replace(element, audio=ClipAudio(round(first, 6), round(last, 6)))
 
     # --- report -----------------------------------------------------------------------------------
 
@@ -897,6 +927,8 @@ class _Planner:
             "insufficient_material": insufficient,
             "clips": len(sequence),
             "extended_shots": sum(1 for clip in sequence if clip.extended),
+            "audio_clips": sum(1 for element in plan.elements if element.audio is not None),
+            "audio_seconds": round(sum(element.audio.length for element in plan.elements if element.audio), 3),
             "usable_candidates": len(self.useful),
             "excluded_candidates": self.excluded_candidates,
             "sections": sections,
