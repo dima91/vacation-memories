@@ -177,7 +177,7 @@ Rules:
 └─────────────────────────────────────────────────────────────────────┘
 ```
 
-The timeline has the three lanes of the mockup.
+The timeline has the three lanes of the mockup. The heights in the sketch are those of the items: a clip is 64 px tall in a 90 px lane (the strip under it holds the join markers), a sound 36 px in a 44 px lane, a music part 44 px in a 52 px lane; each item is 4 px below the top of its lane, and the ruler is 28 px tall.
 
 "Lightweight" style: flat panels separated by a thin line (no bordered cards with rounded corners), outlined secondary buttons, a single filled button (Export). Media tabs underlined with the accent color.
 
