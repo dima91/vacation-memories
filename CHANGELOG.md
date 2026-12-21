@@ -21,6 +21,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - Editor: a "Video audio" lane shows the sound of every video clip. Its volume, fades and heard stretch are edited apart
   from the picture, and it moves with its clip. The preview of a single clip plays it.
 
+### Changed
+
+- The default AI time budget is 3000 s instead of 600 s, so that a slow machine analyzes more candidates. Projects
+  already saved in the editor keep their value.
+
 ## [0.2.0] - 2026-11-15
 
 ### Added

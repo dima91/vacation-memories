@@ -90,7 +90,7 @@ browser (host) ──► nginx ────────────────�
 
 Shown before the first analysis and reachable later from the top bar. Every field corresponds to a CLI option, with the same validation and error messages; the interface adds none.
 
-- **Analysis**: AI yes or no (default yes if Ollama and the model are available, otherwise no, with the reason); AI time budget (`--ai-time-budget`, default 600 s), or an exact number of frames (`--ai-frames`, under "Advanced"); assumed time zone for the `mtime` fallback (`--assume-tz`, default `ASSUME_TZ` of the compose file). The model is shown but not chosen: it is `OLLAMA_MODEL` of the compose file, the one `ollama-pull` downloads.
+- **Analysis**: AI yes or no (default yes if Ollama and the model are available, otherwise no, with the reason); AI time budget (`--ai-time-budget`, default 3000 s), or an exact number of frames (`--ai-frames`, under "Advanced"); assumed time zone for the `mtime` fallback (`--assume-tz`, default `ASSUME_TZ` of the compose file). The model is shown but not chosen: it is `OLLAMA_MODEL` of the compose file, the one `ollama-pull` downloads.
 - **Edit**: duration (`--duration`, same formats and limits, default 5:00), asked before the analysis because it sizes the AI budget; structure (narrative or chronological); aspect; resolution; music (tracks from the music root, optional).
 - **Advanced** (collapsed): `--jobs`, `--hwaccel`, `--nice`.
 - **What each change requires** (as in `SPEC.md`): model or AI → AI analysis again (cache); duration or structure → new plan (regeneration, section 5), no analysis; resolution or aspect → only the `output` of the plan and the rendering; music → only the `music` block of the plan.

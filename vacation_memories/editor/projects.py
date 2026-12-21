@@ -17,7 +17,7 @@ from pathlib import Path, PurePosixPath
 
 from vacation_memories.analysis.media_scanner import HEIC_EXTENSIONS, PHOTO_EXTENSIONS, VIDEO_EXTENSIONS, heic_available, scan_media
 from vacation_memories.core.atomic import atomic_write_json
-from vacation_memories.core.config import ConfigError, Settings, resolve_settings
+from vacation_memories.core.config import DEFAULT_AI_TIME_BUDGET_SECONDS, ConfigError, Settings, resolve_settings
 from vacation_memories.core.workdir import LOCK_NAME
 from vacation_memories.editor.errors import ApiError, bad_request, not_found
 from vacation_memories.planning.edit_plan import PlanError, has_user_edits, load_plan
@@ -40,7 +40,7 @@ PARTIAL_SUFFIX = ".partial"
 # What a new project starts with: the CLI's own defaults, so what the interface shows is what runs.
 DEFAULT_SETTINGS: dict = {
     "ai": None,  # None: with the AI if Ollama and the model are available, otherwise without
-    "ai_time_budget": 600,
+    "ai_time_budget": int(DEFAULT_AI_TIME_BUDGET_SECONDS),
     "ai_frames": None,
     "audio_analysis": True,  # score the sound of the clips (`--no-audio-analysis` when off)
     "assume_tz": None,

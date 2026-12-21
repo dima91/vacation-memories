@@ -57,7 +57,7 @@
   "settings": {
     "ai": null,
     "ai_frames": null,
-    "ai_time_budget": 600,
+    "ai_time_budget": 3000,
     "aspect": "16:9",
     "assume_tz": null,
     "audio_analysis": true,
