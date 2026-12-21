@@ -7,6 +7,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-21
+
 ### Added
 
 - The sound of the video clips is analyzed with a local classifier (YAMNet, in the images): clips with speech, laughter,
@@ -20,11 +22,23 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
   report has a `clip_audio` block.
 - Editor: a "Video audio" lane shows the sound of every video clip. Its volume, fades and heard stretch are edited apart
   from the picture, and it moves with its clip. The preview of a single clip plays it.
+- Editor: Ctrl+wheel (or a trackpad pinch) over the timeline zooms it around the pointer, instead of zooming the page.
+- Editor: two consecutive moments of one video whose edges touch can be merged into one clip ("Merge with the next" in
+  the detail panel). The two moments are deleted for good, and a transition on the seam is dropped with a notice and Undo.
+- Editor: the notice about the unavailable AI says why (model missing or Ollama not running) and, on the first start,
+  asks to wait for the download.
+- Launcher: `--uninstall` removes the configuration, the extracted files, the menu entry and the containers, and with
+  `--remove-images`, `--remove-models`, `--remove-work-data` or `--all` also the images, the AI models and the projects
+  of the work folder.
+- `scripts/build.sh` builds the image and the launcher, on a PC and in CI. `--push`, `--skip-image` and
+  `--skip-launcher` choose the steps; `--clean-by-ns` and `--clean-by-version` remove local image tags.
 
 ### Changed
 
 - The default AI time budget is 3000 s instead of 600 s, so that a slow machine analyzes more candidates. Projects
   already saved in the editor keep their value.
+- Editor: a deleted moment is no longer listed, not even dimmed, and cannot be restored. It stays in `excluded`, so the
+  planner never picks it again. Hidden photos are unchanged.
 
 ## [0.2.0] - 2026-11-15
 
