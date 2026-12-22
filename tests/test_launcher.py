@@ -281,6 +281,47 @@ def test_first_start_pulls_then_starts_then_runs_ollama(layout, payload, tmp_pat
     assert "VM_IMAGE='example/vacation-memories:1.2.3'" in layout.env_file.read_text()
 
 
+def test_the_session_keeps_the_latest_state_of_each_service():
+    session = L.Session()
+    for line in (
+        "Network vacation-memories-app_backend  Creating",
+        "Container vacation-memories-app-editor-1  Creating",
+        "Container vacation-memories-app-editor-1  Created",
+        "Container vacation-memories-app-nginx-1  Created",
+        "Container vacation-memories-app-editor-1  Started",
+        "Container vacation-memories-app-editor-1  Waiting",
+        "Error response from daemon: boom",
+    ):
+        session.track(line)
+    assert session.snapshot()["services"] == [
+        {"name": "editor", "state": "Waiting", "done": False},
+        {"name": "nginx", "state": "Created", "done": True},
+    ]
+
+
+def test_the_session_counts_the_layers_of_a_pull():
+    session = L.Session()
+    for line in (
+        "Image example/vacation-memories:1.2.3  Pulling",
+        "aaaaaaaaaaaa Pulling fs layer",
+        "bbbbbbbbbbbb Pulling fs layer",
+        "aaaaaaaaaaaa Downloading  1.2MB/5MB",
+        "aaaaaaaaaaaa Pull complete",
+    ):
+        session.track(line)
+    state = session.snapshot()
+    assert state["layers"] == {"done": 1, "total": 2}
+    assert state["services"] == [{"name": "example/vacation-memories:1.2.3", "state": "Pulling", "done": False}]
+
+
+def test_the_services_are_cleared_when_the_start_is_retried(layout, payload, tmp_path, media):
+    launcher, _ = ready_launcher(layout, payload, tmp_path, media)
+    launcher.session.track("Container vacation-memories-app-editor-1  Started")
+    launcher.start()
+    finish(launcher)
+    assert launcher.session.snapshot()["services"] == []
+
+
 def test_next_start_skips_the_pull_when_the_image_is_present(layout, payload, tmp_path, media):
     launcher, popen = ready_launcher(layout, payload, tmp_path, media)
     assert not [verb for verb in popen.verbs() if verb[0] == "pull"]
