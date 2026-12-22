@@ -27,6 +27,7 @@ import sys
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from dataclasses import asdict, dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -620,6 +621,24 @@ class Launcher:
                 log.warning("docker compose stop failed: %s", " | ".join(lines[-3:]))
 
 
+# --- the folder browser of the setup page ---
+
+
+def list_dirs(raw: str) -> dict:
+    """The subfolders of `raw` (its nearest existing folder; the home folder when it is empty or unusable)."""
+    path = Path(raw).expanduser() if raw and not UNSAFE_TEXT.search(raw) else Path.home()
+    if not path.is_absolute():
+        path = Path.home()
+    path = _existing_ancestor(path)
+    path = (path if path.is_dir() else path.parent).resolve()
+    try:
+        names = sorted((e.name for e in os.scandir(path) if not e.name.startswith(".") and e.is_dir()),
+                       key=str.casefold)
+    except OSError:
+        names = []
+    return {"path": str(path), "parent": str(path.parent) if path.parent != path else None, "dirs": names}
+
+
 # --- the page and its server ---
 
 
@@ -649,6 +668,14 @@ input[type=text] { width: 100%; padding: 9px 10px; border: 1px solid var(--line)
                    background: transparent; color: inherit; font: inherit; }
 input[type=text]:focus-visible, button:focus-visible, summary:focus-visible { outline: 3px solid var(--accent);
                                                                                outline-offset: 2px; }
+.pick { display: flex; gap: 8px; }
+.pick button { margin-top: 0; white-space: nowrap; }
+#dir-list { list-style: none; margin: 12px 0 0; padding: 0; max-height: 260px; overflow: auto;
+            border: 1px solid var(--line); border-radius: 8px; }
+#dir-list button { display: block; width: 100%; margin: 0; padding: 8px 10px; text-align: left; border-radius: 0;
+                   background: transparent; color: var(--text); font-weight: 400; }
+#dir-list button:hover { background: var(--bg); }
+#dir-path { font-weight: 600; word-break: break-all; margin: 0 0 8px; color: var(--text); }
 .check { display: flex; gap: 8px; align-items: center; font-weight: 400; margin-top: 10px; }
 .field-error { color: var(--error); font-size: 14px; min-height: 0; }
 details { margin-top: 18px; }
@@ -674,17 +701,17 @@ pre { margin: 16px 0 0; padding: 10px; background: var(--bg); border-radius: 8px
     <form id="form" novalidate>
       <label for="media_dir">Folder with the vacations</label>
       <div class="hint">Photos and clips, one subfolder per vacation. It is only read, never changed.</div>
-      <input type="text" id="media_dir" name="media_dir" autocomplete="off" placeholder="/home/you/Photos">
+      <div class="pick"><input type="text" id="media_dir" name="media_dir" autocomplete="off" placeholder="/home/you/Photos"><button type="button" class="secondary browse" data-for="media_dir">Browse…</button></div>
       <div class="field-error" id="error-media_dir" role="alert"></div>
 
       <label for="work_dir">Folder for the projects and the videos</label>
       <div class="hint">Analysis, plans, previews and the finished videos are written here.</div>
-      <input type="text" id="work_dir" name="work_dir" autocomplete="off">
+      <div class="pick"><input type="text" id="work_dir" name="work_dir" autocomplete="off"><button type="button" class="secondary browse" data-for="work_dir">Browse…</button></div>
       <div class="field-error" id="error-work_dir" role="alert"></div>
 
       <label for="music_dir">Folder with the music (optional)</label>
       <div class="hint">Leave empty to start with an empty music folder.</div>
-      <input type="text" id="music_dir" name="music_dir" autocomplete="off">
+      <div class="pick"><input type="text" id="music_dir" name="music_dir" autocomplete="off"><button type="button" class="secondary browse" data-for="music_dir">Browse…</button></div>
       <div class="field-error" id="error-music_dir" role="alert"></div>
 
       <details>
@@ -700,6 +727,14 @@ pre { margin: 16px 0 0; padding: 10px; background: var(--bg); border-radius: 8px
       </details>
       <button type="submit" id="save">Save and start</button>
     </form>
+  </section>
+  <section id="picker" hidden>
+    <h1 id="picker-title">Choose a folder</h1>
+    <p id="dir-path"></p>
+    <button type="button" class="secondary" id="dir-up">Up</button>
+    <ul id="dir-list"></ul>
+    <button type="button" id="dir-use">Use this folder</button>
+    <button type="button" class="secondary" id="dir-cancel">Cancel</button>
   </section>
   <section id="working" hidden>
     <div class="spinner" aria-hidden="true"></div>
@@ -793,6 +828,41 @@ $("form").addEventListener("submit", async (event) => {
   if (status === 200) { phase = null; return; }
   showErrors(data.errors || {});
 });
+let pickTarget = null;
+let pickPath = "";
+
+async function browse(path) {
+  const { data } = await api("/api/dirs?path=" + encodeURIComponent(path));
+  pickPath = data.path;
+  $("dir-path").textContent = data.path;
+  $("dir-up").hidden = data.parent === null;
+  $("dir-up").onclick = () => browse(data.parent);
+  const list = $("dir-list");
+  list.replaceChildren(...data.dirs.map((name) => {
+    const item = document.createElement("li");
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = name;
+    button.onclick = () => browse(data.path.replace(/\\/$/, "") + "/" + name);
+    item.append(button);
+    return item;
+  }));
+  list.hidden = data.dirs.length === 0;
+}
+
+async function openPicker(name) {
+  pickTarget = name;
+  show("picker");
+  await browse($(name).value.trim());
+  $("dir-use").focus();
+}
+
+function closePicker() { show("setup"); $(pickTarget).focus(); pickTarget = null; }
+
+for (const button of document.querySelectorAll(".browse")) button.addEventListener("click", () => openPicker(button.dataset.for));
+$("dir-use").addEventListener("click", () => { $(pickTarget).value = pickPath; $("error-" + pickTarget).textContent = ""; closePicker(); });
+$("dir-cancel").addEventListener("click", closePicker);
+document.addEventListener("keydown", (event) => { if (event.key === "Escape" && pickTarget) closePicker(); });
 $("retry").addEventListener("click", async () => { await api("/api/retry", {}); phase = null; });
 $("change").addEventListener("click", async () => { await api("/api/reconfigure", {}); phase = null; });
 tick();
@@ -854,6 +924,9 @@ def make_handler(launcher: Launcher, token: str, port: int):
             if path == "/":
                 nonce = secrets.token_urlsafe(12)
                 self._send(200, render_page(token, nonce), "text/html; charset=utf-8", nonce)
+            elif path == "/api/dirs":
+                query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+                self._json(200, list_dirs(query.get("path", [""])[0]))
             elif path == "/api/state":
                 state = launcher.session.snapshot()
                 state["answers"] = asdict(launcher.answers)
