@@ -55,6 +55,7 @@ PAYLOAD_FILES = (
     "docker/compose.toml",
 )
 UP_WAIT_SECONDS = 240
+OLLAMA_NOTICE_SECONDS = 8
 HEALTH_WAIT_SECONDS = 30
 MAX_BODY_BYTES = 8192
 MAX_LOG_LINES = 12
@@ -64,6 +65,7 @@ STATES = ("Pulling", "Pulled", "Creating", "Created", "Starting", "Started", "Wa
 DONE_STATES = frozenset({"Pulled", "Created", "Started", "Healthy", "Running", "Recreated", "Stopped", "Removed"})
 # `Container name  Started`; a `pull` prints `name  Pulled` with no kind. Anchored on the state, so errors never match.
 RESOURCE_LINE = re.compile(r"^\s*(?:(Network|Container|Volume|Image)\s+)?(\S+)\s+(" + "|".join(STATES) + r")\s*$")
+MODEL_PROGRESS = re.compile(r"^pulling [0-9a-f]+:\s+(\d+)%")  # a line of `ollama pull`
 LAYER_LINE = re.compile(r"^\s*([0-9a-f]{12})\s+(.+?)\s*$")
 LAYER_DONE = ("Pull complete", "Already exists")
 
@@ -473,10 +475,18 @@ class Session:
             if layer:
                 self.layers[layer.group(1)] = layer.group(2).startswith(LAYER_DONE)
                 return
+            progress = MODEL_PROGRESS.match(line)
+            if progress or line.strip() == "success":
+                done = not progress
+                state = "Downloaded" if done else f"Downloading {progress.group(1)}%"
+                self.services["model"] = {"name": "model", "state": state, "done": done}
+                return
             match = RESOURCE_LINE.match(line)
             if not match or match.group(1) in ("Network", "Volume"):
                 return
             kind, name, state = match.groups()
+            if state == "Pulling" and kind != "Container":
+                self.layers.clear()  # the counter is of the image being pulled now
             if kind == "Container":  # `<project>-<service>-<number>` -> `<service>`
                 name = re.sub(r"-\d+$", "", name.removeprefix(PROJECT_NAME + "-"))
             self.services[f"{kind}/{name}"] = {"name": name, "state": state, "done": state in DONE_STATES}
@@ -614,21 +624,44 @@ class Launcher:
         if code != 0:
             raise StartError("The editor did not start. The last lines of the output are below.")
 
-        self._start_ollama(compose)
         self._wait_for_health()
+        self._start_ollama(compose, show)
 
-    def _start_ollama(self, compose: Compose) -> None:
-        def work() -> None:
-            # The volume is external in compose.yaml (down -v keeps the models), so compose never creates it.
-            code, lines = self.runner.run(["docker", "volume", "create", MODELS_VOLUME])
-            if code == 0:
-                code, lines = compose.run("up", "-d", "ollama", "ollama-pull")
-            if code != 0:
-                log.warning("Ollama did not start (the editor works without it): %s", " | ".join(lines[-3:]))
+    def _start_ollama(self, compose: Compose, show: Callable[[str], None]) -> None:
+        """Shown in the grid like the editor, but never fatal: the editor works without it."""
+        self.session.update(message="Starting Ollama (the first start downloads it, this can take minutes)")
+        # The volume is external in compose.yaml (down -v keeps the models), so compose never creates it.
+        code, lines = self.runner.run(["docker", "volume", "create", MODELS_VOLUME])
+        if code == 0:
+            code, lines = compose.run("up", "-d", "ollama", "ollama-pull", on_line=show)
+        if code == 0:
+            self._check_stopping()
+            self.session.update(message="Downloading the vision model (first start only, this can take minutes)")
+            code, lines = self._wait_for_model(show)
+        self._check_stopping()
+        if code != 0:
+            log.warning("Ollama did not start (the editor works without it): %s", " | ".join(lines[-3:]))
+            self.session.update(message=f"Ollama did not start; the editor works without it. {lines[-1] if lines else ''}")
+            self._sleep(OLLAMA_NOTICE_SECONDS)  # long enough to read it before the window moves on
 
-        thread = threading.Thread(target=work, name="ollama", daemon=True)
-        self._threads.append(thread)
-        thread.start()
+    def _wait_for_model(self, show: Callable[[str], None]) -> Tuple[int, List[str]]:
+        """Follow the one-shot `ollama-pull` container until it exits; its exit code tells whether the model is there."""
+        container = f"{PROJECT_NAME}-ollama-pull-1"
+
+        def follow(line: str) -> None:
+            # Progress lines come many times a second: they feed the grid only, not the log file.
+            if MODEL_PROGRESS.match(line):
+                self.session.track(line)
+            else:
+                show(line)
+
+        code, lines = self.runner.run(["docker", "logs", "--follow", container], follow)
+        if code != 0:
+            return code, lines
+        code, lines = self.runner.run(["docker", "wait", container])
+        if code == 0 and (lines[-1:] or [""])[0] != "0":
+            return 1, ["The model could not be downloaded."]
+        return code, lines
 
     def _wait_for_health(self) -> None:
         deadline = self._clock() + HEALTH_WAIT_SECONDS

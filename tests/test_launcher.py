@@ -360,8 +360,63 @@ def test_a_failed_up_still_stops_the_stack_on_close(layout, payload, tmp_path, m
 
 def test_an_ollama_failure_is_not_fatal(layout, payload, tmp_path, media):
     popen = FakePopen(lambda command: (1, ["no gpu"]) if "ollama-pull" in command else (0, []))
-    launcher, _ = ready_launcher(layout, payload, tmp_path, media, popen)
+    launcher, _ = make_launcher(layout, payload, tmp_path, popen)
+    shown = []
+    launcher._sleep = lambda seconds: shown.append(launcher.session.snapshot()["message"])
+    launcher.submit_setup(good_answers(tmp_path, media))
+    finish(launcher)
     assert launcher.session.snapshot()["phase"] == "ready"
+    assert any("Ollama did not start" in message and "no gpu" in message for message in shown)
+
+
+def test_ollama_is_shown_in_the_grid_after_the_editor(layout, payload, tmp_path, media):
+    def respond(command):
+        if "ollama-pull" in command:
+            return 0, ["Container vacation-memories-app-ollama-1  Started",
+                       "Container vacation-memories-app-ollama-pull-1  Started"]
+        return 0, ["Container vacation-memories-app-editor-1  Healthy"]
+    launcher, _ = ready_launcher(layout, payload, tmp_path, media, FakePopen(respond))
+    assert [service["name"] for service in launcher.session.snapshot()["services"]] == [
+        "editor", "ollama", "ollama-pull"]
+
+
+def test_the_model_download_is_shown_and_awaited(layout, payload, tmp_path, media):
+    def respond(command):
+        if command[:3] == ["docker", "logs", "--follow"]:
+            return 0, ["pulling manifest", "pulling 6e4c38e1172f:  45% ▕███   ▏ 1 GB/2 GB", "success"]
+        return (0, ["0"]) if command[:2] == ["docker", "wait"] else (0, [])
+    launcher, popen = ready_launcher(layout, payload, tmp_path, media, FakePopen(respond))
+    waits = [command for command in popen.commands if command[:2] == ["docker", "wait"]]
+    assert waits == [["docker", "wait", "vacation-memories-app-ollama-pull-1"]]
+    assert launcher.session.snapshot()["services"][-1] == {"name": "model", "state": "Downloaded", "done": True}
+    assert "pulling 6e4c38e1172f" not in " ".join(launcher.session.snapshot()["lines"])
+
+
+def test_a_failed_model_download_is_not_fatal(layout, payload, tmp_path, media):
+    def respond(command):
+        return (0, ["1"]) if command[:2] == ["docker", "wait"] else (0, [])
+    launcher, _ = make_launcher(layout, payload, tmp_path, FakePopen(respond))
+    shown = []
+    launcher._sleep = lambda seconds: shown.append(launcher.session.snapshot()["message"])
+    launcher.submit_setup(good_answers(tmp_path, media))
+    finish(launcher)
+    assert launcher.session.snapshot()["phase"] == "ready"
+    assert any("Ollama did not start" in message and "model" in message for message in shown)
+
+
+def test_model_progress_updates_one_grid_row():
+    session = L.Session()
+    session.track("pulling 6e4c38e1172f:  12% ▕█   ▏ 1 GB/8 GB")
+    session.track("pulling 6e4c38e1172f:  45% ▕███ ▏ 4 GB/8 GB")
+    assert session.snapshot()["services"] == [{"name": "model", "state": "Downloading 45%", "done": False}]
+
+
+def test_a_second_image_resets_the_layer_counter():
+    session = L.Session()
+    for line in ("Image a  Pulling", "aaaaaaaaaaaa Pull complete", "Image a  Pulled", "Image b  Pulling",
+                 "bbbbbbbbbbbb Pulling fs layer"):
+        session.track(line)
+    assert session.snapshot()["layers"] == {"done": 0, "total": 1}
 
 
 def test_the_models_volume_is_created_before_ollama_starts(layout, payload, tmp_path, media):
