@@ -471,6 +471,29 @@ def test_the_state_needs_the_token(served):
     assert "media_dir" in state["answers"]
 
 
+def test_the_folder_browser_lists_only_visible_subfolders(served, tmp_path):
+    _, server, _ = served
+    tree = tmp_path / "tree"
+    for name in ("b", "A", ".hidden"):
+        (tree / name).mkdir(parents=True)
+    (tree / "file.txt").write_text("x")
+    assert request(server, "GET", "/api/dirs?path=" + str(tree))[0] == 403
+    status, _, body = request(server, "GET", "/api/dirs?path=" + str(tree), headers=token_header(server))
+    listing = json.loads(body)
+    assert status == 200
+    assert listing == {"path": str(tree.resolve()), "parent": str(tree.resolve().parent), "dirs": ["A", "b"]}
+    # a missing folder falls back to its nearest existing ancestor
+    assert L.list_dirs(str(tree / "gone" / "deeper"))["path"] == str(tree.resolve())
+    # an empty or relative path starts from the home folder
+    assert L.list_dirs("")["path"] == str(Path.home().resolve()) == L.list_dirs("relative/x")["path"]
+
+
+def test_the_page_has_a_browse_button_for_each_folder(served):
+    _, server, _ = served
+    _, _, body = request(server, "GET", "/")
+    assert body.count(b'class="secondary browse"') == 3
+
+
 def test_a_foreign_host_is_refused_for_every_request(served):
     _, server, _ = served
     assert request(server, "GET", "/", host="evil.example:80")[0] == 403
