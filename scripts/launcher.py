@@ -55,12 +55,21 @@ PAYLOAD_FILES = (
     "docker/compose.toml",
 )
 UP_WAIT_SECONDS = 240
+OLLAMA_NOTICE_SECONDS = 8
 HEALTH_WAIT_SECONDS = 30
 MAX_BODY_BYTES = 8192
 MAX_LOG_LINES = 12
 MAX_LINE_CHARS = 300
+STATES = ("Pulling", "Pulled", "Creating", "Created", "Starting", "Started", "Waiting", "Healthy", "Running",
+          "Recreate", "Recreated", "Restarting", "Stopping", "Stopped", "Removing", "Removed")
+DONE_STATES = frozenset({"Pulled", "Created", "Started", "Healthy", "Running", "Recreated", "Stopped", "Removed"})
+# `Container name  Started`; a `pull` prints `name  Pulled` with no kind. Anchored on the state, so errors never match.
+RESOURCE_LINE = re.compile(r"^\s*(?:(Network|Container|Volume|Image)\s+)?(\S+)\s+(" + "|".join(STATES) + r")\s*$")
+MODEL_PROGRESS = re.compile(r"^pulling [0-9a-f]+:\s+(\d+)%")  # a line of `ollama pull`
+LAYER_LINE = re.compile(r"^\s*([0-9a-f]{12})\s+(.+?)\s*$")
+LAYER_DONE = ("Pull complete", "Already exists")
 
-log = logging.getLogger(APP_NAME)
+log =logging.getLogger(APP_NAME)
 
 
 class StartError(Exception):
@@ -434,6 +443,8 @@ class Session:
         self.error = ""
         self.errors: Dict[str, str] = {}
         self.lines: collections.deque = collections.deque(maxlen=MAX_LOG_LINES)
+        self.services: Dict[str, dict] = {}
+        self.layers: Dict[str, bool] = {}
 
     def update(self, phase: Optional[str] = None, message: Optional[str] = None, error: Optional[str] = None,
                errors: Optional[Dict[str, str]] = None) -> None:
@@ -451,6 +462,35 @@ class Session:
         with self._lock:
             self.lines.append(line)
 
+    def clear_progress(self) -> None:
+        with self._lock:
+            self.lines.clear()
+            self.services.clear()
+            self.layers.clear()
+
+    def track(self, line: str) -> None:
+        """Keep the latest state of each image and container; networks and volumes only stay in the raw lines."""
+        with self._lock:
+            layer = LAYER_LINE.match(line)
+            if layer:
+                self.layers[layer.group(1)] = layer.group(2).startswith(LAYER_DONE)
+                return
+            progress = MODEL_PROGRESS.match(line)
+            if progress or line.strip() == "success":
+                done = not progress
+                state = "Downloaded" if done else f"Downloading {progress.group(1)}%"
+                self.services["model"] = {"name": "model", "state": state, "done": done}
+                return
+            match = RESOURCE_LINE.match(line)
+            if not match or match.group(1) in ("Network", "Volume"):
+                return
+            kind, name, state = match.groups()
+            if state == "Pulling" and kind != "Container":
+                self.layers.clear()  # the counter is of the image being pulled now
+            if kind == "Container":  # `<project>-<service>-<number>` -> `<service>`
+                name = re.sub(r"-\d+$", "", name.removeprefix(PROJECT_NAME + "-"))
+            self.services[f"{kind}/{name}"] = {"name": name, "state": state, "done": state in DONE_STATES}
+
     def snapshot(self) -> dict:
         with self._lock:
             return {
@@ -459,6 +499,8 @@ class Session:
                 "error": self.error,
                 "errors": dict(self.errors),
                 "lines": list(self.lines),
+                "services": list(self.services.values()),
+                "layers": {"done": sum(self.layers.values()), "total": len(self.layers)},
             }
 
 
@@ -516,6 +558,7 @@ class Launcher:
 
     def start(self) -> None:
         self.session.update("working", "Checking Docker", "", {})
+        self.session.clear_progress()
         thread = threading.Thread(target=self._start_guarded, name="start", daemon=True)
         self._threads.append(thread)
         thread.start()
@@ -561,6 +604,7 @@ class Launcher:
         def show(line: str) -> None:
             log.info("%s", line)
             self.session.add_line(line)
+            self.session.track(line)
 
         image = self.dist.runtime_image
         if image and self.runner.run(["docker", "image", "inspect", image])[0] != 0:
@@ -580,21 +624,44 @@ class Launcher:
         if code != 0:
             raise StartError("The editor did not start. The last lines of the output are below.")
 
-        self._start_ollama(compose)
         self._wait_for_health()
+        self._start_ollama(compose, show)
 
-    def _start_ollama(self, compose: Compose) -> None:
-        def work() -> None:
-            # The volume is external in compose.yaml (down -v keeps the models), so compose never creates it.
-            code, lines = self.runner.run(["docker", "volume", "create", MODELS_VOLUME])
-            if code == 0:
-                code, lines = compose.run("up", "-d", "ollama", "ollama-pull")
-            if code != 0:
-                log.warning("Ollama did not start (the editor works without it): %s", " | ".join(lines[-3:]))
+    def _start_ollama(self, compose: Compose, show: Callable[[str], None]) -> None:
+        """Shown in the grid like the editor, but never fatal: the editor works without it."""
+        self.session.update(message="Starting Ollama (the first start downloads it, this can take minutes)")
+        # The volume is external in compose.yaml (down -v keeps the models), so compose never creates it.
+        code, lines = self.runner.run(["docker", "volume", "create", MODELS_VOLUME])
+        if code == 0:
+            code, lines = compose.run("up", "-d", "ollama", "ollama-pull", on_line=show)
+        if code == 0:
+            self._check_stopping()
+            self.session.update(message="Downloading the vision model (first start only, this can take minutes)")
+            code, lines = self._wait_for_model(show)
+        self._check_stopping()
+        if code != 0:
+            log.warning("Ollama did not start (the editor works without it): %s", " | ".join(lines[-3:]))
+            self.session.update(message=f"Ollama did not start; the editor works without it. {lines[-1] if lines else ''}")
+            self._sleep(OLLAMA_NOTICE_SECONDS)  # long enough to read it before the window moves on
 
-        thread = threading.Thread(target=work, name="ollama", daemon=True)
-        self._threads.append(thread)
-        thread.start()
+    def _wait_for_model(self, show: Callable[[str], None]) -> Tuple[int, List[str]]:
+        """Follow the one-shot `ollama-pull` container until it exits; its exit code tells whether the model is there."""
+        container = f"{PROJECT_NAME}-ollama-pull-1"
+
+        def follow(line: str) -> None:
+            # Progress lines come many times a second: they feed the grid only, not the log file.
+            if MODEL_PROGRESS.match(line):
+                self.session.track(line)
+            else:
+                show(line)
+
+        code, lines = self.runner.run(["docker", "logs", "--follow", container], follow)
+        if code != 0:
+            return code, lines
+        code, lines = self.runner.run(["docker", "wait", container])
+        if code == 0 and (lines[-1:] or [""])[0] != "0":
+            return 1, ["The model could not be downloaded."]
+        return code, lines
 
     def _wait_for_health(self) -> None:
         deadline = self._clock() + HEALTH_WAIT_SECONDS
@@ -650,10 +717,10 @@ PAGE = """<!doctype html>
 <title>Vacation Memories</title>
 <style nonce="__NONCE__">
 :root { --bg: #f6f4ef; --card: #ffffff; --text: #1f2933; --muted: #5b6770; --line: #d9d4c7; --accent: #1f5f8b;
-        --accent-text: #ffffff; --error: #a32424; }
+        --accent-text: #ffffff; --error: #a32424; --ok: #2e7d32; }
 @media (prefers-color-scheme: dark) {
   :root { --bg: #16191c; --card: #20252a; --text: #e8eaec; --muted: #9aa5ad; --line: #38414a; --accent: #6bb0e0;
-          --accent-text: #0e1418; --error: #ff8f8f; }
+          --accent-text: #0e1418; --error: #ff8f8f; --ok: #66bb6a; }
 }
 * { box-sizing: border-box; }
 body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: var(--bg); color: var(--text);
@@ -688,9 +755,17 @@ button.secondary { background: transparent; color: var(--text); border: 1px soli
 pre { margin: 16px 0 0; padding: 10px; background: var(--bg); border-radius: 8px; font-size: 13px;
       white-space: pre-wrap; word-break: break-word; max-height: 220px; overflow: auto; }
 .error { color: var(--error); font-weight: 600; }
+#services { width: 100%; margin-top: 16px; border-collapse: collapse; font-size: 15px; }
+#services td { padding: 7px 4px; border-top: 1px solid var(--line); }
+#services td:last-child { text-align: right; color: var(--muted); white-space: nowrap; }
+#services td:last-child::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 8px;
+                                  border-radius: 50%; background: var(--accent); animation: pulse 1s ease-in-out infinite; }
+#services tr[data-done] td:last-child { color: var(--text); }
+#services tr[data-done] td:last-child::before { background: var(--ok); animation: none; }
+@keyframes pulse { 50% { opacity: .3; } }
 .spinner { width: 22px; height: 22px; border: 3px solid var(--line); border-top-color: var(--accent);
            border-radius: 50%; animation: spin 1s linear infinite; margin-bottom: 12px; }
-@media (prefers-reduced-motion: reduce) { .spinner { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .spinner, #services td::before { animation: none !important; } }
 @keyframes spin { to { transform: rotate(360deg); } }
 [hidden] { display: none !important; }
 </style>
@@ -741,7 +816,7 @@ pre { margin: 16px 0 0; padding: 10px; background: var(--bg); border-radius: 8px
     <div class="spinner" aria-hidden="true"></div>
     <h1 id="working-title">Vacation Memories</h1>
     <p id="working-message" role="status"></p>
-    <pre id="working-log" hidden></pre>
+    <table id="services" hidden><tbody></tbody></table>
   </section>
   <section id="failed" hidden>
     <h1>Vacation Memories</h1>
@@ -781,6 +856,21 @@ function showLog(element, lines) {
   element.scrollTop = element.scrollHeight;
 }
 
+function showServices(services, layers) {
+  const table = $("services");
+  table.hidden = services.length === 0;
+  table.tBodies[0].replaceChildren(...services.map((service) => {
+    const row = document.createElement("tr");
+    row.toggleAttribute("data-done", service.done);
+    const name = document.createElement("td");
+    name.textContent = service.name;
+    const state = document.createElement("td");
+    state.textContent = service.state === "Pulling" && layers.total ? `Pulling (${layers.done}/${layers.total} layers)` : service.state;
+    row.append(name, state);
+    return row;
+  }));
+}
+
 function showErrors(errors) {
   for (const name of FIELDS) $("error-" + name).textContent = errors[name] || "";
   const first = FIELDS.find((name) => errors[name]);
@@ -808,7 +898,7 @@ async function tick() {
     }
     if (phase === "working") {
       $("working-message").textContent = data.message;
-      showLog($("working-log"), data.lines);
+      showServices(data.services, data.layers);
     }
     if (phase === "error") {
       $("failed-message").textContent = data.error;
