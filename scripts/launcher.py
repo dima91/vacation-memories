@@ -660,6 +660,7 @@ body { margin: 0; min-height: 100vh; display: grid; place-items: center; backgro
        font: 16px/1.5 system-ui, sans-serif; padding: 16px; }
 main { width: min(560px, 100%); background: var(--card); border: 1px solid var(--line); border-radius: 12px;
        padding: 28px; }
+main:has(#picker:not([hidden])) { width: min(900px, 100%); }
 h1 { font-size: 22px; margin: 0 0 4px; }
 p { margin: 0 0 16px; color: var(--muted); }
 label { display: block; font-weight: 600; margin-top: 14px; }
@@ -670,12 +671,13 @@ input[type=text]:focus-visible, button:focus-visible, summary:focus-visible { ou
                                                                                outline-offset: 2px; }
 .pick { display: flex; gap: 8px; }
 .pick button { margin-top: 0; white-space: nowrap; }
-#dir-list { list-style: none; margin: 12px 0 0; padding: 0; max-height: 260px; overflow: auto;
+#dir-list { list-style: none; margin: 12px 0 0; padding: 0; height: 55vh; overflow: auto;
             border: 1px solid var(--line); border-radius: 8px; }
 #dir-list button { display: block; width: 100%; margin: 0; padding: 8px 10px; text-align: left; border-radius: 0;
                    background: transparent; color: var(--text); font-weight: 400; }
 #dir-list button:hover { background: var(--bg); }
-#dir-path { font-weight: 600; word-break: break-all; margin: 0 0 8px; color: var(--text); }
+#dir-crumbs { display: flex; flex-wrap: wrap; gap: 2px; }
+#dir-crumbs button { margin: 0; padding: 4px 8px; background: transparent; color: var(--accent); font-weight: 600; }
 .check { display: flex; gap: 8px; align-items: center; font-weight: 400; margin-top: 10px; }
 .field-error { color: var(--error); font-size: 14px; min-height: 0; }
 details { margin-top: 18px; }
@@ -730,8 +732,7 @@ pre { margin: 16px 0 0; padding: 10px; background: var(--bg); border-radius: 8px
   </section>
   <section id="picker" hidden>
     <h1 id="picker-title">Choose a folder</h1>
-    <p id="dir-path"></p>
-    <button type="button" class="secondary" id="dir-up">Up</button>
+    <nav id="dir-crumbs" aria-label="Path"></nav>
     <ul id="dir-list"></ul>
     <button type="button" id="dir-use">Use this folder</button>
     <button type="button" class="secondary" id="dir-cancel">Cancel</button>
@@ -834,9 +835,16 @@ let pickPath = "";
 async function browse(path) {
   const { data } = await api("/api/dirs?path=" + encodeURIComponent(path));
   pickPath = data.path;
-  $("dir-path").textContent = data.path;
-  $("dir-up").hidden = data.parent === null;
-  $("dir-up").onclick = () => browse(data.parent);
+  const crumbs = [["Home", ""], ["/", "/"]];
+  let prefix = "";
+  for (const part of data.path.split("/").filter(Boolean)) crumbs.push([part, (prefix += "/" + part)]);
+  $("dir-crumbs").replaceChildren(...crumbs.map(([label, target]) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = label;
+    button.onclick = () => browse(target);
+    return button;
+  }));
   const list = $("dir-list");
   list.replaceChildren(...data.dirs.map((name) => {
     const item = document.createElement("li");
