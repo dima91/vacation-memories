@@ -16,7 +16,7 @@ concurrency:
 jobs:
   tests:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
@@ -44,16 +44,13 @@ jobs:
             .env
           mkdir -p dev-media music work
 
-      - name: Build the dev images
-        run: docker compose --profile dev build dev ui-dev
+      - name: Build the images of the tests
+        run: docker compose --profile dev build dev ui-dev e2e editor
 
+      # pytest, the interface (tsc and unit tests) and the browser tests. The container tests are the next job: they
+      # run only for a pull request or a tag, in parallel with this one.
       - name: Run the tests
-        run: docker compose run --rm -T --no-deps dev pytest
-
-      - name: Check and test the interface
-        run: |
-          docker compose run --rm -T --no-deps ui-dev npm run check
-          docker compose run --rm -T --no-deps ui-dev npm test
+        run: scripts/test-all.sh --skip-docker
 
   container-tests:
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'pull_request'
