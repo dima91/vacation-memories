@@ -914,7 +914,7 @@ The GitHub Actions workflow `.github/workflows/ci.yml` runs the same commands as
 
 | When | What runs |
 | --- | --- |
-| push to `main`, `develop`, `release/**`; every pull request; tags `v*` | build of the test images, then `scripts/test-all.sh --skip-docker`: `pytest`, `npm run check`, `npm test` and the browser tests (Playwright) |
+| push to `main`, `develop`, `release/**`; every pull request; tags `v*` | three jobs in parallel, `scripts/test-all.sh --only <step>`: `pytest`; the interface (`npm run check` and `npm test`); the browser tests (Playwright) |
 | pull requests; tags `v*` | also `scripts/test-docker.sh` |
 | tags `v*`, after both of the above pass | publishes the `runtime` image on Docker Hub (`publish-image` job) |
 | tags `v*`, after the image | builds the launcher and creates the GitHub release with it (`release` job) |

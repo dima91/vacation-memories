@@ -14,9 +14,21 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Three units in parallel, each on its own runner: the longest (pytest) no longer waits for the others.
   tests:
+    name: tests (${{ matrix.suite }})
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - suite: pytest
+            images: dev
+          - suite: interface
+            images: ui-dev
+          - suite: browser
+            images: dev e2e editor
     steps:
       - uses: actions/checkout@v4
 
@@ -45,12 +57,11 @@ jobs:
           mkdir -p dev-media music work
 
       - name: Build the images of the tests
-        run: docker compose --profile dev build dev ui-dev e2e editor
+        run: docker compose --profile dev build ${{ matrix.images }}
 
-      # pytest, the interface (tsc and unit tests) and the browser tests. The container tests are the next job: they
-      # run only for a pull request or a tag, in parallel with this one.
+      # The container tests are the next job: they run only for a pull request or a tag, in parallel with these.
       - name: Run the tests
-        run: scripts/test-all.sh --skip-docker
+        run: scripts/test-all.sh --only ${{ matrix.suite }}
 
   container-tests:
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'pull_request'
