@@ -104,7 +104,7 @@ class SelectionConfig:
     closing_video_min_seconds: float = 5.0
     closing_video_max_seconds: float = 8.0
     closing_short_min_seconds: float = 3.0  # Closing clip for short targets and the compressed structure
-    closing_dissolve_seconds: float = 1.5  # the longer dissolve into the Closing
+    closing_dissolve_seconds: float = 1.5  # the fade out and in around the Closing, half of it each
 
     # Narrative structure.
     sections: dict[str, SectionShare] = field(default_factory=_default_sections)

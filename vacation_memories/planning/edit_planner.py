@@ -22,15 +22,16 @@ Basic version of the narrative structure of section 6:
    `detail` and `transition` clips keep their ordinary durations;
 6. a section that runs out of material gives its unused budget to the others, in proportion to
    their shares (first within their ranges, then beyond), never by repeating clips;
-7. clip durations are adjusted within their ranges so that every section, and the whole edit with
-   the dissolves taken into account, lasts what was planned. If the material is not enough the
+7. clip durations are adjusted within their ranges so that every section, and the whole edit,
+   lasts what was planned. If the material is not enough the
    video is shorter and the report says why.
 
 `--structure chronological` drops the sections: one chronological selection over the whole vacation.
 `plan_random` is the random baseline of the evaluation: the same sections and durations, filled by chance.
 
-The plan is written as schema 4 (`UI-SPEC.md`, section 8): ids, `origin: planner`, the dissolve of each
-clip as an effect and the fade from black and to black as effects of the first and last clip. The moments
+The plan is written as schema 5 (`UI-SPEC.md`, section 8): ids, `origin: planner`, hard cuts between the
+clips, a fade to black and from black around the Closing, and the fade from black and to black as effects
+of the first and last clip. The moments
 the user deleted in the editor (`excluded`) are never chosen again, and the new plan keeps them. Where the
 segments of a clip have interesting sound (`audio_interesting`, section 5b of `SPEC.md`) the clip gets its
 `audio`: one stretch at full volume, from the first to the last of those segments it shows.
@@ -49,29 +50,24 @@ import numpy as np
 
 from vacation_memories.analysis.technical_analysis import Candidate
 from vacation_memories.planning.edit_plan import (
+    FADE_IN,
+    FADE_OUT,
     PHOTO,
     VIDEO,
     ClipAudio,
     EdgeFades,
     EditPlan,
-    Effect,
     Exclusion,
     OutputSpec,
     PlanElement,
     add_edge_fades,
+    add_fade,
     finalize_timeline,
 )
 from vacation_memories.planning.plan_rules import AUDIO_MIN_RANGE_SECONDS
 from vacation_memories.planning.scene_ranker import RankedCandidate, Ranking
 from vacation_memories.planning.selection_config import SECTIONS, SelectionConfig
-from vacation_memories.planning.transitions import (
-    CUT,
-    DISSOLVE,
-    PLANNER,
-    TransitionRequest,
-    TransitionRules,
-    layout_timeline,
-)
+from vacation_memories.planning.transitions import TransitionRules, layout_timeline
 
 NARRATIVE = "narrative"
 CHRONOLOGICAL = "chronological"
@@ -101,7 +97,6 @@ class Clip:
     max_duration: float
     duration: float
     reason: str
-    transition: TransitionRequest = field(default_factory=TransitionRequest)
     windows: list[RankedCandidate] = field(default_factory=list)  # contiguous segments of the shot, in file order
 
     def __post_init__(self) -> None:
@@ -309,10 +304,10 @@ class _Planner:
         self._drop_misplaced_transitions()
 
         sequence = self._sequence()
-        self._assign_transitions(sequence)
         self._fit(sequence)
         plan = self._build_plan(sequence, assumed_tz)
-        plan, layout = finalize_timeline(plan, self.rules)
+        plan, layout = finalize_timeline(plan)
+        plan = replace(plan, elements=self._closing_fades(plan.elements, sequence))
         plan = replace(plan, elements=add_edge_fades(plan.elements, self.fades, min_seconds=self.rules.min_seconds))
         plan = replace(plan, elements=[self._with_sound(element) for element in plan.elements])
         report = self._report(sequence, plan, layout)
@@ -419,22 +414,12 @@ class _Planner:
         low, high, preferred = found
         return Clip(item, section.name, low, high, preferred, reason)
 
-    def _dissolve(self, section: str, duration: float) -> float:
-        """The dissolve expected into a clip of `duration` seconds (the Opening is cut)."""
-        if section == "opening":
-            return 0.0
-        wanted = self.config.closing_dissolve_seconds if section == "closing" else self.rules.default_seconds
-        return min(wanted, self.rules.max_fraction * duration)
-
-    def _contribution(self, section: str, duration: float) -> float:
-        return duration - self._dissolve(section, duration)
-
     def _totals(self, section: Section) -> tuple[float, float, float]:
         """(minimum, preferred, maximum) time the section's clips can fill on the timeline."""
         sums = [0.0, 0.0, 0.0]
         for clip in section.clips:
             for number, duration in enumerate((clip.min_duration, clip.preferred, clip.max_duration)):
-                sums[number] += self._contribution(section.name, duration)
+                sums[number] += duration
         return sums[0], sums[1], sums[2]
 
     # --- choosing ---------------------------------------------------------------------------------
@@ -459,11 +444,11 @@ class _Planner:
     def _fits(self, clip: Clip, section: Section, totals: tuple[float, float, float]) -> bool:
         """The clip can be squeezed into the remaining budget, and the section still needs time."""
         low, preferred, high = totals
-        if low + self._contribution(section.name, clip.min_duration) > section.budget + _EPSILON:
+        if low + clip.min_duration > section.budget + _EPSILON:
             return False
         if high < section.budget:
             return True
-        return preferred + self._contribution(section.name, clip.preferred) / 2 <= section.budget
+        return preferred + clip.preferred / 2 <= section.budget
 
     def _allowed(self, clip: Clip) -> str | None:
         """Rules that do not depend on the position: file cap, transition cap, weak transitions."""
@@ -637,8 +622,8 @@ class _Planner:
         added = high - shot.max_duration
         if self.file_seconds[path] + added > self.file_cap + _EPSILON:
             return False
-        minimum = self._totals(section)[0] - self._contribution(section.name, shot.min_duration)
-        if minimum + self._contribution(section.name, low) > section.budget + _EPSILON:
+        minimum = self._totals(section)[0] - shot.min_duration
+        if minimum + low > section.budget + _EPSILON:
             return False
         shot.windows = windows
         shot.min_duration, shot.max_duration, shot.duration = low, high, (low + high) / 2
@@ -760,23 +745,18 @@ class _Planner:
 
     # --- order, transitions and durations -------------------------------------------------------------
 
-    def _assign_transitions(self, sequence: list[Clip]) -> None:
-        default = self.rules.default_seconds
-        for position, clip in enumerate(sequence):
-            if position == 0:
-                clip.transition = TransitionRequest()
-                continue
-            previous = sequence[position - 1]
-            if clip.section == "opening":
-                clip.transition = TransitionRequest(CUT, 0.0)
-            elif clip.section == "closing" and previous.section != "closing":
-                clip.transition = TransitionRequest(DISSOLVE, self.config.closing_dissolve_seconds)
-            else:
-                clip.transition = TransitionRequest(DISSOLVE, default) if default > 0 else TransitionRequest()
+    def _closing_fades(self, elements: list[PlanElement], sequence: list[Clip]) -> list[PlanElement]:
+        """The only transition the planner puts between two clips: to black and from black into the Closing."""
+        wanted = self.config.closing_dissolve_seconds / 2
+        for position in range(1, len(sequence)):
+            if sequence[position].section == "closing" and sequence[position - 1].section != "closing":
+                for index, kind in ((position - 1, FADE_OUT), (position, FADE_IN)):
+                    elements = add_fade(elements, index, kind, wanted, min_seconds=self.rules.min_seconds)
+        return elements
 
     def _layout(self, sequence: list[Clip]):
         frames = [max(1, round(clip.duration * self.fps)) for clip in sequence]
-        return layout_timeline(frames, [clip.transition for clip in sequence], self.fps, self.rules)
+        return layout_timeline(frames, self.fps)
 
     def _section_spans(self, sequence: list[Clip]) -> list[tuple[Section, list[int]]]:
         spans, start = [], 0
@@ -818,8 +798,7 @@ class _Planner:
 
     def _build_plan(self, sequence: list[Clip], assumed_tz: str | None) -> EditPlan:
         elements = []
-        effect_count = 0
-        for position, clip in enumerate(sequence):
+        for clip in sequence:
             item = clip.item
             candidate = item.candidate
             start = end = None
@@ -844,13 +823,9 @@ class _Planner:
                 "narrative_score": round(item.narrative_score, 4),
                 "components": item.components,
             }
-            effects = ()
-            if position and clip.transition.type == DISSOLVE and clip.transition.duration > 0:
-                effect_count += 1
-                effects = (Effect(f"fx-{effect_count}", DISSOLVE, 0.0, clip.transition.duration, PLANNER),)
             elements.append(PlanElement(
                 source=candidate.rel_path.as_posix(), kind=candidate.kind, duration=round(duration, 6),
-                start=start, end=end, effects=effects, score=score,
+                start=start, end=end, score=score,
                 moment_type=item.moment_type, category=item.category, section=clip.section,
                 description=item.ai.description if item.ai else None, reason=reason,
                 captured_at=item.captured_at.isoformat(timespec="milliseconds"), date_source=item.date_source,

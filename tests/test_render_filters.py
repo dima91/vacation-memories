@@ -149,30 +149,17 @@ def test_photo_graph_zooms_out_for_alternate_photos_and_caps_the_canvas():
 
 
 def test_block_graph_of_cuts_is_a_concat():
-    graph = block_graph([BlockItem(30, 0), BlockItem(30, 0), BlockItem(30, 0)], FPS)
+    graph = block_graph([BlockItem(30), BlockItem(30), BlockItem(30)], FPS)
     assert graph == "[0:v][1:v][2:v]concat=n=3:v=1:a=0[joined];[joined]format=yuv420p,setsar=1[vout]"
 
 
-def test_block_graph_of_dissolves_is_an_xfade_chain_with_exact_offsets():
-    graph = block_graph([BlockItem(60, 0), BlockItem(60, 15), BlockItem(30, 9)], FPS)
-    first, second, tail = graph.split(";")
-    assert first == "[0:v][1:v]xfade=transition=fade:duration=0.5:offset=1.491667[r0x1]"  # (60-15-0.25)/30
-    assert second == "[r0x1][2:v]xfade=transition=fade:duration=0.3:offset=3.191667[r0x2]"  # (105-9-0.25)/30: 105 frames are left after the first dissolve
-    assert tail == "[r0x2]format=yuv420p,setsar=1[vout]"
-
-
-def test_block_graph_never_feeds_a_concat_into_an_xfade():
-    graph = block_graph([BlockItem(60, 0), BlockItem(60, 15), BlockItem(60, 0), BlockItem(60, 15)], FPS)
-    assert graph.count("concat") == 1 and graph.index("concat") > graph.rindex("xfade")
-
-
 def test_block_graph_output_filters():
-    graph = block_graph([BlockItem(150, 0)], FPS, output_filters="format=nv12,hwupload")
+    graph = block_graph([BlockItem(150)], FPS, output_filters="format=nv12,hwupload")
     assert graph == "[0:v]format=yuv420p,setsar=1,format=nv12,hwupload[vout]"
 
 
 def test_a_fade_in_and_a_fade_out_are_frame_exact_fades_of_their_clip():
-    items = [BlockItem(150, 0, (ClipFade(FADE_IN, 0, 30), ClipFade(FADE_OUT, 105, 45))), BlockItem(60, 0)]
+    items = [BlockItem(150, (ClipFade(FADE_IN, 0, 30), ClipFade(FADE_OUT, 105, 45))), BlockItem(60)]
     first, second, joined, tail = block_graph(items, FPS).split(";")
     assert first == "[0:v]fade=t=in:s=0:n=30[e0_0]"
     assert second == "[e0_0]fade=t=out:s=105:n=45[e0]"
@@ -181,19 +168,13 @@ def test_a_fade_in_and_a_fade_out_are_frame_exact_fades_of_their_clip():
 
 
 def test_a_dip_fades_out_one_copy_and_in_another_and_switches_between_them_at_the_bottom():
-    graph = block_graph([BlockItem(90, 0, (ClipFade(DIP, 30, 20),))], FPS)
+    graph = block_graph([BlockItem(90, (ClipFade(DIP, 30, 20),))], FPS)
     assert graph.split(";")[:4] == [
         "[0:v]split=2[e0_0a][e0_0b]",
         "[e0_0a]fade=t=out:s=30:n=10[e0_0ao]",
         "[e0_0b]fade=t=in:s=40:n=10[e0_0bo]",
         "[e0_0ao][e0_0bo]overlay=enable='gte(n,40)':format=yuv420[e0]",
     ]
-
-
-def test_fades_of_a_clip_in_a_dissolve_feed_the_xfade():
-    items = [BlockItem(60, 0, (ClipFade(FADE_IN, 0, 15),)), BlockItem(60, 15, (ClipFade(FADE_OUT, 30, 30),))]
-    graph = block_graph(items, FPS)
-    assert "[e0][e1]xfade=transition=fade:duration=0.5:offset=1.491667[r0x1]" in graph
 
 
 def test_silent_audio_graph():
@@ -312,7 +293,7 @@ class RecordingRunner:
 def final_command(tmp_path, **clips):
     runner = RecordingRunner()
     assembler = Assembler(runner=runner, config=CONFIG, fps=FPS, ffmpeg_version="5.1.9", threads=None)
-    assembler.render_final([tmp_path / "a.mp4"], [BlockItem(60, 0)], tmp_path / "out.mp4",
+    assembler.render_final([tmp_path / "a.mp4"], [BlockItem(60)], tmp_path / "out.mp4",
                            software_encoder("fast", 20), None, MusicFades(1.0, 3.0), **clips)
     (command,) = runner.commands
     return command
@@ -321,7 +302,7 @@ def final_command(tmp_path, **clips):
 def test_render_final_without_clips_runs_the_same_command(tmp_path):
     command = final_command(tmp_path)
     silence = audio_graph(duration=2.0, sample_rate=48000, fade_in=1.0, fade_out=3.0, music_inputs=[], crossfade=0.0)
-    expected = block_graph([BlockItem(60, 0)], FPS) + ";" + silence
+    expected = block_graph([BlockItem(60)], FPS) + ";" + silence
     assert command[command.index("-filter_complex") + 1] == expected
     assert "f32le" not in command and command.count("-i") == 1
     assert command == final_command(tmp_path, clips=None)

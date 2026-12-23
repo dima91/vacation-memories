@@ -142,7 +142,7 @@ class TestAnalysisAndPlanJob:
     def test_the_plan_comes_with_its_revision_and_limits(self, editor, trip):
         status, _, body = editor.client.get(f"/api/projects/{trip}/plan")
         plan = body["plan"]
-        assert status == 200 and plan["schema_version"] == 4 and len(body["revision"]) == 16
+        assert status == 200 and plan["schema_version"] == 5 and len(body["revision"]) == 16
         assert set(body["limits"]["elements"]) == {element["id"] for element in plan["elements"]}
         assert body["duration"] == pytest.approx(plan["planned_duration"], abs=0.1)
 
@@ -155,7 +155,7 @@ class TestAnalysisAndPlanJob:
                      if moment["status"] == "selected"}
         assert selected == {element["id"] for element in plan["plan"]["elements"]}
         assert len(catalog["photos"]) == 10 and len(catalog["videos"]) == 1
-        assert {item["type"] for item in catalog["transitions"]} == {"fade_in", "fade_out", "dissolve", "dip"}
+        assert {item["type"] for item in catalog["transitions"]} == {"fade_in", "fade_out", "dip"}
         assert [track["file"] for track in catalog["music"]["tracks"]] == ["album/tone.wav"]
 
 
@@ -208,7 +208,7 @@ class TestSavingThePlan:
         clip = {"id": "user-1", "origin": "user", "source": catalog["videos"][0]["source"], "type": "video",
                 "start": 0.0, "end": 2.0, "duration": 2.0, "effects": [],
                 "audio": {"start": 0.0, "end": 2.0, "volume": 0.5, "fade_in": 0.2, "fade_out": 0.3, "origin": "user"}}
-        index = len(plan["elements"])  # at the end: a short clip in the middle would shrink the planner's dissolves
+        index = len(plan["elements"])
         plan["elements"].append(clip)
         status, _, saved = editor.client.put(f"/api/projects/{trip}/plan", plan, {"If-Match": current["revision"]})
         assert status == 200, saved
@@ -251,13 +251,15 @@ class TestPlansOfTheCli:
         path = work / "projects" / project / "edit_plan.json"
         path.write_text(json.dumps(plan))
         status, _, body = editor.client.get(f"/api/projects/{project}/plan")
-        assert status == 200 and body["plan"]["schema_version"] == 4
-        # the dissolve is stored in the incoming clip, and the global fade to black is an effect of the last one
-        assert [effect["type"] for effect in body["plan"]["elements"][1]["effects"]] == ["dissolve", "fade_out"]
-        assert body["duration"] == pytest.approx(7.5, abs=0.1)
+        assert status == 200 and body["plan"]["schema_version"] == 5
+        # the dissolve becomes a fade out of the first clip and a fade in of the second; the video grows by it
+        elements = body["plan"]["elements"]
+        assert sorted(effect["type"] for effect in elements[0]["effects"]) == ["fade_in", "fade_out"]
+        assert sorted(effect["type"] for effect in elements[1]["effects"]) == ["fade_in", "fade_out"]
+        assert body["duration"] == pytest.approx(8.0, abs=0.1)
         status, _, saved = editor.client.put(f"/api/projects/{project}/plan", body["plan"],
                                              {"If-Match": body["revision"]})
-        assert status == 200 and json.loads(path.read_text())["schema_version"] == 4
+        assert status == 200 and json.loads(path.read_text())["schema_version"] == 5
 
     def test_a_plan_on_disk_that_is_not_valid_says_so(self, editor, world):
         _, work, _ = world

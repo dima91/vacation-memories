@@ -1,14 +1,13 @@
 """The effects of the clips (`fade_in`, `fade_out`, `dip`), brought inside the limits of the timeline.
 
-The dissolves are laid out by `transitions.layout_timeline`, the shared function. What is left are the
+The clips are laid out by `transitions.layout_timeline`, the shared function. The effects are the
 fades to and from black, which the editor and a hand-edited plan may put on any clip. They are applied
 as written when they fit, and otherwise reduced, with a note that the renderer logs and writes into the
-report (decision D3 of `UI-SPEC.md`):
+report (decision D16 of `UI-SPEC.md`):
 
 - a `fade_in` starts at the start of the clip and a `fade_out` ends at its end (D1: an effect that is
   elsewhere snaps to the edge), a `dip` can be anywhere;
-- no effect leaves the clip or overlaps another effect of it, or the dissolve into or out of the clip,
-  which the layout has already fixed;
+- no effect leaves the clip or overlaps another effect of it;
 - an effect shorter than the minimum duration (0.2 s) is left out.
 
 All of it is in whole frames, like the layout, so the fades do not depend on timestamps.
@@ -19,7 +18,7 @@ from dataclasses import dataclass, field, replace
 from fractions import Fraction
 
 from vacation_memories.planning.edit_plan import DIP, FADE_IN, FADE_OUT, PlanElement
-from vacation_memories.planning.transitions import DISSOLVE, Layout, TransitionRules
+from vacation_memories.planning.transitions import Layout, TransitionRules
 from vacation_memories.rendering.render_filters import ClipFade
 
 _EPSILON = 1e-6
@@ -69,17 +68,11 @@ def resolve_effects(elements: list[PlanElement], layout: Layout, rules: Transiti
     """The fades of every clip of `layout` (`elements` are the clips that were rendered, in order)."""
     fps = layout.fps
     result = EffectsResult([])
-    for index, (element, placement) in enumerate(zip(elements, layout.placements)):
+    for element, placement in zip(elements, layout.placements):
         frames = placement.frames
         taken: list[Interval] = []
-        if placement.dissolve_frames:
-            taken.append((0, placement.dissolve_frames))
-        following = layout.placements[index + 1].dissolve_frames if index + 1 < len(elements) else 0
-        if following:
-            taken.append((frames - following, frames))
         fades = []
-        wanted = sorted((effect for effect in element.effects if effect.type != DISSOLVE),
-                        key=lambda effect: (_ORDER[effect.type], effect.offset))
+        wanted = sorted(element.effects, key=lambda effect: (_ORDER[effect.type], effect.offset))
         for effect in wanted:
             fade, note = _place(effect, frames, taken, fps, rules)
             if note:
@@ -120,7 +113,7 @@ def _place(effect, frames: int, taken: list[Interval], fps: Fraction, rules: Tra
 
     granted = end - start
     if granted < wanted:
-        notes.append("overlaps another effect or a dissolve" if granted <= 0 else "reduced to the free space of the clip")
+        notes.append("overlaps another effect" if granted <= 0 else "reduced to the free space of the clip")
     if granted / fps < rules.min_seconds - _EPSILON:
         notes.append(f"left out: below the minimum of {rules.min_seconds:g} s")
         granted = 0

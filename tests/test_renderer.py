@@ -173,83 +173,33 @@ def test_small_sources_are_scaled_up_and_the_user_is_told(media, tmp_path, caplo
 # --- transitions --------------------------------------------------------------------------------
 
 
-def test_dissolve_middle_frame_is_a_mix_of_the_two_colors(media, tmp_path):
-    plan = make_plan([video_element("red4.mp4", 0, 4), video_element("blue4.mp4", 0, 4, dissolve=1.0)])
-    result = render(plan, media, tmp_path)
-    assert result.ok
-    assert close(color_at(result.output, 2.9), PURE_RED) and close(color_at(result.output, 4.1), PURE_BLUE)
-    mix = color_at(result.output, 3.5)  # the dissolve covers 3.0 s - 4.0 s
-    assert close(mix, (128, 0, 128), 45), mix
-    assert mix[0] > 60 and mix[2] > 60  # neither color has taken over
-    assert probe_file(result.output).format_duration == pytest.approx(7.0, abs=0.1)
-
-
 def test_a_cut_switches_color_between_two_consecutive_frames(media, tmp_path):
     result = render(make_plan([video_element("red.mp4", 0, 2), video_element("blue.mp4", 0, 2)]), media, tmp_path)
     assert close(color_at(result.output, 1.95), PURE_RED) and close(color_at(result.output, 2.05), PURE_BLUE)
 
 
-def test_very_short_clip_gets_the_dissolve_reduced_to_a_quarter(media, tmp_path):
-    plan = make_plan([video_element("yellow12.mp4", 0, 1.2), video_element("blue12.mp4", 0, 1.2, dissolve=0.8)])
-    result = render(plan, media, tmp_path)
-    assert result.ok
-    assert probe_file(result.output).format_duration == pytest.approx(1.2 + 1.2 - 0.3, abs=0.07)  # 25% of 1.2 s
-    [adjusted] = result.report["transitions"]["adjusted"]
-    assert adjusted["requested"] == {"type": "dissolve", "duration": 0.8}
-    assert adjusted["effective"] == {"type": "dissolve", "duration": pytest.approx(0.3)}
-    assert "reduced from 0.8 s to 0.30 s" in adjusted["reason"]
-
-
-def test_dissolve_below_the_threshold_becomes_a_cut(media, tmp_path, caplog):
-    plan = make_plan([video_element("red07.mp4", 0, 0.7), video_element("blue.mp4", 0, 2, dissolve=0.8)])
-    with caplog.at_level("WARNING"):
-        result = render(plan, media, tmp_path)
-    assert result.ok and result.report["transitions"] == {
-        "dissolves": 0, "cuts": 1,
-        "adjusted": [{
-            "source": "blue.mp4", "requested": {"type": "dissolve", "duration": 0.8},
-            "effective": {"type": "cut", "duration": 0.0},
-            "reason": result.report["transitions"]["adjusted"][0]["reason"],
-        }],
-    }
-    assert "turned into a cut" in caplog.text
-    assert probe_file(result.output).format_duration == pytest.approx(0.7 + 2.0, abs=0.07)  # nothing overlapped
-
-
-def test_hand_written_transition_beyond_the_limits_is_reduced_with_a_warning(media, tmp_path, caplog):
-    plan = make_plan([video_element("red4.mp4", 0, 4), video_element("blue4.mp4", 0, 4, dissolve=3.0)])
-    with caplog.at_level("WARNING"):
-        result = render(plan, media, tmp_path)
-    assert "blue4.mp4: dissolve reduced from 3 s to 1.00 s" in caplog.text
-    assert result.report["transitions"]["adjusted"][0]["effective"]["duration"] == pytest.approx(1.0)
-    assert probe_file(result.output).format_duration == pytest.approx(7.0, abs=0.07)
-    assert any("dissolve reduced" in w for w in result.report["warnings"])
-
-
-def test_timeline_duration_is_the_sum_of_the_clips_minus_the_dissolves(media, tmp_path):
+def test_timeline_duration_is_the_sum_of_the_clips(media, tmp_path):
     plan = make_plan([
         video_element("red4.mp4", 0, 4),
-        video_element("blue4.mp4", 0, 4, dissolve=0.8),
-        video_element("green4.mp4", 0, 4, dissolve=0.5),
+        video_element("blue4.mp4", 0, 4, effects=(Effect("fi", FADE_IN, 0.0, 0.8), Effect("fo", FADE_OUT, 3.2, 0.8))),
+        video_element("green4.mp4", 0, 4),
         photo_element("photo.jpg", 3.0),
     ])
     result = render(plan, media, tmp_path)
-    expected = 4 + 4 + 4 + 3 - 0.8 - 0.5
-    assert result.report["planned_duration"] == pytest.approx(expected, abs=0.04)
-    assert probe_file(result.output).format_duration == pytest.approx(expected, abs=0.07)
-    assert result.report["transitions"]["dissolves"] == 2 and result.report["transitions"]["cuts"] == 1
+    assert result.report["planned_duration"] == pytest.approx(15, abs=0.04)
+    assert probe_file(result.output).format_duration == pytest.approx(15, abs=0.07)
 
 
 def test_destination_timestamps_match_the_video(media, tmp_path):
     from vacation_memories.planning.edit_plan import finalize_timeline
 
     plan, layout = finalize_timeline(make_plan([
-        video_element("red4.mp4", 0, 4), video_element("blue4.mp4", 0, 4, dissolve=1.0), video_element("green4.mp4", 0, 4),
+        video_element("red4.mp4", 0, 4), video_element("blue4.mp4", 0, 4), video_element("green4.mp4", 0, 4),
     ]))
     result = render(plan, media, tmp_path)
-    assert [e.timestamp for e in plan.elements] == pytest.approx([0.0, 3.0, 7.0])
-    assert close(color_at(result.output, 2.9), PURE_RED) and close(color_at(result.output, 4.1), PURE_BLUE)
-    assert close(color_at(result.output, 6.9), PURE_BLUE) and close(color_at(result.output, 7.1), (0, 255, 0))
+    assert [e.timestamp for e in plan.elements] == pytest.approx([0.0, 4.0, 8.0])
+    assert close(color_at(result.output, 3.9), PURE_RED) and close(color_at(result.output, 4.1), PURE_BLUE)
+    assert close(color_at(result.output, 7.9), PURE_BLUE) and close(color_at(result.output, 8.1), (0, 255, 0))
     assert probe_file(result.output).format_duration == pytest.approx(plan.planned_duration, abs=0.07)
 
 
@@ -448,16 +398,15 @@ def test_a_defective_segment_is_regenerated_then_skipped_and_the_render_goes_on(
     # The plan asks for 6 s of a 2 s clip: the segment is short, so it never conforms.
     plan = make_plan([
         video_element("red4.mp4", 0, 4),
-        video_element("red.mp4", 0, 6, dissolve=0.8),
-        video_element("blue4.mp4", 0, 4, dissolve=0.8),
+        video_element("red.mp4", 0, 6),
+        video_element("blue4.mp4", 0, 4),
     ])
     with caplog.at_level("WARNING"):
         result = render(plan, media, tmp_path)
     assert result.ok
     assert "regenerating with conservative parameters" in caplog.text and "skipping red.mp4" in caplog.text
     assert result.report["segments"]["skipped"][0]["source"] == "red.mp4"
-    # The adjacent transition is recalculated between the clips that are left.
-    assert probe_file(result.output).format_duration == pytest.approx(4 + 4 - 0.8, abs=0.07)
+    assert probe_file(result.output).format_duration == pytest.approx(4 + 4, abs=0.07)
     assert close(color_at(result.output, 2.0), PURE_RED) and close(color_at(result.output, 5.0), PURE_BLUE)
 
 
@@ -677,27 +626,25 @@ def test_a_variable_frame_rate_source_is_scanned_once_per_render(media, tmp_path
     assert len(scans) == 1
 
 
-def test_long_timelines_are_assembled_in_blocks_split_at_cuts(media, tmp_path):
+def test_long_timelines_are_assembled_in_blocks(media, tmp_path):
     names = ["red.mp4", "blue.mp4", "halves.mp4", "red.mp4", "blue.mp4", "halves.mp4", "red.mp4"]
-    plan = make_plan([video_element(n, 0, 2, dissolve=0.0 if i in (3, 5) else 0.5) for i, n in enumerate(names)])
+    plan = make_plan([video_element(n, 0, 2) for n in names])
     result = render(plan, media, tmp_path, block_size=3)
-    assert result.ok and result.report["blocks"] == [3, 2, 2]  # blocks end at the cuts into clips 3 and 5
-    # clips 0-2 joined by 2 dissolves, 3-4 by 1, 5-6 by 1; 7*2 s minus 4 dissolves of 0.5 s
-    assert probe_file(result.output).format_duration == pytest.approx(14 - 2.0, abs=0.1)
+    assert result.ok and result.report["blocks"] == [3, 3, 1]
+    assert probe_file(result.output).format_duration == pytest.approx(14, abs=0.1)
     assert list((tmp_path / "work" / "tmp").iterdir()) == []
 
 
-def test_a_block_boundary_inside_a_run_of_dissolves_keeps_the_dissolve(media, tmp_path):
+def test_the_fades_of_a_clip_at_a_block_boundary_are_kept(media, tmp_path):
     names = ["red4.mp4", "blue4.mp4", "red4.mp4", "blue4.mp4", "red4.mp4"]
-    plan = make_plan([video_element(n, 0, 4, dissolve=1.0 if i else 0.0) for i, n in enumerate(names)])
+    fades = {1: (Effect("o", FADE_OUT, 3.0, 1.0),), 2: (Effect("i", FADE_IN, 0.0, 1.0),)}
+    plan = make_plan([video_element(n, 0, 4, effects=fades.get(i, ())) for i, n in enumerate(names)])
     whole = render(plan, media, tmp_path, name="whole.mp4")
     split = render(plan, media, tmp_path, name="split.mp4", block_size=3)
-    assert split.ok and split.report["blocks"] == [3, 2] and split.report["transitions"]["dissolves"] == 4
-    assert probe_file(split.output).format_duration == pytest.approx(20 - 4.0, abs=0.1)
+    assert split.ok and split.report["blocks"] == [3, 2]
+    assert probe_file(split.output).format_duration == pytest.approx(20, abs=0.1)
     assert frames_of(split.output) == frames_of(whole.output)
-    halfway = color_at(split.output, 9.5)  # the dissolve from the third clip into the fourth, across the blocks
-    assert close(halfway, color_at(whole.output, 9.5), 8)
-    assert not close(halfway, PURE_RED) and not close(halfway, PURE_BLUE)
+    assert sum(color_at(split.output, 8.0)) < 60  # the seam between the fade out and the fade in is black
 
 
 def test_blocks_and_a_single_pass_give_the_same_picture(media, tmp_path):
@@ -754,9 +701,9 @@ def test_missing_ffmpeg_features_are_a_requirements_error(media, tmp_path):
     with pytest.raises(RenderError, match="libx264") as error:
         render_plan(make_plan([video_element("red.mp4", 0, 2)]), input_dir=media, workdir=tmp_path, output=tmp_path / "o.mp4", ffmpeg=no_x264)
     assert error.value.exit_code == exit_codes.REQUIREMENTS
-    no_xfade = type(info)(info.ffmpeg_version, info.ffprobe_version, info.encoders, info.filters - {"xfade"}, (), ())
-    with pytest.raises(RenderError, match="filter xfade"):
-        render_plan(make_plan([video_element("red.mp4", 0, 2)]), input_dir=media, workdir=tmp_path, output=tmp_path / "o.mp4", ffmpeg=no_xfade)
+    no_zoompan = type(info)(info.ffmpeg_version, info.ffprobe_version, info.encoders, info.filters - {"zoompan"}, (), ())
+    with pytest.raises(RenderError, match="filter zoompan"):
+        render_plan(make_plan([video_element("red.mp4", 0, 2)]), input_dir=media, workdir=tmp_path, output=tmp_path / "o.mp4", ffmpeg=no_zoompan)
 
 
 def test_status_file_follows_the_phases(media, tmp_path):
@@ -784,24 +731,22 @@ def test_status_file_follows_the_phases(media, tmp_path):
 
 
 def test_the_duration_of_the_editor_is_the_one_the_renderer_builds(media, tmp_path):
-    """`plan_rules.plan_duration` and the renderer share the layout, also for a dissolve of the user (D2, D3)."""
+    """`plan_rules.plan_duration` and the renderer share the layout: the clips one after the other (D16)."""
     from vacation_memories.planning.edit_plan import VIDEO, Effect, PlanElement
     from vacation_memories.planning.plan_rules import plan_duration
-    from vacation_memories.planning.transitions import DISSOLVE, USER
 
     blue = PlanElement(source="blue4.mp4", kind=VIDEO, duration=4.0, start=0.0, end=4.0,
-                       effects=(Effect("u1", DISSOLVE, 0.0, 1.5, USER),))  # beyond a quarter of the 4 s clips
-    plan = make_plan([video_element("red4.mp4", 0, 4), blue, video_element("green4.mp4", 0, 4, dissolve=0.8)])
-    expected = plan_duration(plan, NO_FADES.rules)
-    assert expected == pytest.approx(12 - 1.5 - 0.8)
+                       effects=(Effect("u1", FADE_IN, 0.0, 1.5, "user"),))
+    plan = make_plan([video_element("red4.mp4", 0, 4), blue, video_element("green4.mp4", 0, 4)])
+    expected = plan_duration(plan)
+    assert expected == pytest.approx(12)
 
     result = render(plan, media, tmp_path)
     assert result.ok
     assert result.report["planned_duration"] == pytest.approx(expected, abs=1e-3)
     assert result.report["obtained_duration"] == pytest.approx(expected, abs=0.1)
-    assert result.report["transitions"]["adjusted"] == []  # nothing was reduced: the user's dissolve is allowed
-    middle = color_at(result.output, 2.5 + 1.5 / 2)  # the middle of the dissolve into the blue clip
-    assert not close(middle, PURE_RED, 40) and not close(middle, PURE_BLUE, 40)
+    assert result.report["effects"]["adjusted"] == []
+    assert not close(color_at(result.output, 4.4), PURE_BLUE, 40)  # still fading in from black
 
 
 def test_a_schema_2_plan_with_effects_exclusions_and_music_renders_like_one_without(media, tmp_path):
@@ -816,7 +761,7 @@ def test_a_schema_2_plan_with_effects_exclusions_and_music_renders_like_one_with
     )
     from vacation_memories.planning.plan_rules import plan_duration
 
-    bare = make_plan([video_element("red.mp4", 0, 2), video_element("blue.mp4", 0, 2, dissolve=0.4)])
+    bare = make_plan([video_element("red.mp4", 0, 2), video_element("blue.mp4", 0, 2)])
     first, second = bare.elements
     decorated = EditPlan(
         OutputSpec(320, 180, 30.0),
@@ -826,7 +771,7 @@ def test_a_schema_2_plan_with_effects_exclusions_and_music_renders_like_one_with
         excluded=(Exclusion("gone.jpg"),),
         music=MusicPlan((MusicTrack("long.wav", (MusicPart(0, 5, False, 1.0, 1.0),)),), 1.0),
     )
-    assert plan_duration(decorated, NO_FADES.rules) == plan_duration(bare, NO_FADES.rules)
+    assert plan_duration(decorated) == plan_duration(bare)
     result = render(decorated, media, tmp_path, music_dir=media)
-    assert result.ok and result.report["planned_duration"] == pytest.approx(3.6, abs=1e-3)
+    assert result.ok and result.report["planned_duration"] == pytest.approx(4.0, abs=1e-3)
     assert result.report["music"]["mode"] == "plan"  # the plan's music block is what plays

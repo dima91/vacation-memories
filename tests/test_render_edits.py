@@ -135,25 +135,6 @@ def test_the_effects_are_applied_when_the_timeline_is_assembled_in_blocks(media,
     assert close(color_at(result.output, 4.4), PURE_BLUE) and close(color_at(result.output, 10.0), PURE_GREEN)
 
 
-def test_a_dip_beside_a_dissolve_is_reduced_to_the_free_space_and_the_report_says_so(media, tmp_path, caplog):
-    blue = video_element("blue4.mp4", 0, 4, dissolve=0.8)
-    plan = make_plan([clip("red4.mp4", fx(DIP, 2.5, 1.5, "fx-dip")), blue])
-    with caplog.at_level("WARNING"):
-        result = render(plan, media, tmp_path)
-    assert result.ok and "fx-dip" in caplog.text
-    [adjusted] = result.report["effects"]["adjusted"]
-    assert adjusted["id"] == "fx-dip" and adjusted["requested"] == {"offset": 2.5, "duration": 1.5}
-    assert adjusted["effective"]["duration"] == pytest.approx(0.7, abs=0.04)
-    assert close(color_at(result.output, 2.4), PURE_RED)
-
-
-def test_a_fade_out_on_a_clip_that_ends_in_a_dissolve_is_left_out(media, tmp_path):
-    blue = video_element("blue4.mp4", 0, 4, dissolve=0.8)
-    result = render(make_plan([clip("red4.mp4", fx(FADE_OUT, 2.5, 1.5, "fx-out")), blue]), media, tmp_path)
-    assert result.ok and result.report["effects"]["adjusted"][0]["effective"] is None
-    assert close(color_at(result.output, 3.0), PURE_RED)
-
-
 def test_an_effect_longer_than_its_clip_is_reduced_to_the_clip(media, tmp_path):
     result = render(make_plan([clip("red4.mp4", fx(FADE_IN, 0.0, 10.0, "fx-long"))]), media, tmp_path)
     assert result.ok

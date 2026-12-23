@@ -10,7 +10,7 @@ from collections.abc import Iterable, Sequence
 from pathlib import Path
 
 from vacation_memories.editor.ids import opaque_id
-from vacation_memories.planning.edit_plan import DIP, DISSOLVE, FADE_IN, FADE_OUT, EditPlan
+from vacation_memories.planning.edit_plan import DIP, FADE_IN, FADE_OUT, EditPlan
 from vacation_memories.planning.edit_planner import EXCLUSION_OVERLAP_SECONDS
 
 AUDIO_EXTENSIONS = frozenset({".mp3", ".wav", ".m4a", ".flac", ".ogg", ".opus", ".aac"})
@@ -18,7 +18,7 @@ MAX_TRACKS = 2000
 
 SELECTED, EXCLUDED, DISCARDED, AVAILABLE = "selected", "excluded", "discarded", "available"
 # Where each effect can go (section 8): the interface needs it to offer them and to snap them to the clip.
-_POSITIONS = {FADE_IN: "start", FADE_OUT: "end", DISSOLVE: "start", DIP: "anywhere"}
+_POSITIONS = {FADE_IN: "start", FADE_OUT: "end", DIP: "anywhere"}
 
 
 def file_id(source: str) -> str:

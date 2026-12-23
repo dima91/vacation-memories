@@ -154,10 +154,9 @@ class ClipFade:
 
 @dataclass(frozen=True)
 class BlockItem:
-    """One segment inside a block, the effective dissolve into it (0 = hard cut) and the fades inside it."""
+    """One segment inside a block and the fades inside it."""
 
     frames: int
-    dissolve_frames: int
     fades: tuple[ClipFade, ...] = ()
 
 
@@ -166,7 +165,7 @@ def fade_statements(index: int, fades: tuple[ClipFade, ...]) -> tuple[list[str],
 
     Fades are counted in frames, so they do not depend on timestamps. A `dip` is a fade out of one copy
     of the clip and a fade in of another, shown one after the other (`overlay` with an `enable`
-    window, so no `concat` changes the time base that `xfade` needs).
+    window).
     """
     statements: list[str] = []
     current = f"{index}:v"
@@ -193,12 +192,7 @@ def fade_statements(index: int, fades: tuple[ClipFade, ...]) -> tuple[list[str],
 
 
 def block_graph(items: list[BlockItem], fps: Fraction, out_label: str = "vout", output_filters: str = "") -> str:
-    """Join segments: dissolves with `xfade`, hard cuts with `concat`; the fades of a clip come first.
-
-    A run of segments joined by dissolves becomes one `xfade` chain; the runs are then joined by a
-    single `concat`, so `xfade` never receives the output of `concat` (their time bases differ).
-    Offsets are placed a quarter of a frame early so that rounding cannot move the first blended frame.
-    """
+    """Join the segments with a single `concat`, after the fades of each clip."""
     statements: list[str] = []
     labels = []
     for index, item in enumerate(items):
@@ -206,38 +200,15 @@ def block_graph(items: list[BlockItem], fps: Fraction, out_label: str = "vout", 
         statements += faded
         labels.append(label)
 
-    runs: list[list[int]] = []
-    for index, item in enumerate(items):
-        if index and item.dissolve_frames:
-            runs[-1].append(index)
-        else:
-            runs.append([index])
-
-    run_labels = []
-    for run_number, run in enumerate(runs):
-        current = labels[run[0]]
-        length = items[run[0]].frames
-        for position, index in enumerate(run[1:], start=1):
-            dissolve = items[index].dissolve_frames
-            offset = (length - dissolve - 0.25) / fps
-            label = f"r{run_number}x{position}"
-            statements.append(
-                f"[{current}][{labels[index]}]xfade=transition=fade:duration={seconds_text(float(dissolve / fps))}:"
-                f"offset={seconds_text(float(offset))}[{label}]"
-            )
-            current = label
-            length += items[index].frames - dissolve
-        run_labels.append(current)
-
-    if len(run_labels) > 1:
-        joined = "".join(f"[{label}]" for label in run_labels)
-        statements.append(f"{joined}concat=n={len(run_labels)}:v=1:a=0[joined]")
+    if len(labels) > 1:
+        joined = "".join(f"[{label}]" for label in labels)
+        statements.append(f"{joined}concat=n={len(labels)}:v=1:a=0[joined]")
         last = "joined"
     else:
-        last = run_labels[0]
+        last = labels[0]
 
-    # No `fps` filter here: after `xfade` it drops the last frame, and the inputs are already
-    # on the frame grid (the output encoder still enforces a constant rate).
+    # No `fps` filter here: the inputs are already on the frame grid (the output encoder still
+    # enforces a constant rate).
     tail = "format=yuv420p,setsar=1"
     if output_filters:  # e.g. the upload to the GPU of a hardware encoder
         tail += f",{output_filters}"

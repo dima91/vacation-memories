@@ -223,7 +223,7 @@ class TestRegeneration:
     def test_the_plan_is_written_as_schema_2(self, few, work):
         assert run(few, work, "--no-ai", "--dry-run", "--duration", "20") == exit_codes.OK
         plan = json.loads(self.plan_file(work).read_text())
-        assert plan["schema_version"] == 4 and plan["excluded"] == [] and "music" not in plan
+        assert plan["schema_version"] == 5 and plan["excluded"] == [] and "music" not in plan
         assert all(element["id"] and element["origin"] == "planner" for element in plan["elements"])
 
     def test_a_plan_without_user_edits_is_overwritten_without_a_copy(self, few, work):
@@ -268,7 +268,7 @@ class TestRegeneration:
         }))
         assert run(few, work, "--no-ai", "--dry-run", "--duration", "20") == exit_codes.OK
         assert self.history(work) == []
-        assert json.loads(self.plan_file(work).read_text())["schema_version"] == 4
+        assert json.loads(self.plan_file(work).read_text())["schema_version"] == 5
 
     def test_a_plan_that_cannot_be_read_is_copied_before_it_is_replaced(self, few, work):
         work.mkdir()
@@ -298,7 +298,7 @@ class TestRegeneration:
                           "transition_in": {"type": "dissolve", "duration": 0.5}}],
         }))
         assert run(few, work, "--render-only", "--output", "old.mp4") == exit_codes.OK
-        assert duration_of(work / "old.mp4") == pytest.approx(3 + 3 - 0.5, abs=0.2)
+        assert duration_of(work / "old.mp4") == pytest.approx(3 + 3, abs=0.2)
         assert json.loads(self.plan_file(work).read_text())["schema_version"] == 1  # rendering does not rewrite it
 
 

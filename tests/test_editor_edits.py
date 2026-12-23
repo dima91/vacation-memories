@@ -38,9 +38,9 @@ def media_durations() -> dict[str, float]:
 def test_the_plan_after_the_edits_respects_the_rules(scenario):
     plan = plan_from_dict(scenario["plan"])
     assert check_plan(plan, RULES, media_durations=media_durations(), track_durations=track_durations()) == []
-    finished, _layout = finalize_timeline(plan, RULES)
+    finished, _layout = finalize_timeline(plan)
     assert [element.id for element in finished.elements] == [element["id"] for element in scenario["plan"]["elements"]]
-    assert plan_duration(finished, RULES) == finished.planned_duration
+    assert plan_duration(finished) == finished.planned_duration
     limits = plan_limits(finished, RULES, media_durations=media_durations())
     assert set(limits.elements) == {element.id for element in finished.elements}, "the server has limits for every clip"
 

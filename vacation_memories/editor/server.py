@@ -39,7 +39,6 @@ from vacation_memories.editor.jobs import JobManager
 from vacation_memories.editor.projects import DEFAULT_NAME, Project, Projects, revision_of, valid_video_name
 from vacation_memories.planning.edit_plan import (
     DIP,
-    DISSOLVE,
     FADE_IN,
     FADE_OUT,
     VIDEO,
@@ -280,7 +279,7 @@ class EditorApp:
     def _plan_document(self, project: Project, plan: EditPlan, revision: str) -> dict:
         durations = self._media_durations(project)
         limits = plan_limits(plan, self.rules, media_durations=durations)
-        duration = plan_duration(plan, self.rules)
+        duration = plan_duration(plan)
         # What names an element in a URL: the preview of its clip and the thumbnail of its file (opaque ids, section 9).
         refs = {element.id: {"clip": opaque_id(element.id), "media": file_id(element.source)} for element in plan.elements}
         return {"revision": revision, "plan": plan.to_dict(), "limits": limits.to_dict(), "duration": duration,
@@ -332,7 +331,7 @@ class EditorApp:
                 first = violations[0]
                 raise bad_request("invalid_plan", str(first), field=first.path,
                                   violations=[{"field": item.path, "message": item.message} for item in violations])
-            plan, _layout = finalize_timeline(plan, self.rules)
+            plan, _layout = finalize_timeline(plan)
             if overwrite:
                 back_up_plan(project.plan_path)
             save_plan(plan, project.plan_path)
@@ -349,7 +348,7 @@ class EditorApp:
             plan = None
         settings = self.settings
         defaults = {FADE_IN: settings.fade_in_seconds, FADE_OUT: settings.fade_out_seconds,
-                    DISSOLVE: self.rules.default_seconds, DIP: self.rules.default_seconds}
+                    DIP: self.rules.default_seconds}
         library = transition_library(defaults, self.rules.min_seconds)
         catalog = build_catalog(document, plan, music_tracks(self.projects.music_root), library)
         catalog["revision"] = None if plan is None else revision_of(project.plan_path.read_bytes())

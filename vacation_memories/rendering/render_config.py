@@ -41,7 +41,7 @@ class RenderConfig:
     clip_audio_duck_ramp_seconds: float = 0.5
     clip_audio_edge_seconds: float = 0.1  # shortest fade at both ends of a clip's sound
     clip_audio_limit: float = 0.95  # of the limiter on the mix: a volume above 1 plus the music could clip
-    video_timescale: int = 90000  # the same time base for every segment (xfade needs it)
+    video_timescale: int = 90000  # the same time base for every segment
 
     # Preview (section "Resolution and format")
     preview_short_side: int = 540
@@ -61,7 +61,6 @@ class RenderConfig:
         return cls(
             rules=TransitionRules(
                 default_seconds=settings.transition_duration,
-                max_fraction=settings.transition_max_fraction,
                 min_seconds=settings.transition_min_duration,
             ),
             fade_in_seconds=settings.fade_in_seconds,

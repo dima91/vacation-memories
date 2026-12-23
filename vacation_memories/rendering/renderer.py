@@ -23,7 +23,7 @@ import shutil
 import tempfile
 import threading
 import time
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from vacation_memories.core import exit_codes
@@ -255,14 +255,10 @@ def _render(plan, input_dir, workdir, output, options, ffmpeg, controller, statu
         for result in results:
             warnings.extend(result.warnings)
 
-        # Timeline of the surviving clips: the shared layout function, with the plan's transitions.
+        # Timeline of the surviving clips: the shared layout function.
         elements = [element for element, _ in usable]
-        frames = [result.frames for _, result in usable]
-        requests = [element.transition_in for element in elements]
-        layout = layout_timeline(frames, requests, fps, config.rules)
-        blocks = split_blocks(layout, options.block_size)
-        for placement in layout.adjusted():
-            warn(f"{elements[placement.index].source}: {placement.note}")
+        layout = layout_timeline([result.frames for _, result in usable], fps)
+        blocks = split_blocks(len(elements), options.block_size)
         effects = resolve_effects(elements, layout, config.rules)
         for note in effects.adjusted:
             warn(str(note))
@@ -290,7 +286,7 @@ def _render(plan, input_dir, workdir, output, options, ffmpeg, controller, statu
             threads=(threads or 0) * max(1, options.jobs) or None,
         )
         paths = [result.path for _, result in usable]
-        items = [BlockItem(p.frames, p.dissolve_frames, fade) for p, fade in zip(layout.placements, effects.fades)]
+        items = [BlockItem(p.frames, fade) for p, fade in zip(layout.placements, effects.fades)]
 
         partial.unlink(missing_ok=True)
         try:
@@ -303,8 +299,7 @@ def _render(plan, input_dir, workdir, output, options, ffmpeg, controller, statu
                     assembler, blocks, paths, items, work, options, controller, progress
                 )
                 progress.phase("encoding the video", 1)
-                # The blocks are joined like segments: a dissolve into the first clip of a block is made here.
-                whole = [BlockItem(_block_frames(items[b.start : b.stop]), items[b.start].dissolve_frames) for b in blocks]
+                whole = [BlockItem(sum(item.frames for item in items[b.start : b.stop])) for b in blocks]
                 assembler.render_final(block_files, whole, partial, encoder, music, audio_fades, sound)
                 progress.advance()
 
@@ -369,17 +364,12 @@ def _sound_of_clips(
 
 
 def _covered(pieces) -> int:
-    """Samples under at least one piece (two overlap across a dissolve)."""
+    """Samples under at least one piece (the sound of two neighbour clips can overlap)."""
     total, reached = 0, 0
     for start, end in sorted((piece.start, piece.start + len(piece.gain)) for piece in pieces):
         total += max(0, end - max(start, reached))
         reached = max(reached, end)
     return total
-
-
-def _block_frames(items: list[BlockItem]) -> int:
-    """Length of a block file: its first clip is whole, since the dissolve into it is made between blocks."""
-    return items[0].frames + sum(item.frames - item.dissolve_frames for item in items[1:])
 
 
 def _render_blocks(assembler, blocks, paths, items, work, options, controller, progress) -> list[Path]:
@@ -388,9 +378,8 @@ def _render_blocks(assembler, blocks, paths, items, work, options, controller, p
 
     def make(number: int) -> Path:
         span = blocks[number]
-        block_items = list(items[span.start : span.stop])
-        block_items[0] = replace(block_items[0], dissolve_frames=0)  # the first clip of a block has no incoming dissolve
-        assembler.render_block(list(paths[span.start : span.stop]), block_items, block_files[number], options.preview)
+        assembler.render_block(list(paths[span.start : span.stop]), list(items[span.start : span.stop]),
+                               block_files[number], options.preview)
         progress.advance()
         return block_files[number]
 
@@ -465,19 +454,6 @@ def _report(
             "skipped": [{"source": r.source, "reason": r.reason} for r in results if r.status == SKIPPED],
             "vfr_converted": [r.source for r in results if r.vfr_converted],
             "hdr_converted": [r.source for r in results if r.hdr_converted],
-        },
-        "transitions": {
-            "dissolves": sum(1 for p in layout.placements if p.dissolve_frames),
-            "cuts": sum(1 for p in layout.placements[1:] if not p.dissolve_frames),
-            "adjusted": [
-                {
-                    "source": elements[p.index].source,
-                    "requested": {"type": p.requested.type, "duration": p.requested.duration},
-                    "effective": {"type": p.effective_type, "duration": layout.seconds(p.dissolve_frames)},
-                    "reason": p.note,
-                }
-                for p in layout.adjusted()
-            ],
         },
         "effects": {"applied": effects.applied, "adjusted": [note.to_dict() for note in effects.adjusted]},
         "blocks": [len(block) for block in blocks],
