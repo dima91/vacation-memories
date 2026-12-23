@@ -28,7 +28,7 @@ import json
 import logging
 import math
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from fractions import Fraction
 from pathlib import Path, PurePosixPath
@@ -63,6 +63,9 @@ FADE_IN = "fade_in"  # from black, at the start of a clip
 FADE_OUT = "fade_out"  # to black, at the end of a clip
 DIP = "dip"  # to black and back, anywhere in a clip
 EFFECT_TYPES = (FADE_IN, FADE_OUT, DIP)
+DEFAULT_COLOR = "black"  # what a fade goes to or comes from; not written to the plan
+# An FFmpeg colour name or `#RRGGBB`. The text goes into a filter graph, so nothing else may pass.
+_COLOR_PATTERN = re.compile(r"[A-Za-z]+|#[0-9A-Fa-f]{6}")
 DISSOLVE = "dissolve"  # read from a plan of schema 4 or older and migrated, never written
 LEGACY_TRANSITIONS = ("cut", DISSOLVE)  # the `transition_in` types of schema 1
 LEGACY_MAX_DISSOLVE_FRACTION = 0.25  # of the shorter clip, for a dissolve of the planner
@@ -112,6 +115,7 @@ class Effect:
     """A transition on a clip: `offset` seconds from the start of the clip, lasting `duration`.
 
     `fade_in` and `fade_out` stay at the edges of the clip, `dip` can be anywhere; none leaves the clip.
+    The picture fades to or from `color` (black unless the plan says otherwise).
     """
 
     id: str
@@ -119,14 +123,18 @@ class Effect:
     offset: float
     duration: float
     origin: str = PLANNER
+    color: str = DEFAULT_COLOR  # the colour the picture fades to or from (an FFmpeg name or `#RRGGBB`)
 
     @property
     def end(self) -> float:
         return self.offset + self.duration
 
     def to_dict(self) -> dict:
-        return {"id": self.id, "type": self.type, "offset": self.offset, "duration": self.duration,
+        data = {"id": self.id, "type": self.type, "offset": self.offset, "duration": self.duration,
                 "origin": self.origin}
+        if self.color != DEFAULT_COLOR:
+            data["color"] = self.color
+        return data
 
 
 @dataclass(frozen=True)
@@ -554,7 +562,7 @@ def _migrate(elements: list[PlanElement]) -> list[PlanElement]:
 
 
 def _replace_effect_id(effect: Effect, identifier: str) -> Effect:
-    return Effect(identifier, effect.type, effect.offset, effect.duration, effect.origin)
+    return replace(effect, id=identifier)
 
 
 # --- migration from schema 3 -----------------------------------------------------------------------
@@ -738,6 +746,12 @@ def _legacy_dissolve(data: object, where: str) -> float:
     return 0.0 if kind == "cut" else duration
 
 
+def _color(value: object, where: str) -> str:
+    if not isinstance(value, str) or not _COLOR_PATTERN.fullmatch(value):
+        raise PlanError(f"{where}: 'color' must be a colour name or #RRGGBB, got {value!r}")
+    return value
+
+
 def _effects(data: object, where: str, version: int) -> tuple[Effect, ...]:
     if data is None:
         return ()
@@ -748,7 +762,7 @@ def _effects(data: object, where: str, version: int) -> tuple[Effect, ...]:
         here = f"{where}: effects[{number}]"
         if not isinstance(item, dict):
             raise PlanError(f"{here} must be an object")
-        _reject_unknown(item, {"id", "type", "offset", "duration", "origin"}, here)
+        _reject_unknown(item, {"id", "type", "offset", "duration", "origin", "color"}, here)
         identifier = item.get("id")
         if not isinstance(identifier, str) or not identifier:
             raise PlanError(f"{here}: 'id' must be a non-empty string")
@@ -761,6 +775,7 @@ def _effects(data: object, where: str, version: int) -> tuple[Effect, ...]:
             _number(item.get("offset", 0), f"{here}: 'offset'", minimum=0),
             _number(item.get("duration"), f"{here}: 'duration'", minimum=0, exclusive=True),
             _origin(item.get("origin", PLANNER), here),
+            _color(item.get("color", DEFAULT_COLOR), here),
         ))
     if sum(1 for effect in effects if effect.type == DISSOLVE) > 1:
         raise PlanError(f"{where}: a clip has at most one dissolve (the one into it)")

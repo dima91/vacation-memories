@@ -317,6 +317,30 @@ def test_round_trip_through_a_file(tmp_path):
     assert json.loads(path.read_text())["schema_version"] == SCHEMA_VERSION
 
 
+@pytest.mark.parametrize("color", ["white", "LightGoldenrodYellow", "#1a2B3c"])
+def test_the_colour_of_an_effect_survives_the_round_trip(tmp_path, color):
+    data = valid()
+    data["elements"][1]["effects"][0]["color"] = color
+    plan = plan_from_dict(data)
+    assert plan.elements[1].effects[0].color == color
+    path = tmp_path / "edit_plan.json"
+    save_plan(plan, path)
+    assert load_plan(path) == plan
+    assert json.loads(path.read_text())["elements"][1]["effects"][0]["color"] == color
+
+
+def test_black_is_the_default_colour_and_is_not_written(tmp_path):
+    plan = plan_from_dict(valid())
+    assert {effect.color for element in plan.elements for effect in element.effects} == {"black"}
+    path = tmp_path / "edit_plan.json"
+    save_plan(plan, path)
+    written = json.loads(path.read_text())
+    assert all("color" not in effect for element in written["elements"] for effect in element["effects"])
+    data = valid()
+    data["elements"][1]["effects"][0]["color"] = "black"
+    assert plan_from_dict(data) == plan
+
+
 def test_a_hand_written_minimal_plan_is_enough():
     plan = plan_from_dict({
         "schema_version": 2,
@@ -409,6 +433,11 @@ def mutate(change, base=valid) -> dict:
         (lambda d: d["elements"][1]["effects"][0].update(offset=-1), "'offset' must be at least 0"),
         (lambda d: d["elements"][1]["effects"][0].update(origin="x"), "'origin' must be one of"),
         (lambda d: d["elements"][1]["effects"][0].update(speed=2), "unknown key"),
+        (lambda d: d["elements"][1]["effects"][0].update(color="black:x=1"), "'color' must be a colour name or #RRGGBB"),
+        (lambda d: d["elements"][1]["effects"][0].update(color="a;b"), "'color' must be a colour name or #RRGGBB"),
+        (lambda d: d["elements"][1]["effects"][0].update(color="#fff"), "'color' must be a colour name or #RRGGBB"),
+        (lambda d: d["elements"][1]["effects"][0].update(color=""), "'color' must be a colour name or #RRGGBB"),
+        (lambda d: d["elements"][1]["effects"][0].update(color=7), "'color' must be a colour name or #RRGGBB"),
         (lambda d: d["elements"][1]["effects"][0].pop("id"), "'id' must be a non-empty string"),
         (lambda d: d["elements"][1]["effects"][0].update(id="fx-1"), "effect id 'fx-1' is already used in elements"),
         (lambda d: d["elements"][1]["effects"].append(
