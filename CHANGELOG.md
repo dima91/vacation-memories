@@ -7,6 +7,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Changed
+
+- Transitions live inside one clip: the cross-dissolve is gone. A change between two clips is a fade out followed by a
+  fade in, or a hard cut. Clips never overlap, so lengthening a transition never touches the next clip and the video
+  lasts the sum of its clips. Edit plan `schema_version: 5`: a dissolve in an older plan becomes a fade out and a fade in
+  of half its length each, and the video gets longer by the length of its dissolves. **Earlier versions do not read a
+  schema 5 plan.**
+- The planner writes hard cuts between clips; around the Closing it writes a fade out and a fade in.
+- The `transition_max_fraction` setting is still accepted but ignored.
+
 ## [0.3.0] - 2026-12-21
 
 ### Added
