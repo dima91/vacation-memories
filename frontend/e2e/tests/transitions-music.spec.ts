@@ -159,6 +159,32 @@ test("a transition of the library is applied to the whole video with its button"
   await expect.poll(async () => effectsOf(await server(request), last).some((effect) => effect.type === "fade_out" && effect.origin === "user")).toBe(true);
 });
 
+test("the colour chosen in the list goes to the next transitions, and the Detail panel changes it in one undoable step", async ({ page, request }) => {
+  const index = middlePhoto(state().plan.elements);
+  await openEditor(page);
+  await selectClip(page, index);
+  await page.getByRole("button", { name: "A colore alla fine" }).click();
+  await expect.poll(async () => effectsOf(await server(request), index).some((effect) => effect.type === "fade_out")).toBe(true);
+  expect(effectsOf(await server(request), index)[0]!.color, "black is the default and is not written").toBeUndefined();
+
+  await page.getByRole("tab", { name: /^Transizioni/ }).click();
+  const media = page.getByRole("tabpanel", { name: "Transizioni" });
+  await media.getByRole("searchbox", { name: "Cerca un colore" }).fill("white");
+  await media.getByRole("button", { name: /^white$/i }).click();
+  await selectClip(page, index + 1);
+  await page.getByRole("button", { name: "Da colore all'inizio" }).click();
+  await expect.poll(async () => effectsOf(await server(request), index + 1)[0]?.color).toMatch(/^white$/i);
+  expect(effectsOf(await server(request), index)[0]!.color, "the transition that is there keeps its colour").toBeUndefined();
+
+  const detail = page.getByRole("region", { name: "Colore della transizione" });
+  await detail.getByRole("searchbox", { name: "Cerca un colore" }).fill("navy");
+  await detail.getByRole("button", { name: /^navy$/i }).click();
+  await expect.poll(async () => effectsOf(await server(request), index + 1)[0]?.color).toMatch(/^navy$/i);
+  await saved(page);
+  await page.getByRole("button", { name: "Annulla (Ctrl+Z)" }).click();
+  await expect.poll(async () => effectsOf(await server(request), index + 1)[0]?.color).toMatch(/^white$/i);
+});
+
 test("a track is added to the video with the button of the Music tab, whole, and the plan keeps its file relative to the music root", async ({ page, request }) => {
   await openEditor(page);
   await addTrack(page, TRACK_A);

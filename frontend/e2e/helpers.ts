@@ -15,7 +15,7 @@ export interface Element {
   end?: number;
   origin: string;
   duration_origin?: string;
-  effects: { id: string; type: string; offset: number; duration: number; origin: string }[];
+  effects: { id: string; type: string; offset: number; duration: number; origin: string; color?: string }[];
 }
 
 export interface MusicPart {
