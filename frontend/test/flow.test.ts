@@ -49,6 +49,7 @@ test("media are named by opaque ids in the URLs, never by file names", () => {
   assert.equal(urls.thumb("p-1", "0123456789abcdef", 3.5), "/api/projects/p-1/thumb/0123456789abcdef?t=3.5");
   assert.equal(urls.clip("p-1", "fedcba9876543210"), "/api/projects/p-1/clip/fedcba9876543210");
   assert.equal(urls.video("p-1", "memories_preview"), "/api/projects/p-1/video/memories_preview");
+  assert.equal(urls.video("p-1", "memories_preview", "2026-12-23T18:54:42+00:00"), "/api/projects/p-1/video/memories_preview?v=2026-12-23T18%3A54%3A42%2B00%3A00");
 });
 
 test("the notice about the AI says what is missing", () => {

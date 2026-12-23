@@ -687,7 +687,7 @@ function SummaryDetail({ props }: { props: DetailProps }) {
       <Head kind={t("detail.kind.timeline")} title={t("summary.title")} />
       {preview.present && preview.name ? (
         <>
-          <Player key={preview.modified ?? preview.name} src={urls.video(props.projectId, preview.name)} time={props.playhead}
+          <Player key={preview.modified ?? preview.name} src={urls.video(props.projectId, preview.name, preview.modified)} time={props.playhead}
             seekVersion={props.seekVersion} offset={0} label={t("summary.preview")} playerRef={props.playerRef} onTime={props.onTime} />
           <p className={`note${preview.outdated ? " note--warn" : ""}`}>{preview.outdated ? t("summary.previewOutdated") : t("summary.previewCurrent")}</p>
         </>
