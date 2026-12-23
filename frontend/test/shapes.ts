@@ -67,7 +67,7 @@ const coverage = obj<AiCoverage>({
 });
 const aiUsage = obj<AiUsage>({ used: bool, coverage: nullable(coverage) });
 
-export const effect = obj<Effect>({ id: str, type: effectType, offset: num, duration: num, origin });
+export const effect = obj<Effect>({ id: str, type: effectType, offset: num, duration: num, origin, color: opt(str) });
 const clipAudio = obj<ClipAudio>({ start: num, end: num, volume: num, fade_in: num, fade_out: num, origin });
 export const planElement = obj<PlanElement>({
   id: str, origin, source: str, type: oneOf("photo", "video"), start: opt(num), end: opt(num), duration: num,

@@ -169,6 +169,7 @@ export interface Effect {
   offset: number; // seconds from the start of the clip
   duration: number;
   origin: Origin;
+  color?: string; // an FFmpeg colour name or #RRGGBB; absent means black
 }
 
 export interface Score {

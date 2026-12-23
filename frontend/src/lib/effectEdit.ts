@@ -15,6 +15,15 @@ import { clamp } from "./timeline";
 export type Span = [number, number];
 const TOLERANCE = 1e-3;
 
+/** The colour a transition fades through when none is chosen; like the plan, an effect with this colour has no `color` key. */
+export const DEFAULT_COLOR = "black";
+
+/** The effect with `color`, written only when it is not the default (`Effect.to_dict` in Python does the same). */
+function withColor(effect: Effect, color: string): Effect {
+  const { color: _old, ...rest } = effect;
+  return color.toLowerCase() === DEFAULT_COLOR ? rest : { ...rest, color };
+}
+
 /** Seconds of a new transition by type: the library's defaults (the single configuration), with the specification's as a fallback. */
 export type Defaults = Record<EffectType, number>;
 export const FALLBACK_DEFAULTS: Defaults = { fade_in: 1, fade_out: 3, dip: 0.8 };
@@ -137,6 +146,8 @@ export interface AddOptions {
   minimum?: number;
   /** The id to keep, when an effect is being moved. */
   id?: string;
+  /** An FFmpeg colour name or `#RRGGBB` to fade through: black by default. */
+  color?: string;
 }
 
 /** Puts an effect on a clip, in the room it leaves. `null` if there is none (nothing changes). Its origin is the user's. */
@@ -149,7 +160,7 @@ export function addEffect(plan: Plan, elementId: string, type: EffectType, optio
   if (!element) return null;
   const placed = fit(type, roomFor(cleared.elements, index, type, minimum), element.duration, options.duration, options.offset, minimum);
   if (!placed) return null;
-  const effect: Effect = { id: options.id ?? nextEffectId(plan), type, offset: placed.offset, duration: placed.duration, origin: "user" };
+  const effect = withColor({ id: options.id ?? nextEffectId(plan), type, offset: placed.offset, duration: placed.duration, origin: "user" }, options.color ?? DEFAULT_COLOR);
   const next = withEffects(cleared, (entry, position) => (position === index ? { ...entry, effects: [...entry.effects, effect] } : entry));
   return conclude(next, plan, minimum);
 }
@@ -163,14 +174,14 @@ export const placementType = (placement: Placement): EffectType =>
   placement === "fade_in_start" ? "fade_in" : placement === "fade_out_end" ? "fade_out" : "dip";
 
 /** A transition put on a clip with one click; `at` (seconds from the clip's start) is where a dip goes, the middle by default. `null` without room. */
-export function placeEffect(plan: Plan, elementId: string, placement: Placement, defaults: Defaults, at?: number, minimum: number = MIN_EFFECT_SECONDS): Plan | null {
+export function placeEffect(plan: Plan, elementId: string, placement: Placement, defaults: Defaults, at?: number, minimum: number = MIN_EFFECT_SECONDS, color?: string): Plan | null {
   const index = plan.elements.findIndex((element) => element.id === elementId);
   const element = plan.elements[index];
   if (!element) return null;
   const type = placementType(placement);
   const duration = defaults[type];
   const offset = type === "dip" ? (at ?? element.duration / 2) - duration / 2 : undefined;
-  return addEffect(plan, element.id, type, { duration, offset, minimum });
+  return addEffect(plan, element.id, type, { duration, offset, minimum, color });
 }
 
 // --- removing --------------------------------------------------------------------------------------------------------
@@ -191,7 +202,7 @@ export function moveEffect(plan: Plan, id: string, elementId: string, at: number
   if (!found) return null;
   const { effect } = found;
   const without = withoutEffects(plan, new Set([id]));
-  const next = addEffect(without, elementId, effect.type, { duration: effect.duration, offset: at - effect.duration / 2, minimum, id });
+  const next = addEffect(without, elementId, effect.type, { duration: effect.duration, offset: at - effect.duration / 2, minimum, id, color: effect.color });
   if (!next) return null;
   const now = locate(next, id);
   const same = now && now.element.id === found.element.id && Math.abs(now.effect.offset - effect.offset) < 1e-6 && Math.abs(now.effect.duration - effect.duration) < 1e-6;
@@ -245,6 +256,16 @@ export function setEffectStart(plan: Plan, id: string, value: number, minimum: n
   return replaceEffect(plan, found, offset, found.effect.duration, minimum);
 }
 
+/** The colour an effect fades through (the colour field of the detail panel): one undo step; the plan itself if it is already that colour. */
+export function setEffectColor(plan: Plan, id: string, color: string, minimum: number = MIN_EFFECT_SECONDS): Plan {
+  const found = locate(plan, id);
+  if (!found || (found.effect.color ?? DEFAULT_COLOR).toLowerCase() === color.toLowerCase()) return plan;
+  const changed: Effect = { ...withColor(found.effect, color), origin: "user" };
+  const next = withEffects(plan, (element, index) => (index === found.index
+    ? { ...element, effects: element.effects.map((entry) => (entry.id === id ? changed : entry)) } : element));
+  return conclude(next, plan, minimum);
+}
+
 /** How long an effect lasts (the "Duration" slider and the arrows): up to the free space, at least `minimum`. */
 export function setEffectDuration(plan: Plan, id: string, value: number, minimum: number = MIN_EFFECT_SECONDS): Plan {
   const found = locate(plan, id);
@@ -278,9 +299,9 @@ export interface Applied {
 
 /**
  * A library transition put wherever it makes sense on the whole video: "from black" on the first clip, "to black"
- * on the last. A dip has no such place and changes nothing.
+ * on the last (in `color`, black by default). A dip has no such place and changes nothing.
  */
-export function applyToVideo(plan: Plan, kind: EffectType, defaults: Defaults, minimum: number = MIN_EFFECT_SECONDS): Applied {
+export function applyToVideo(plan: Plan, kind: EffectType, defaults: Defaults, minimum: number = MIN_EFFECT_SECONDS, color?: string): Applied {
   const count = plan.elements.length;
   if (kind === "dip" || count === 0) return { plan, applied: 0, skipped: 0 };
   const targets = kind === "fade_in" ? [0] : [count - 1];
@@ -289,7 +310,7 @@ export function applyToVideo(plan: Plan, kind: EffectType, defaults: Defaults, m
   let skipped = 0;
   for (const target of targets) {
     const element = plan.elements[target];
-    const next = element ? addEffect(current, element.id, kind, { duration: defaults[kind], minimum }) : null;
+    const next = element ? addEffect(current, element.id, kind, { duration: defaults[kind], minimum, color }) : null;
     if (next) { current = next; applied += 1; } else skipped += 1;
   }
   return { plan: current, applied, skipped };

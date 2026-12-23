@@ -3,7 +3,7 @@ import { test } from "node:test";
 import type { EffectType, Plan } from "../src/api/types";
 import {
   FALLBACK_DEFAULTS, PLACEMENTS, addEffect, applyToVideo, boundsOf, defaultsOf, locate, moveEffect, nextEffectId,
-  placeEffect, removeEffect, roomFor, setEffectDuration, setEffectEdge, setEffectStart, type Placement,
+  placeEffect, removeEffect, roomFor, setEffectColor, setEffectDuration, setEffectEdge, setEffectStart, type Placement,
 } from "../src/lib/effectEdit";
 import { setPhotoDuration } from "../src/lib/planEdit";
 import { catalog, clone, planDocument } from "./fixtures";
@@ -290,4 +290,36 @@ test("a random walk of transition edits never leaves the rules", () => {
     }
     assert.deepEqual(violations(plan), [], `after step ${step}`);
   }
+});
+
+test("an effect added in a colour carries it, and black is not written", () => {
+  const navy = addEffect(photos(6), "p0", "fade_out", { duration: 1, color: "navy" })!;
+  assert.equal(effectsOf(navy, "p0")[0]?.color, "navy");
+  for (const color of [undefined, "black", "Black"]) {
+    assert.equal("color" in effectsOf(addEffect(photos(6), "p0", "fade_out", { duration: 1, color })!, "p0")[0]!, false, `${color}`);
+  }
+  const placed = placeEffect(photos(6), "p0", "dip_here", defaults, 3, undefined, "#1a2b3c")!;
+  assert.equal(effectsOf(placed, "p0")[0]?.color, "#1a2b3c");
+  const whole = applyToVideo(photos(4, 4), "fade_out", defaults, undefined, "white");
+  assert.equal(effectsOf(whole.plan, "p1")[0]?.color, "white");
+});
+
+test("an effect keeps its colour when it moves to another clip", () => {
+  const plan = addEffect(photos(4, 4), "p0", "dip", { duration: 1, color: "red" })!;
+  const moved = moveEffect(plan, "fx-1", "p1", 2)!;
+  assert.equal(locate(moved, "fx-1")?.effect.color, "red");
+  assert.equal(locate(moved, "fx-1")?.element.id, "p1");
+});
+
+test("changing the colour of an effect is one edit that touches nothing else", () => {
+  const plan = addEffect(photos(6), "p0", "dip", { duration: 1, offset: 2 })!;
+  const red = setEffectColor(plan, "fx-1", "red");
+  assert.equal(locate(red, "fx-1")?.effect.color, "red");
+  assert.equal(locate(red, "fx-1")?.effect.origin, "user");
+  assert.deepEqual({ ...locate(red, "fx-1")!.effect, color: undefined }, { ...locate(plan, "fx-1")!.effect, color: undefined });
+  const back = setEffectColor(red, "fx-1", "Black");
+  assert.equal("color" in locate(back, "fx-1")!.effect, false, "black is the absence of a colour");
+  assert.equal(setEffectColor(plan, "fx-1", "black"), plan, "already black: nothing changes");
+  assert.equal(setEffectColor(red, "fx-1", "RED"), red, "same colour, whatever its case");
+  assert.equal(setEffectColor(plan, "unknown", "red"), plan);
 });
