@@ -92,7 +92,7 @@ test("the settings form of an existing project saves instead of analyzing, and o
 for (const tab of ["photos", "videos", "transitions", "music"] as MediaTab[]) {
   test(`the Media panel, ${tab} tab: tabs, groups and items have names`, () => {
     const html = render(<MediaPanel projectId={projectPlanned.id} catalog={catalog} document={planDocument} waveforms={waveforms}
-      selection={NO_SELECTION} tab={tab} actions={editable} onTab={noop} onSelect={noop} />);
+      selection={NO_SELECTION} tab={tab} actions={editable} color="black" onTab={noop} onColor={noop} onSelect={noop} />);
     const root = auditHtml(html, `media ${tab}`);
     const tabs = all(root, (node) => node.attrs.role === "tab");
     assert.equal(tabs.length, 4);
@@ -103,7 +103,7 @@ for (const tab of ["photos", "videos", "transitions", "music"] as MediaTab[]) {
 
 test("a thumbnail says its score, whether it is in the timeline and how many similar photos there are", () => {
   const html = render(<MediaPanel projectId={projectPlanned.id} catalog={catalog} document={planDocument} waveforms={waveforms}
-    selection={NO_SELECTION} tab="photos" actions={editable} onTab={noop} onSelect={noop} />);
+    selection={NO_SELECTION} tab="photos" actions={editable} color="black" onTab={noop} onColor={noop} onSelect={noop} />);
   const root = parseHtml(html);
   const used = all(root, (node) => node.tag === "button" && /Nella timeline/.test(node.attrs["aria-label"] ?? ""));
   assert.ok(used.length > 0);
@@ -112,7 +112,7 @@ test("a thumbnail says its score, whether it is in the timeline and how many sim
 
 test("the photo tab shows the threshold slider with its value and the groups collapse", () => {
   const html = render(<MediaPanel projectId={projectPlanned.id} catalog={catalog} document={planDocument} waveforms={waveforms}
-    selection={NO_SELECTION} tab="photos" actions={editable} onTab={noop} onSelect={noop} />);
+    selection={NO_SELECTION} tab="photos" actions={editable} color="black" onTab={noop} onColor={noop} onSelect={noop} />);
   assert.match(html, /Soglia di interesse/);
   assert.match(html, /≥ 0,00/);
   assert.match(html, /Comprimi tutto/);
@@ -279,7 +279,7 @@ test("the video panel can add all the moments that are not used and a new moment
 
 const mediaTab = (tab: MediaTab, actions = editable, view = catalog) => render(
   <MediaPanel projectId={projectPlanned.id} catalog={view} document={planDocument} waveforms={waveforms} selection={NO_SELECTION}
-    tab={tab} actions={actions} onTab={noop} onSelect={noop} />);
+    tab={tab} actions={actions} color="black" onTab={noop} onColor={noop} onSelect={noop} />);
 
 test("every photo can be hidden or restored with a named button, and a group can be added whole", () => {
   const html = mediaTab("photos");
@@ -433,10 +433,10 @@ test("the cut of the music is off where the playhead is not on a part, and in a 
 
 test("a clip offers the transitions without a drag", () => {
   const root = auditHtml(render(detail({ kind: "element", id: planDocument.plan.elements[0]!.id })), "detail first clip");
-  const names = ["Da nero all'inizio", "A nero alla fine", "Passaggio per il nero qui"];
+  const names = ["Da colore all'inizio", "A colore alla fine", "Passaggio per un colore qui"];
   for (const name of names) assert.ok(buttonNames(root).includes(name), name);
   const state = (name: string) => "disabled" in all(root, (node) => node.tag === "button" && accessibleName(node, root) === name)[0]!.attrs;
-  assert.ok(!state("Da nero all'inizio") && !state("A nero alla fine") && !state("Passaggio per il nero qui"));
+  assert.ok(!state("Da colore all'inizio") && !state("A colore alla fine") && !state("Passaggio per un colore qui"));
   const readOnlyHtml = render(detail({ kind: "element", id: planDocument.plan.elements[0]!.id }, { actions: readOnly }));
   for (const name of names) assert.ok(!readOnlyHtml.includes(name), `${name} in a read-only plan`);
 });
@@ -470,9 +470,34 @@ test("the Media panel lists the transitions in the order of the spec, and every 
   const html = mediaTab("transitions");
   const root = auditHtml(html, "transitions tab");
   const items = all(root, (node) => node.tag === "button" && /library__item/.test(node.attrs.class ?? ""));
-  assert.deepEqual(items.map((node) => accessibleName(node, root)).map((name) => name.split(/\s{2,}|Durata|toglie/)[0]?.trim()), ["Da nero", "A nero", "Passaggio per il nero"]);
+  assert.deepEqual(items.map((node) => accessibleName(node, root)).map((name) => name.split(/\s{2,}|Durata|toglie/)[0]?.trim()), ["Da colore", "A colore", "Passaggio per un colore"]);
   assert.equal(all(root, (node) => node.attrs.draggable === "true").length, 3);
   assert.equal(all(parseHtml(mediaTab("transitions", readOnly)), (node) => node.attrs.draggable === "true").length, 0);
+});
+
+test("the Transitions tab has a labelled search and one button per FFmpeg colour; the colour in use is pressed, and all are off in a read-only plan", () => {
+  const root = auditHtml(mediaTab("transitions"), "colours of the transitions tab");
+  const list = all(root, (node) => node.tag === "ul" && /colors__list/.test(node.attrs.class ?? ""))[0]!;
+  assert.equal(accessibleName(list, root), "Colore delle nuove transizioni");
+  const search = all(root, (node) => node.tag === "input" && node.attrs.type === "search")[0]!;
+  assert.equal(accessibleName(search, root), "Cerca un colore");
+  const items = all(root, (node) => node.tag === "button" && /colors__item/.test(node.attrs.class ?? ""));
+  assert.deepEqual(items.map((node) => accessibleName(node, root)), catalog.colors.map((color) => color.name));
+  assert.deepEqual(items.filter((node) => node.attrs["aria-pressed"] === "true").map((node) => accessibleName(node, root)), ["Black"]);
+  const locked = parseHtml(mediaTab("transitions", readOnly));
+  assert.ok(all(locked, (node) => /colors__item/.test(node.attrs.class ?? "")).every((node) => "disabled" in node.attrs));
+});
+
+test("the Detail panel of a transition offers its colour, which is named on the timeline; a read-only plan only shows it", () => {
+  const root = auditHtml(render(detail(effectSelection(dip))), "detail dip colours");
+  assert.equal(all(root, (node) => node.tag === "button" && /colors__item/.test(node.attrs.class ?? "")).length, catalog.colors.length);
+  assert.ok(buttonNames(auditHtml(timelineWith(NO_SELECTION), "timeline")).some((name) => /Passaggio per un colore \(black\)/.test(name)));
+  assert.doesNotMatch(render(detail(effectSelection(dip), { actions: readOnly })), /colors__item/);
+  const coloured = clone(planDocument);
+  for (const element of coloured.plan.elements) for (const effect of element.effects) effect.color = "White";
+  const html = render(detail(effectSelection(dip), { document: coloured }));
+  const pressed = all(parseHtml(html), (node) => /colors__item/.test(node.attrs.class ?? "") && node.attrs["aria-pressed"] === "true");
+  assert.equal(pressed.length, 1, "White is the colour in use, found without case");
 });
 
 test("the Music tab adds a track with a named button, all of them, and restores what was deleted; the tracks can be dragged", () => {
@@ -484,7 +509,7 @@ test("the Music tab adds a track with a named button, all of them, and restores 
   assert.ok(toolbar.every((node) => "disabled" in node.attrs), "the track is in the video and nothing is deleted (it is whole: 20 s of 20 s)");
   const trimmed = clone(planDocument);
   trimmed.plan.music!.tracks[0]!.parts = [{ start: 0, end: 12, muted: false, fade_in: 1, fade_out: 0 }];
-  const withGap = render(<MediaPanel projectId="p" catalog={catalog} document={trimmed} waveforms={waveforms} selection={NO_SELECTION} tab="music" actions={editable} onTab={noop} onSelect={noop} />);
+  const withGap = render(<MediaPanel projectId="p" catalog={catalog} document={trimmed} waveforms={waveforms} selection={NO_SELECTION} tab="music" actions={editable} color="black" onTab={noop} onColor={noop} onSelect={noop} />);
   const rootGap = auditHtml(withGap, "music tab with a deleted stretch");
   assert.ok(!("disabled" in all(rootGap, (node) => node.tag === "button" && accessibleName(node, rootGap) === "Ripristina le parti eliminate")[0]!.attrs));
   const locked = all(parseHtml(mediaTab("music", readOnly)), (node) => node.tag === "button" && ["Aggiungi i brani", "Ripristina le parti eliminate", "Aggiungi al video: brano.wav"].includes(node.attrs["aria-label"] ?? "") || node.attrs.draggable === "true");

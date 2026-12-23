@@ -28,7 +28,7 @@ test("a transition put with the buttons of a clip is saved, owned by the user, a
   const index = middlePhoto(state().plan.elements);
   await openEditor(page);
   await selectClip(page, index);
-  await page.getByRole("button", { name: "Da nero all'inizio" }).click();
+  await page.getByRole("button", { name: "Da colore all'inizio" }).click();
   await expect.poll(async () => effectsOf(await server(request), index).map((effect) => effect.type)).toEqual(["fade_in"]);
   const [fade] = effectsOf(await server(request), index);
   expect(fade).toMatchObject({ offset: 0, duration: 1, origin: "user" });
@@ -44,9 +44,9 @@ test("the fade out of a clip and the fade in of the next one are both its own: n
   const lengths = state().plan.elements.map((element) => element.duration);
   await openEditor(page);
   await selectClip(page, index);
-  await page.getByRole("button", { name: "A nero alla fine" }).click();
+  await page.getByRole("button", { name: "A colore alla fine" }).click();
   await selectClip(page, index + 1);
-  await page.getByRole("button", { name: "Da nero all'inizio" }).click();
+  await page.getByRole("button", { name: "Da colore all'inizio" }).click();
   await expect.poll(async () => effectsOf(await server(request), index + 1).map((effect) => effect.type)).toEqual(["fade_in"]);
   const plan = await server(request);
   expect(effectsOf(plan, index).map((effect) => effect.type)).toEqual(["fade_out"]);
@@ -57,8 +57,8 @@ test("the fade out of a clip and the fade in of the next one are both its own: n
 test("the first clip has a fade in of the planner's, and the buttons can replace it", async ({ page }) => {
   await openEditor(page);
   await selectClip(page, 0);
-  await expect(page.getByRole("button", { name: "Da nero all'inizio" })).toBeEnabled();
-  await expect(page.getByRole("button", { name: "A nero alla fine" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Da colore all'inizio" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "A colore alla fine" })).toBeEnabled();
   await expect(page.getByRole("button", { name: /^Dissolvenza (all'inizio|alla fine)$/ })).toHaveCount(0);
 });
 
@@ -67,19 +67,19 @@ test("a transition of the library is dragged onto a clip", async ({ page, reques
   await openEditor(page);
   await page.getByRole("tab", { name: /^Transizioni/ }).click();
   const box = (await page.locator(".clip").nth(index).boundingBox())!;
-  await dragTo(page, page.locator("ul.library li[draggable='true']").filter({ hasText: "Da nero" }), box.x + box.width * 0.2, box.y + box.height / 2);
+  await dragTo(page, page.locator("ul.library li[draggable='true']").filter({ hasText: "Da colore" }), box.x + box.width * 0.2, box.y + box.height / 2);
   await expect.poll(async () => effectsOf(await server(request), index).map((effect) => effect.type)).toContain("fade_in");
   const fade = effectsOf(await server(request), index).find((effect) => effect.type === "fade_in")!;
   expect(fade).toMatchObject({ offset: 0, origin: "user" });
   const planned = state().plan.elements.flatMap((element) => element.effects).filter((effect) => effect.type === "fade_in").length;
-  await expect(effectButtons(page).filter({ hasText: "Da nero" })).toHaveCount(planned + 1); // the planner's too
+  await expect(effectButtons(page).filter({ hasText: "Da colore" })).toHaveCount(planned + 1); // the planner's too
 });
 
 test("a transition dragged to another clip moves there", async ({ page, request }) => {
   const index = middlePhoto(state().plan.elements);
   await openEditor(page);
   await selectClip(page, index);
-  await page.getByRole("button", { name: "Da nero all'inizio" }).click();
+  await page.getByRole("button", { name: "Da colore all'inizio" }).click();
   await expect.poll(async () => effectsOf(await server(request), index).map((effect) => effect.type)).toEqual(["fade_in"]);
   const id = effectsOf(await server(request), index)[0]!.id;
   const target = (await page.locator(".clip").nth(index + 2).boundingBox())!;
@@ -110,7 +110,7 @@ test("dragging the end handle of a transition changes its length, as one step of
   const index = middlePhoto(state().plan.elements);
   await openEditor(page);
   await selectClip(page, index);
-  await page.getByRole("button", { name: "A nero alla fine" }).click();
+  await page.getByRole("button", { name: "A colore alla fine" }).click();
   await expect.poll(async () => effectsOf(await server(request), index).some((effect) => effect.type === "fade_out")).toBe(true);
   const before = effectsOf(await server(request), index).find((effect) => effect.type === "fade_out")!.duration;
   const handle = page.getByRole("separator", { name: "Transizione: inizio" });
@@ -129,7 +129,7 @@ test("a dip is put at the playhead and moved with the Detail slider", async ({ p
   const index = middlePhoto(state().plan.elements);
   await openEditor(page);
   await selectClip(page, index);
-  await page.getByRole("button", { name: "Passaggio per il nero qui" }).click();
+  await page.getByRole("button", { name: "Passaggio per un colore qui" }).click();
   await expect.poll(async () => effectsOf(await server(request), index).some((effect) => effect.type === "dip")).toBe(true);
   const dip = effectsOf(await server(request), index).find((effect) => effect.type === "dip")!;
   const slider = page.getByRole("slider", { name: "Inizia a", exact: true });
@@ -153,7 +153,7 @@ test("Delete removes the selected transition and the notice brings it back", asy
 test("a transition of the library is applied to the whole video with its button", async ({ page, request }) => {
   await openEditor(page);
   await page.getByRole("tab", { name: /^Transizioni/ }).click();
-  await page.locator("ul.library").getByRole("button", { name: /^A nero/ }).click();
+  await page.locator("ul.library").getByRole("button", { name: /^A colore/ }).click();
   await page.getByRole("button", { name: "Applica a tutto il video" }).click();
   const last = (await server(request)).elements.length - 1;
   await expect.poll(async () => effectsOf(await server(request), last).some((effect) => effect.type === "fade_out" && effect.origin === "user")).toBe(true);

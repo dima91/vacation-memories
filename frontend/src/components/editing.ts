@@ -51,6 +51,8 @@ export interface EditActions {
   setEffectEdge(id: string, edge: "start" | "end", value: number): void;
   setEffectStart(id: string, value: number): void;
   setEffectDuration(id: string, value: number): void;
+  /** The colour a transition fades through: an FFmpeg name or `#RRGGBB`. */
+  setEffectColor(id: string, color: string): void;
 
   // --- music (U6) ---
   /** A track of the music root added to the video, whole, at a slot of the music lane (the end by default). */

@@ -215,9 +215,16 @@ input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--accent);
 .library__meta { color: var(--muted); }
 .library__swatch, .swatch { background: linear-gradient(90deg, var(--blue), var(--panel2)); border-radius: 4px; }
 .library__swatch { width: 32px; height: 24px; }
-.library__swatch--fade_in, .swatch--fade_in { background: linear-gradient(90deg, #000, var(--blue)); }
-.library__swatch--fade_out, .swatch--fade_out { background: linear-gradient(90deg, var(--blue), #000); }
-.library__swatch--dip, .swatch--dip { background: linear-gradient(90deg, var(--blue), #000, var(--blue)); }
+.library__swatch--fade_in, .swatch--fade_in { background: linear-gradient(90deg, var(--fx, #000), var(--blue)); }
+.library__swatch--fade_out, .swatch--fade_out { background: linear-gradient(90deg, var(--blue), var(--fx, #000)); }
+.library__swatch--dip, .swatch--dip { background: linear-gradient(90deg, var(--blue), var(--fx, #000), var(--blue)); }
+.colors { display: grid; gap: 8px; margin: 8px 0 12px; }
+.colors__current { display: flex; align-items: center; gap: 8px; margin: 0; }
+.colors__chip { display: inline-block; flex: none; width: 20px; height: 20px; border: 1px solid var(--ctl); border-radius: 4px; }
+.colors__list { display: grid; gap: 2px; max-height: 192px; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+.colors__item { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 36px; padding: 4px 8px; background: none; border: 1px solid transparent; border-radius: 6px; cursor: pointer; text-align: left; }
+.colors__item:hover { background: var(--panel); }
+.colors__item.is-selected { border-color: #fff; }
 .swatch { height: 96px; margin: 12px 0; }
 
 /* Detail */
@@ -297,6 +304,7 @@ input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--accent);
 .clip__fx { display: block; width: 100%; height: 100%; min-width: 6px; padding: 0 4px; overflow: hidden; background: rgba(236, 234, 229, 0.92); border: 1px solid transparent; border-radius: 3px; color: var(--onaccent); font-size: var(--fs-small); line-height: 20px; text-align: left; cursor: pointer; white-space: nowrap; }
 .clip__fx--fade_in { background: linear-gradient(90deg, #333, rgba(236, 234, 229, 0.92)); }
 .clip__fx--fade_out { background: linear-gradient(90deg, rgba(236, 234, 229, 0.92), #333); }
+.clip__fx { box-shadow: inset 0 -4px 0 var(--fx, transparent); }
 .clip__fx.is-selected { border-color: #fff; outline: 2px solid var(--accent); }
 .part { position: absolute; top: 4px; height: 44px; padding: 0; overflow: hidden; background: #2b2518; border: 1px solid var(--accent); border-radius: 4px; cursor: ew-resize; touch-action: none; user-select: none; }
 .part.is-selected { border-color: #fff; border-width: 2px; }

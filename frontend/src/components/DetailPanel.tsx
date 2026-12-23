@@ -6,7 +6,8 @@ import { urls } from "../api/client";
 import type { Catalog, CatalogItem, CatalogVideo, EffectType, JobInfo, Plan, PlanDocument, PlanElement, Progress, ProjectState, Score, StatusResponse, Waveform } from "../api/types";
 import { exitText, useI18n, type MessageKey, type Translator } from "../i18n";
 import { discardKey, similarTo } from "../lib/catalog";
-import { PLACEMENTS, boundsOf, placeEffect, defaultsOf, type Placement } from "../lib/effectEdit";
+import { fxStyle, hexOf } from "../lib/colors";
+import { DEFAULT_COLOR, PLACEMENTS, boundsOf, placeEffect, defaultsOf, type Placement } from "../lib/effectEdit";
 import { clock } from "../lib/format";
 import { useSettled } from "../lib/useSettled";
 import { durationRange, effectBounds, largestWindow, trimRange } from "../lib/limits";
@@ -16,6 +17,7 @@ import { mergeableWith } from "../lib/planEdit";
 import type { Selection } from "../lib/selection";
 import { isRunning, latestJob, outcomeOf, partialOf, renderUsesOlderPlan } from "../lib/render";
 import { clamp, clipAt, clipStart, soundPeaks } from "../lib/timeline";
+import { ColorPicker } from "./ColorPicker";
 import type { EditActions } from "./editing";
 import { ChevronLeftIcon, ChevronRightIcon, CloseIcon } from "./icons";
 import { fileName } from "./MediaPanel";
@@ -478,17 +480,19 @@ function EffectDetail({ props, elementId, id }: { props: DetailProps; elementId:
   const minimum = doc.limits.min_effect_seconds;
   const window = boundsOf(doc.plan, effect.id, minimum);
   const isDip = effect.type === "dip";
+  const color = effect.color ?? DEFAULT_COLOR;
   const longest = window ? (effect.type === "fade_out" ? element.duration - window.start : window.end - effect.offset) : effect.duration;
   return (
     <>
       <Head kind={t("detail.kind.transition")} title={t(`transition.${effect.type}` as MessageKey)}
         subtitle={`${fileName(element.source)} · ${t("detail.field.position", { n: positionOf(doc, element.id) })}`} />
-      <div className={`swatch swatch--${effect.type}`} aria-hidden="true" />
+      <div className={`swatch swatch--${effect.type}`} style={fxStyle(hexOf(props.catalog.colors, color))} aria-hidden="true" />
       <Section title={t("detail.info")}>
         <Facts rows={[
           [t("detail.field.clip"), <button key="clip" type="button" className="link" onClick={() => props.onSelect({ kind: "element", id: element.id })}>{fileName(element.source)}</button>],
           [t("detail.field.startsAt"), t("detail.field.startsAtValue", { time: format.seconds(effect.offset) })],
           [t("detail.field.duration"), format.seconds(effect.duration)],
+          [t("detail.field.color"), color],
           [t("detail.field.available"), bounds ? format.seconds(bounds.max - bounds.min) : format.seconds(largestWindow(room))],
           [t("detail.field.minDuration"), format.seconds(minimum)],
           [t("detail.field.origin"), t(`detail.origin.${effect.origin}` as MessageKey)],
@@ -506,6 +510,11 @@ function EffectDetail({ props, elementId, id }: { props: DetailProps; elementId:
             <button type="button" className="btn" onClick={() => actions.removeEffect(effect.id)}>{t("effect.remove")}</button>
           </Buttons>
           <p className="help">{t("effect.help.remove")}</p>
+        </Section>
+      )}
+      {actions.readOnly ? null : (
+        <Section title={t("effect.color")}>
+          <ColorPicker colors={props.catalog.colors} value={color} label={t("effect.color")} onPick={(name) => actions.setEffectColor(effect.id, name)} />
         </Section>
       )}
       <Help text={t(`transition.help.${effect.type}` as MessageKey)} />

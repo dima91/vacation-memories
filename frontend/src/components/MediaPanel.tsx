@@ -6,6 +6,7 @@ import { useRef, useState, type DragEvent, type MouseEvent } from "react";
 import { urls } from "../api/client";
 import type { Catalog, CatalogItem, CatalogVideo, EffectType, PlanDocument, Waveform } from "../api/types";
 import { useI18n, type MessageKey } from "../i18n";
+import { fxStyle, hexOf } from "../lib/colors";
 import { discardKey, groupPhotos, isBelowThreshold, type PhotoGroupId } from "../lib/catalog";
 import { DRAG_TYPE, beginDrag, encodePayload, endDrag, type DragPayload } from "../lib/dnd";
 import { clock } from "../lib/format";
@@ -13,6 +14,7 @@ import { trimRange } from "../lib/limits";
 import { countDeleted } from "../lib/musicEdit";
 import type { Selection } from "../lib/selection";
 import { sameSelection } from "../lib/selection";
+import { ColorPicker } from "./ColorPicker";
 import type { EditActions } from "./editing";
 import { Handle } from "./Handle";
 import { CheckIcon, ChevronDownIcon, ChevronRightIcon, CopyIcon, EyeIcon, EyeOffIcon, MusicIcon, PlusIcon } from "./icons";
@@ -28,8 +30,11 @@ interface Props {
   waveforms: ReadonlyMap<string, Waveform | null>;
   selection: Selection;
   tab: MediaTab;
+  /** The colour of the transitions added next (name or `#RRGGBB`). */
+  color: string;
   actions: EditActions;
   onTab: (tab: MediaTab) => void;
+  onColor: (color: string) => void;
   onSelect: (selection: Selection) => void;
 }
 
@@ -52,7 +57,7 @@ function dragProps(payload: DragPayload | null, readOnly: boolean) {
 
 const canAdd = (item: CatalogItem): boolean => item.status === "available" || item.status === "discarded";
 
-export function MediaPanel({ projectId, catalog, document: doc, waveforms, selection, tab, actions, onTab, onSelect }: Props) {
+export function MediaPanel({ projectId, catalog, document: doc, waveforms, selection, tab, color, actions, onTab, onColor, onSelect }: Props) {
   const { t } = useI18n();
   const counts: Record<MediaTab, number> = {
     photos: catalog.photos.length, videos: catalog.videos.length, transitions: catalog.transitions.length, music: catalog.music.tracks.length,
@@ -81,7 +86,7 @@ export function MediaPanel({ projectId, catalog, document: doc, waveforms, selec
       <div className="media__body" role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`}>
         {tab === "photos" ? <PhotosTab projectId={projectId} photos={catalog.photos} selection={selection} actions={actions} onSelect={onSelect} /> : null}
         {tab === "videos" ? <VideosTab projectId={projectId} videos={catalog.videos} document={doc} selection={selection} actions={actions} onSelect={onSelect} /> : null}
-        {tab === "transitions" ? <TransitionsTab library={catalog.transitions} selection={selection} actions={actions} onSelect={onSelect} /> : null}
+        {tab === "transitions" ? <TransitionsTab catalog={catalog} color={color} selection={selection} actions={actions} onColor={onColor} onSelect={onSelect} /> : null}
         {tab === "music" ? <MusicTab catalog={catalog} document={doc} waveforms={waveforms} selection={selection} actions={actions} onSelect={onSelect} /> : null}
       </div>
     </section>
@@ -301,9 +306,11 @@ function MomentBar({ video, document: doc, selection, actions, onSelect }: { vid
 /** The order of section 11: from black, to black, and the dip. */
 const LIBRARY_ORDER: readonly EffectType[] = ["fade_in", "fade_out", "dip"];
 
-function TransitionsTab({ library, selection, actions, onSelect }: { library: Catalog["transitions"]; selection: Selection; actions: EditActions; onSelect: (s: Selection) => void }) {
+function TransitionsTab({ catalog, color, selection, actions, onColor, onSelect }: {
+  catalog: Catalog; color: string; selection: Selection; actions: EditActions; onColor: (color: string) => void; onSelect: (s: Selection) => void;
+}) {
   const { t, format } = useI18n();
-  const entries = library.map((item) => ({
+  const entries = catalog.transitions.map((item) => ({
     type: item.type,
     meta: `${t("transitions.defaultDuration", { time: format.seconds(item.default_seconds) })} · ${t(`transitions.where.${item.position}` as MessageKey)}`,
   })).sort((a, b) => LIBRARY_ORDER.indexOf(a.type) - LIBRARY_ORDER.indexOf(b.type));
@@ -311,7 +318,8 @@ function TransitionsTab({ library, selection, actions, onSelect }: { library: Ca
     <>
       <p className="toolbar__text">{t("transitions.intro")}</p>
       <p className="help">{t("transitions.help.drag")}</p>
-      <ul className="library">
+      <ColorPicker colors={catalog.colors} value={color} label={t("transitions.color")} disabled={actions.readOnly} onPick={onColor} />
+      <ul className="library" style={fxStyle(hexOf(catalog.colors, color))}>
         {entries.map((item) => {
           const picked = sameSelection(selection, { kind: "library", type: item.type });
           return (
