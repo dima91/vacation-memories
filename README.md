@@ -271,7 +271,8 @@ The plan is `schema_version: 5`. Every clip has a stable `id`, an `origin` (`pla
 hand) and its `effects` (`fade_in`, `fade_out`, `dip`, each with `offset` and `duration`): every effect lives inside its
 clip, so the clips never overlap and the video lasts the sum of its clips. The fade from black and to black are effects
 of the first and last clip, and a change between two clips that is not a cut is the `fade_out` of the first plus the
-`fade_in` of the second. At
+`fade_in` of the second. An effect may carry a `color` (an FFmpeg colour name such as `white` or `navy`, or
+`#RRGGBB`) to fade through instead of black; it is left out of the plan when it is black. At
 plan level `excluded` lists the moments deleted by hand, which the planner never chooses again, and `music` the
 tracks, their parts and the shift of the music. A schema 1 plan is still read and rendered as before (its
 `transition_in` becomes a pair of fades), and so are schema 2 to 4 plans; they are written as schema 5 the next time
@@ -285,7 +286,7 @@ writes it where the sound is interesting; the render plays it, faded as the pict
 music under it.
 
 The renderer applies the effects of every clip: `fade_in` and `fade_out` at the edges of the clip (also in the middle
-of the video), a `dip` (to black and back) anywhere. The fade from black and to black of
+of the video), a `dip` (to its colour and back) anywhere, black unless the effect has a `color`. The fade from black and to black of
 the video are no longer global: they are the effects of the first and last clip. An effect that leaves its clip,
 overlaps another effect, or lasts less than 0.2 s is reduced or left out, with a warning, and
 `render_report.json` lists what was applied and what was changed (`effects`).
@@ -380,12 +381,14 @@ other web page open in your browser can use it.
   reordering or a removal from the timeline, or turning the sound of a clip off, is not, by itself, recognized as an edit:
   for what must not come back use
   "Nascondi" or "Elimina".
-- **Editing the transitions.** A transition of the library (Transizioni tab: "Da nero", "A nero",
-  "Passaggio per il nero") is dragged onto a clip of the timeline; without a drag, the buttons of a selected
-  clip put it at its start or end ("Da nero all'inizio", "A nero alla
-  fine", "Passaggio per il nero qui", the last one at the playhead), and "Applica a tutto il video" of a library
-  transition puts it wherever it makes sense ("from black" on the first clip, "to black" on
-  the last). A transition moves by dragging, also onto another clip, snapping to the
+- **Editing the transitions.** A transition of the library (Transizioni tab: "Da colore", "A colore",
+  "Passaggio per un colore") is dragged onto a clip of the timeline; without a drag, the buttons of a selected
+  clip put it at its start or end ("Da colore all'inizio", "A colore alla
+  fine", "Passaggio per un colore qui", the last one at the playhead), and "Applica a tutto il video" of a library
+  transition puts it wherever it makes sense ("from colour" on the first clip, "to colour" on
+  the last). A searchable list of FFmpeg's colours in the same tab sets the colour (black by default) of the transitions
+  added afterwards; the Detail panel of a transition changes its own colour, and a transition keeps its colour when it
+  moves. A transition moves by dragging, also onto another clip, snapping to the
   nearest place it is allowed; it is resized with the two handles that appear when it is selected, the Detail sliders or
   the arrow keys (0.1 s, Shift 1 s); Delete or "Rimuovi la transizione" remove it. A transition
   never leaves its clip nor overlaps another effect of it, and lasts at least 0.2 s, so lengthening one never reaches the

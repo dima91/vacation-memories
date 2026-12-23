@@ -111,7 +111,7 @@ The plan moved to **`schema_version: 2`** with the editor, to `3` with the first
 | Deleted moment / hidden photo | `excluded: [ { source, start, end, reason: "user" } ]` at plan level (`start` and `end` null for a photo). Read by the planner when it regenerates the plan; ignored by the renderer |
 | Music tracks (order, cuts, mute, fades) | `music: { tracks: [ { file, parts: [ { start, end, muted, fade_in, fade_out } ] } ], offset }`; `file` relative to the music root; the times of `parts` relative to the track |
 | Music shift (positive = starts later; negative = skips the beginning) | `music.offset` in seconds |
-| Transitions on the clips | `effects: [ { id, type, offset, duration, origin } ]` **in the clip**, `offset` from the start of the clip; `type`: `fade_in` (from black), `fade_out` (to black), `dip` (to black and back, D1); `dissolve` only in v1–v4 plans, migrated (D16) |
+| Transitions on the clips | `effects: [ { id, type, offset, duration, origin, color? } ]` **in the clip**, `offset` from the start of the clip; `type`: `fade_in` (from a colour), `fade_out` (to a colour), `dip` (to a colour and back, D1); `color`: an FFmpeg colour name or `#RRGGBB`, absent when black (D17); `dissolve` only in v1–v4 plans, migrated (D16) |
 | Change between A and B | the `fade_out` at the end of A and the `fade_in` at the start of B, each an effect of its own clip (D16). In v1–v4 it was one `dissolve` in B with `offset: 0` that overlapped A |
 | Fade from black at the start and to black at the end of the video | `fade_in` effect of the first clip and `fade_out` effect of the last one, written by the planner with the configuration defaults (1 s and 3 s). No longer global for v2 plans (D4) |
 | "Hard cut" | no fade at that boundary (it is not an effect) |
@@ -141,7 +141,7 @@ All under `/api`, JSON. `{p}` is the project id.
 | PUT | `/projects/{p}/settings` | Saves the settings; errors with the field |
 | GET | `/projects/{p}/plan` | Current plan, `revision` and `limits` (an object next to the plan, keyed by element and effect id) |
 | PUT | `/projects/{p}/plan` | Saves the whole plan. Requires `If-Match: <revision>`; returns the normalized plan, the limits and the warnings. Validation errors with message and field path. Atomic write. 409 with an outdated `revision` or during "Analysis and plan" |
-| GET | `/projects/{p}/catalog` | From `candidates.json` and the plan: photos (groups by score, duplicates grouped, hidden, discarded), videos with their moments and `has_audio`, transition library, tracks of the music root |
+| GET | `/projects/{p}/catalog` | From `candidates.json` and the plan: photos (groups by score, duplicates grouped, hidden, discarded), videos with their moments and `has_audio`, transition library, tracks of the music root, the colours of FFmpeg (`colors`: `name` and `hex`, D17) |
 | GET | `/projects/{p}/thumb/{media}` | Thumbnail (`ui/thumbs/`, cache) |
 | GET | `/projects/{p}/waveform/{track}` | Peaks of the waveform of a music track (`ui/waveforms/`, cache) |
 | GET | `/projects/{p}/sound/{media}` | Peaks of the sound of a whole video, 10 per second up to 12000, on the video's own time (`ui/waveforms/`, cache); 404 for a photo, 422 `no_sound` for a video without an audio stream |
@@ -225,8 +225,8 @@ Fonts: Bricolage Grotesque (titles), IBM Plex Sans (text), IBM Plex Mono (number
 - **Deleting** a moment also removes it from the timeline (it goes into `excluded`, so the planner never chooses it again). A deleted moment is **not listed any more**, not even dimmed: there is no "Restore deleted moments" (only Undo, right after). Hidden **photos** keep their "Hidden" group and "Restore".
 
 **Transitions** (library)
-- From black, To black; default durations from the single configuration (today 1 s and 3 s), plus Dip to black (D1, D16).
-- They are **dropped on a clip** in the timeline (section 12). Click alternatives: selecting a clip shows the buttons "From black at the start", "To black at the end"; selecting a library transition, the "Apply…" button puts it wherever it makes sense (From black on the first clip, To black on the last).
+- From colour, To colour; default durations from the single configuration (today 1 s and 3 s), plus Dip through a colour (D1, D16). The colour is chosen in a searchable list of FFmpeg's colours in the same tab, black by default, and applies to every transition added afterwards; the Detail panel of a transition changes the colour of that one (D17).
+- They are **dropped on a clip** in the timeline (section 12). Click alternatives: selecting a clip shows the buttons "From colour at the start", "To colour at the end"; selecting a library transition, the "Apply…" button puts it wherever it makes sense (From colour on the first clip, To colour on the last).
 
 **Music**
 - The tracks of the music root with their duration and the "In the video · N" mark. They are **dragged** onto the music lane. "Restore deleted", "Add tracks" (chooses files of the music root).
@@ -383,7 +383,14 @@ All approved as proposed, except D7 (React and TypeScript instead of Preact + ht
 - **No cross-dissolve.** The `dissolve` effect is removed. What remains are `fade_in`, `fade_out` and `dip`, each inside one clip. Clips never overlap, so the duration of the video is the sum of its clips (D2 no longer applies) and a transition never changes it. The 25% limit of D3 has no object: the limits are the free space of the clip. `transition_max_fraction` is kept in the configuration, ignored, so existing files load.
 - **Schema 5.** A v1–v4 dissolve of `d` seconds becomes a `fade_out` at the end of the clip before and a `fade_in` at the start of the clip, `d/2` each, with the `origin` of the dissolve, shortened to the free space of each clip and dropped below 0.2 s. The migrated video is longer; the plan's duration and timestamps are computed again and a warning says so once.
 - **The planner** writes hard cuts between clips; the first clip keeps its fade in, the last its fade out, and around the Closing the previous clip gets a `fade_out` and the first Closing clip a `fade_in`, `closing_dissolve_seconds / 2` each.
-- **Interface.** The library lists From black, To black and Dip. A fade is removed with its button, the Delete key or Undo; there is no "Hard cut" item in the library.
+- **Interface.** The library lists From colour, To colour and Dip. A fade is removed with its button, the Delete key or Undo; there is no "Hard cut" item in the library.
+
+**D17 — The colour of a fade.** Added at the user's request, who wanted as many transitions as possible, loaded from FFmpeg. Inside one clip FFmpeg has a single transition filter, `fade`, whose extra option is the colour; the others (`xfade`) blend two clips and would bring the overlap back (D16). Decided:
+- **Fade in, fade out and dip through any colour of FFmpeg's own list** (`ffmpeg -colors`, about 140 names). `xfade` stays out.
+- **`Effect.color`**, optional, black by default and written to the plan only when it is not black, so existing plans and the planner's output do not change. **The schema stays 5**: an earlier version rejects a coloured effect (unknown key) instead of rendering it black.
+- **Trust boundary.** The value goes into a filter graph, so the loader accepts only a name (`[A-Za-z]+`) or `#RRGGBB`. The editor server also checks, on save, that a name is in FFmpeg's list (without case; `#RRGGBB` always passes): `invalid_plan` with the path of the field. The CLI does not have the list and leaves an unknown name to FFmpeg.
+- **The list** is read once per server start with `ffmpeg -colors`; if that fails it is Black and White, with a warning in the log.
+- **Interface.** The library names are by kind ("From colour", "To colour", "Dip through a colour"). The colour chosen in the Transitions tab applies to the transitions added with a drag, the buttons of a clip or "Apply"; a transition that moves keeps its colour; changing it in the Detail panel is one step of the history. The block on the timeline carries a band of its colour and its name in the label. Not done: a free colour picker, and coloured transitions written by the planner (it keeps black).
 
 ## 17. Changes to SPEC.md and CLAUDE.md
 
@@ -401,3 +408,4 @@ Items 1–9 were applied to `SPEC.md` on 2026-11-14; item 10 (`CLAUDE.md`) is ap
 10. `CLAUDE.md`, from U3: the command to start the editor (`docker compose up -d editor nginx`) and the reminder not to open `<project>/ui/` and `candidates.json` generated from real media. From U4: the frontend commands (`docker compose run --rm -T ui-dev npm run check` and `… npm test`), `docker compose build editor` after a frontend change, and the Italian values of the language catalogs as the only exception to "everything in English".
 11. U8 (D15): "Constraints" and "Headless execution" name the launcher and its host requirement (Google Chrome, only for the window); "Docker image and Docker Compose" adds `launcher-build` and `VM_IMAGE`.
 12. D16: "Transitions" (section 8 of `SPEC.md`) describes fades and hard cuts inside one clip, the `xfade` filter leaves the list of the doctor, and the schema is 5.
+13. D17: "Transitions" (section 8 of `SPEC.md`) adds the colour of a fade; the schema stays 5.

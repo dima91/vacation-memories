@@ -7,8 +7,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Added
+
+- Transitions through any colour of FFmpeg's list (`ffmpeg -colors`): a fade in, a fade out or a dip can fade through
+  `white`, `navy`, `#RRGGBB`… instead of black. An effect has an optional `color`, left out of the plan when it is black,
+  so existing plans do not change; the schema stays 5, and earlier versions refuse a coloured effect. The editor lists
+  the colours in a searchable list in the Transitions tab (the colour of the transitions added next) and in the Detail
+  panel of a transition (its own colour), checks the name when a plan is saved, and shows the colour on the timeline.
+  There is no transition that blends two clips.
+
 ### Changed
 
+- Editor: the transitions of the library are named by kind ("Da colore", "A colore", "Passaggio per un colore"), since
+  they are not always black.
 - Transitions live inside one clip: the cross-dissolve is gone. A change between two clips is a fade out followed by a
   fade in, or a hard cut. Clips never overlap, so lengthening a transition never touches the next clip and the video
   lasts the sum of its clips. Edit plan `schema_version: 5`: a dissolve in an older plan becomes a fade out and a fade in
