@@ -35,6 +35,7 @@ from vacation_memories.rendering.renderer import PREVIEW_REPORT_NAME, REPORT_NAM
 
 NO_FADES = RenderConfig(fade_in_seconds=0, fade_out_seconds=0)
 PURE_RED, PURE_BLUE, PURE_GREEN = (255, 0, 0), (0, 0, 255), (0, 255, 0)
+WHITE = (255, 255, 255)
 
 
 @pytest.fixture(scope="module")
@@ -62,8 +63,9 @@ def render(plan, media, tmp_path, *, config=NO_FADES, name="out.mp4", **options)
                        options=RenderOptions(config=config, **options))
 
 
-def fx(kind: str, offset: float, duration: float, identifier: str | None = None, origin: str = USER) -> Effect:
-    return Effect(identifier or f"{kind}-{offset}", kind, offset, duration, origin)
+def fx(kind: str, offset: float, duration: float, identifier: str | None = None, origin: str = USER,
+       color: str = "black") -> Effect:
+    return Effect(identifier or f"{kind}-{offset}", kind, offset, duration, origin, color)
 
 
 def clip(source: str, *effects: Effect):
@@ -84,6 +86,23 @@ def test_a_fade_out_in_the_middle_of_the_timeline_goes_to_black_and_the_next_cli
     assert close(color_at(result.output, 2.8), PURE_RED) and dark(result.output, 3.97)
     assert close(color_at(result.output, 4.1), PURE_BLUE)  # the next clip is not touched
     assert probe_file(result.output).format_duration == pytest.approx(8.0, abs=0.1)
+
+
+def test_a_fade_out_to_white_ends_white_and_keeps_the_length_of_the_video(media, tmp_path):
+    plan = make_plan([clip("red4.mp4", fx(FADE_OUT, 3.0, 1.0, color="white")), clip("blue4.mp4")])
+    result = render(plan, media, tmp_path)
+    assert result.ok
+    assert close(color_at(result.output, 2.8), PURE_RED) and close(color_at(result.output, 3.97), WHITE, 40)
+    assert close(color_at(result.output, 4.1), PURE_BLUE)
+    assert probe_file(result.output).format_duration == pytest.approx(8.0, abs=0.1)
+
+
+def test_a_fade_in_from_a_hex_colour_and_a_dip_through_a_name(media, tmp_path):
+    plan = make_plan([clip("red4.mp4", fx(FADE_IN, 0.0, 1.0, color="#00ff00"), fx(DIP, 2.0, 1.0, color="white"))])
+    result = render(plan, media, tmp_path)
+    assert result.ok
+    assert close(color_at(result.output, 0.0), PURE_GREEN, 40) and close(color_at(result.output, 1.6), PURE_RED)
+    assert close(color_at(result.output, 2.5), WHITE, 40) and close(color_at(result.output, 3.5), PURE_RED)
 
 
 def test_a_fade_in_in_the_middle_of_the_timeline_comes_from_black(media, tmp_path):
@@ -140,7 +159,8 @@ def test_an_effect_longer_than_its_clip_is_reduced_to_the_clip(media, tmp_path):
     assert result.ok
     [adjusted] = result.report["effects"]["adjusted"]
     assert adjusted["effective"] == {"offset": 0.0, "duration": 4.0}
-    assert result.report["effects"]["applied"] == [{"id": "fx-long", "type": FADE_IN, "offset": 0.0, "duration": 4.0}]
+    assert result.report["effects"]["applied"] == [
+        {"id": "fx-long", "type": FADE_IN, "color": "black", "offset": 0.0, "duration": 4.0}]
 
 
 def test_an_effect_below_the_minimum_is_left_out(media, tmp_path):

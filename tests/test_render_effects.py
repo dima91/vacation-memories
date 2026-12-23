@@ -103,7 +103,14 @@ def test_the_notes_name_the_effect_and_what_it_asked_for():
 
 def test_applied_effects_are_listed_with_their_effective_extent():
     result, _ = resolve(clip(4.0, effect(FADE_IN, 0.0, 1.0, identifier="fx-1")))
-    assert result.applied == [{"id": "fx-1", "type": FADE_IN, "offset": 0.0, "duration": 1.0}]
+    assert result.applied == [{"id": "fx-1", "type": FADE_IN, "color": "black", "offset": 0.0, "duration": 1.0}]
+
+
+def test_the_colour_of_an_effect_reaches_the_fade_and_the_report():
+    result, _ = resolve(clip(4.0, Effect("fx-1", FADE_OUT, 3.0, 1.0, USER, "white"),
+                             Effect("fx-2", DIP, 1.0, 0.5, USER, "#102030")))
+    assert result.fades == [(ClipFade(DIP, 30, 15, "#102030"), ClipFade(FADE_OUT, 90, 30, "white"))]
+    assert [(item["id"], item["color"]) for item in result.applied] == [("fx-1", "white"), ("fx-2", "#102030")]
 
 
 class TestMusicFades:

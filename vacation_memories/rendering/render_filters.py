@@ -8,7 +8,7 @@ tests.
 from dataclasses import dataclass
 from fractions import Fraction
 
-from vacation_memories.planning.edit_plan import DIP, FADE_IN, FADE_OUT
+from vacation_memories.planning.edit_plan import DEFAULT_COLOR, DIP, FADE_IN, FADE_OUT
 from vacation_memories.planning.video_format import even
 from vacation_memories.rendering.render_config import RenderConfig
 
@@ -145,11 +145,12 @@ def photo_segment_graph(
 
 @dataclass(frozen=True)
 class ClipFade:
-    """A fade to or from black inside one clip: `start` and `frames` count frames from the clip's first one."""
+    """A fade to or from `color` inside one clip: `start` and `frames` count frames from the clip's first one."""
 
     kind: str  # FADE_IN, FADE_OUT or DIP
     start: int
     frames: int
+    color: str = DEFAULT_COLOR  # an FFmpeg colour name or #RRGGBB, already checked by the plan loader
 
 
 @dataclass(frozen=True)
@@ -171,18 +172,19 @@ def fade_statements(index: int, fades: tuple[ClipFade, ...]) -> tuple[list[str],
     current = f"{index}:v"
     for number, fade in enumerate(sorted(fades, key=lambda item: item.start)):
         tag = f"e{index}_{number}"
+        color = f":color={fade.color}"
         label = f"e{index}" if number == len(fades) - 1 else tag
         if fade.kind == FADE_IN:
-            statements.append(f"[{current}]fade=t=in:s={fade.start}:n={fade.frames}[{label}]")
+            statements.append(f"[{current}]fade=t=in:s={fade.start}:n={fade.frames}{color}[{label}]")
         elif fade.kind == FADE_OUT:
-            statements.append(f"[{current}]fade=t=out:s={fade.start}:n={fade.frames}[{label}]")
+            statements.append(f"[{current}]fade=t=out:s={fade.start}:n={fade.frames}{color}[{label}]")
         elif fade.kind == DIP:
             down = fade.frames // 2
             bottom = fade.start + down
             statements += [
                 f"[{current}]split=2[{tag}a][{tag}b]",
-                f"[{tag}a]fade=t=out:s={fade.start}:n={down}[{tag}ao]",
-                f"[{tag}b]fade=t=in:s={bottom}:n={fade.frames - down}[{tag}bo]",
+                f"[{tag}a]fade=t=out:s={fade.start}:n={down}{color}[{tag}ao]",
+                f"[{tag}b]fade=t=in:s={bottom}:n={fade.frames - down}{color}[{tag}bo]",
                 f"[{tag}ao][{tag}bo]overlay=enable='gte(n,{bottom})':format=yuv420[{label}]",
             ]
         else:

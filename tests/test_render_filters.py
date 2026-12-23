@@ -161,8 +161,8 @@ def test_block_graph_output_filters():
 def test_a_fade_in_and_a_fade_out_are_frame_exact_fades_of_their_clip():
     items = [BlockItem(150, (ClipFade(FADE_IN, 0, 30), ClipFade(FADE_OUT, 105, 45))), BlockItem(60)]
     first, second, joined, tail = block_graph(items, FPS).split(";")
-    assert first == "[0:v]fade=t=in:s=0:n=30[e0_0]"
-    assert second == "[e0_0]fade=t=out:s=105:n=45[e0]"
+    assert first == "[0:v]fade=t=in:s=0:n=30:color=black[e0_0]"
+    assert second == "[e0_0]fade=t=out:s=105:n=45:color=black[e0]"
     assert joined == "[e0][1:v]concat=n=2:v=1:a=0[joined]"  # the second clip has no fades and keeps its input label
     assert tail == "[joined]format=yuv420p,setsar=1[vout]"
 
@@ -171,10 +171,20 @@ def test_a_dip_fades_out_one_copy_and_in_another_and_switches_between_them_at_th
     graph = block_graph([BlockItem(90, (ClipFade(DIP, 30, 20),))], FPS)
     assert graph.split(";")[:4] == [
         "[0:v]split=2[e0_0a][e0_0b]",
-        "[e0_0a]fade=t=out:s=30:n=10[e0_0ao]",
-        "[e0_0b]fade=t=in:s=40:n=10[e0_0bo]",
+        "[e0_0a]fade=t=out:s=30:n=10:color=black[e0_0ao]",
+        "[e0_0b]fade=t=in:s=40:n=10:color=black[e0_0bo]",
         "[e0_0ao][e0_0bo]overlay=enable='gte(n,40)':format=yuv420[e0]",
     ]
+
+
+def test_every_fade_goes_to_or_comes_from_its_own_colour():
+    items = [BlockItem(150, (ClipFade(FADE_IN, 0, 30, "white"), ClipFade(DIP, 60, 20, "#ff8800"),
+                             ClipFade(FADE_OUT, 105, 45, "Navy")))]
+    statements = block_graph(items, FPS).split(";")
+    assert "[0:v]fade=t=in:s=0:n=30:color=white[e0_0]" in statements
+    assert "[e0_1a]fade=t=out:s=60:n=10:color=#ff8800[e0_1ao]" in statements
+    assert "[e0_1b]fade=t=in:s=70:n=10:color=#ff8800[e0_1bo]" in statements
+    assert "[e0_1]fade=t=out:s=105:n=45:color=Navy[e0]" in statements
 
 
 def test_silent_audio_graph():

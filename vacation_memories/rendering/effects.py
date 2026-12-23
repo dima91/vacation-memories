@@ -1,9 +1,9 @@
-"""The effects of the clips (`fade_in`, `fade_out`, `dip`), brought inside the limits of the timeline.
+"""The effects of the clips (`fade_in`, `fade_out`, `dip`, to or from a colour), brought inside the timeline's limits.
 
 The clips are laid out by `transitions.layout_timeline`, the shared function. The effects are the
-fades to and from black, which the editor and a hand-edited plan may put on any clip. They are applied
-as written when they fit, and otherwise reduced, with a note that the renderer logs and writes into the
-report (decision D16 of `UI-SPEC.md`):
+fades to and from a colour (black by default), which the editor and a hand-edited plan may put on any
+clip. They are applied as written when they fit, and otherwise reduced, with a note that the
+renderer logs and writes into the report (decision D16 of `UI-SPEC.md`):
 
 - a `fade_in` starts at the start of the clip and a `fade_out` ends at its end (D1: an effect that is
   elsewhere snaps to the edge), a `dip` can be anywhere;
@@ -82,7 +82,7 @@ def resolve_effects(elements: list[PlanElement], layout: Layout, rules: Transiti
             taken.append((fade.start, fade.start + fade.frames))
             fades.append(fade)
             result.applied.append({
-                "id": effect.id, "type": effect.type,
+                "id": effect.id, "type": effect.type, "color": effect.color,
                 "offset": round(float(Fraction(fade.start) / fps), 6),
                 "duration": round(float(Fraction(fade.frames) / fps), 6),
             })
@@ -120,7 +120,7 @@ def _place(effect, frames: int, taken: list[Interval], fps: Fraction, rules: Tra
     if granted <= 0:
         return None, _note(effect, None, None, notes, fps)
     note = _note(effect, start, granted, notes, fps) if notes else None
-    return ClipFade(effect.type, start, granted), note
+    return ClipFade(effect.type, start, granted, effect.color), note
 
 
 def _gaps(taken: list[Interval], length: int) -> list[Interval]:
