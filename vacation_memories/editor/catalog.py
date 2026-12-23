@@ -52,14 +52,14 @@ def transition_library(defaults: dict[str, float], minimum: float) -> list[dict]
 
 
 def build_catalog(document: dict | None, plan: EditPlan | None, tracks: Iterable[dict],
-                  library: Sequence[dict]) -> dict:
-    """Photos, videos with their moments, the transition library and the tracks.
+                  library: Sequence[dict], colors: Sequence[dict] = ()) -> dict:
+    """Photos, videos with their moments, the transition library, the colours a fade may use and the tracks.
 
     `status` of every candidate: `selected` (in the plan), `excluded` (the user hid or deleted it),
     `discarded` (the analysis left it out, with its reason) or `available`.
     """
     catalog: dict = {"analysis": None, "photos": [], "videos": [], "transitions": list(library),
-                     "music": {"tracks": list(tracks)}}
+                     "colors": list(colors), "music": {"tracks": list(tracks)}}
     if document is None:
         return catalog
     in_plan = set() if plan is None else {element.id for element in plan.elements}

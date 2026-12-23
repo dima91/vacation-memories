@@ -14,6 +14,20 @@
     },
     "generated_at": "2026-12-22T20:52:46+00:00"
   },
+  "colors": [
+    {
+      "hex": "#f0f8ff",
+      "name": "AliceBlue"
+    },
+    {
+      "hex": "#000000",
+      "name": "Black"
+    },
+    {
+      "hex": "#ffffff",
+      "name": "White"
+    }
+  ],
   "music": {
     "tracks": [
       {

@@ -53,6 +53,7 @@ from vacation_memories.planning.edit_plan import (
     save_plan,
 )
 from vacation_memories.planning.plan_rules import check_plan, plan_duration, plan_limits
+from vacation_memories.rendering.colors import ffmpeg_colors
 from vacation_memories.rendering.music import MusicError, music_track_duration
 from vacation_memories.rendering.render_config import RenderConfig
 
@@ -138,6 +139,7 @@ class EditorApp:
         self._ai_check = ai_check or self._check_ollama
         self._documents: dict[str, tuple[tuple, dict]] = {}
         self._track_lengths: dict[tuple, float] = {}
+        self._colors: list[dict] | None = None  # FFmpeg's colour names, asked once
         self._lock = threading.Lock()
 
     def close(self) -> None:
@@ -350,7 +352,9 @@ class EditorApp:
         defaults = {FADE_IN: settings.fade_in_seconds, FADE_OUT: settings.fade_out_seconds,
                     DIP: self.rules.default_seconds}
         library = transition_library(defaults, self.rules.min_seconds)
-        catalog = build_catalog(document, plan, music_tracks(self.projects.music_root), library)
+        if self._colors is None:
+            self._colors = ffmpeg_colors(self.runner)
+        catalog = build_catalog(document, plan, music_tracks(self.projects.music_root), library, self._colors)
         catalog["revision"] = None if plan is None else revision_of(project.plan_path.read_bytes())
         return catalog
 

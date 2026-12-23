@@ -156,6 +156,8 @@ class TestAnalysisAndPlanJob:
         assert selected == {element["id"] for element in plan["plan"]["elements"]}
         assert len(catalog["photos"]) == 10 and len(catalog["videos"]) == 1
         assert {item["type"] for item in catalog["transitions"]} == {"fade_in", "fade_out", "dip"}
+        names = {color["name"].lower(): color["hex"] for color in catalog["colors"]}
+        assert names["black"] == "#000000" and names["white"] == "#ffffff" and len(names) > 2
         assert [track["file"] for track in catalog["music"]["tracks"]] == ["album/tone.wav"]
 
 

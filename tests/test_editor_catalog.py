@@ -53,6 +53,13 @@ def test_without_an_analysis_the_catalog_is_empty_but_has_the_library():
         "fade_in": "start", "fade_out": "end", "dip": "anywhere"}
 
 
+def test_the_colours_of_ffmpeg_are_in_the_catalog_even_without_an_analysis():
+    colors = [{"name": "Navy", "hex": "#000080"}]
+    assert build_catalog(None, None, [], LIBRARY, colors)["colors"] == colors
+    assert build_catalog(document(), None, [], LIBRARY, colors)["colors"] == colors
+    assert build_catalog(None, None, [], LIBRARY)["colors"] == []
+
+
 def test_every_candidate_is_listed_with_what_it_is():
     catalog = build_catalog(document(), None, [], LIBRARY)
     photos, moments = statuses(catalog)

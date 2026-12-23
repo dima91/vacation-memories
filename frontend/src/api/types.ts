@@ -347,11 +347,18 @@ export interface MusicLibraryTrack {
   file: string;
 }
 
+/** A colour FFmpeg knows by name (`ffmpeg -colors`): what a fade may go to or come from. */
+export interface FfmpegColor {
+  name: string;
+  hex: string; // "#rrggbb"
+}
+
 export interface Catalog {
   analysis: { generated_at: string | null; counts: Record<string, number> | null; ai: AiUsage | null } | null;
   photos: CatalogItem[];
   videos: CatalogVideo[];
   transitions: LibraryTransition[];
+  colors: FfmpegColor[];
   music: { tracks: MusicLibraryTrack[] };
   revision: string | null;
 }

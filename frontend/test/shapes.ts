@@ -4,7 +4,7 @@
 // (`tests/fixtures/editor/`) and the server (checked by `tests/test_editor_fixtures.py`) stay in agreement.
 import type {
   AiCoverage, AiStatus, AiUsage, AnalysisInfo, Catalog, ClipAudio, CatalogItem, CatalogVideo, Effect, EffectRoom, ElementLimits, ElementRefs,
-  ExitInfo, Exclusion, FolderEntry, FoldersResponse, JobInfo, LibraryTransition, Limits, MusicLibraryTrack, MusicPart, MusicPlan, MusicTrack,
+  ExitInfo, Exclusion, FfmpegColor, FolderEntry, FoldersResponse, JobInfo, LibraryTransition, Limits, MusicLibraryTrack, MusicPart, MusicPlan, MusicTrack,
   Plan, PlanDocument, PlanElement, PlanInfo, PlanLimits, PlanWarning, PreviewInfo, Progress, ProjectState, Score, Settings, StatusResponse,
   TrimLimits, Waveform,
 } from "../src/api/types";
@@ -108,10 +108,11 @@ const catalogItem = obj<CatalogItem>({
 });
 const catalogVideo = obj<CatalogVideo>({ media: str, source: str, duration: nullable(num), readable: bool, has_audio: nullable(bool), moments: arr(catalogItem) });
 const library = obj<LibraryTransition>({ type: effectType, position: oneOf("start", "end", "anywhere"), default_seconds: num, min_seconds: num });
+const ffmpegColor = obj<FfmpegColor>({ name: str, hex: str });
 const musicLibraryTrack = obj<MusicLibraryTrack>({ id: str, file: str });
 export const catalog = obj<Catalog>({
   analysis: nullable(obj({ generated_at: nullable(str), counts: nullable(rec(num)), ai: nullable(aiUsage) })),
-  photos: arr(catalogItem), videos: arr(catalogVideo), transitions: arr(library), music: obj({ tracks: arr(musicLibraryTrack) }), revision: nullable(str),
+  photos: arr(catalogItem), videos: arr(catalogVideo), transitions: arr(library), colors: arr(ffmpegColor), music: obj({ tracks: arr(musicLibraryTrack) }), revision: nullable(str),
 });
 export const waveform = obj<Waveform & { signature: unknown }>({ duration: num, peaks: arr(num), signature: any });
 
