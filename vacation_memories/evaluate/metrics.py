@@ -3,7 +3,7 @@
 An element of the plan includes a scene when it shows enough of it: a photo its only scene, a clip
 segment every scene it overlaps for at least `INCLUDED_MIN_SECONDS`, or half of a shorter scene.
 `METRICS` lists what is measured and which direction is better; time shares use the durations of
-the elements, dissolves left aside.
+the elements.
 """
 
 import statistics

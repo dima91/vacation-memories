@@ -11,6 +11,7 @@ from vacation_memories.editor.server import plan_error_field
 from vacation_memories.planning.edit_plan import (
     HISTORY_DIR,
     HISTORY_KEEP,
+    DISSOLVE_SCHEMA_VERSION,
     NO_AUDIO_SCHEMA_VERSION,
     RANGES_SCHEMA_VERSION,
     SCHEMA_VERSION,
@@ -35,22 +36,14 @@ from vacation_memories.planning.edit_plan import (
     plan_layout,
     save_plan,
 )
-from vacation_memories.planning.transitions import (
-    DISSOLVE,
-    PLANNER,
-    USER,
-    TransitionRequest,
-    TransitionRules,
-    layout_timeline,
-    seconds_to_frames,
-)
+from vacation_memories.planning.transitions import PLANNER, USER
 
 
 def valid() -> dict:
     return {
         "schema_version": SCHEMA_VERSION,
         "requested_duration": 30,
-        "planned_duration": 9.2,
+        "planned_duration": 10.0,
         "output": {"width": 1920, "height": 1080, "fps": 30},
         "assumed_tz": "Europe/Rome",
         "runtime": {"jobs": 2},
@@ -66,8 +59,8 @@ def valid() -> dict:
             {
                 "id": "day1/VID_0001.mp4#1.000-7.000", "origin": "user",
                 "source": "day1/VID_0001.mp4", "type": "video", "start": 1.0, "end": 7.0, "duration": 6.0,
-                "effects": [{"id": "fx-2", "type": "dissolve", "offset": 0, "duration": 0.8, "origin": "planner"}],
-                "timestamp": 3.2,
+                "effects": [{"id": "fx-2", "type": "fade_out", "offset": 5.2, "duration": 0.8, "origin": "planner"}],
+                "timestamp": 4.0,
                 "audio": {"start": 2.0, "end": 6.5, "volume": 0.8, "fade_in": 0.5, "fade_out": 1.0, "origin": "user"},
             },
         ],
@@ -88,6 +81,22 @@ def without_audio() -> dict:
     data["schema_version"] = NO_AUDIO_SCHEMA_VERSION
     del data["elements"][1]["audio"]
     return data
+
+
+def v4_plan(dissolve=0.8, origin="planner", before=()) -> dict:
+    """A schema 4 plan: a photo of 4 s, then a video of 6 s that a dissolve of `dissolve` seconds cross-fades into."""
+    return {
+        "schema_version": DISSOLVE_SCHEMA_VERSION,
+        "planned_duration": 10.0 - dissolve,
+        "output": {"width": 640, "height": 360, "fps": 30},
+        "elements": [
+            {"id": "a.jpg", "origin": "planner", "source": "a.jpg", "type": "photo", "duration": 4.0,
+             "duration_origin": "planner", "effects": list(before), "timestamp": 0.0},
+            {"id": "b.mp4", "origin": "planner", "source": "b.mp4", "type": "video", "start": 0.0, "end": 6.0,
+             "effects": [{"id": "fx-9", "type": "dissolve", "offset": 0, "duration": dissolve, "origin": origin}],
+             "timestamp": 4.0 - dissolve},
+        ],
+    }
 
 
 def v3_plan(ranges, dissolve=0.0) -> dict:
@@ -123,7 +132,7 @@ def test_a_valid_plan_loads_with_all_its_fields():
     plan = plan_from_dict(valid())
     assert plan.schema_version == SCHEMA_VERSION
     assert plan.output == OutputSpec(1920, 1080, 30.0)
-    assert plan.requested_duration == 30 and plan.planned_duration == 9.2
+    assert plan.requested_duration == 30 and plan.planned_duration == 10.0
     assert plan.assumed_tz == "Europe/Rome" and plan.runtime == {"jobs": 2}
     photo, video = plan.elements
     assert (photo.kind, photo.duration, photo.start, photo.end) == ("photo", 4.0, None, None)
@@ -132,7 +141,7 @@ def test_a_valid_plan_loads_with_all_its_fields():
     assert photo.effects == (Effect("fx-1", "fade_in", 0.0, 1.0, "planner"),)
     assert (video.kind, video.start, video.end, video.duration) == ("video", 1.0, 7.0, 6.0)
     assert video.origin == "user" and video.duration_origin is None
-    assert video.transition_in == TransitionRequest(DISSOLVE, 0.8)
+    assert video.effects == (Effect("fx-2", "fade_out", 5.2, 0.8, "planner"),)
     assert plan.excluded == (Exclusion("day1/IMG_0009.jpg"),)
     assert plan.music == MusicPlan(
         (MusicTrack("calm/song.mp3", (MusicPart(0, 30, False, 2, 0), MusicPart(40, 60, True, 0, 3))),), -1.5)
@@ -200,7 +209,7 @@ def test_a_schema_2_plan_has_no_sound(change):
         plan_from_dict(mutate(change, without_audio))
 
 
-@pytest.mark.parametrize("version", [RANGES_SCHEMA_VERSION, SCHEMA_VERSION])
+@pytest.mark.parametrize("version", [RANGES_SCHEMA_VERSION, DISSOLVE_SCHEMA_VERSION, SCHEMA_VERSION])
 def test_each_schema_has_the_sound_in_its_own_place_only(version):
     data = valid() if version == RANGES_SCHEMA_VERSION else v3_plan([])
     data["schema_version"] = version
@@ -308,6 +317,30 @@ def test_round_trip_through_a_file(tmp_path):
     assert json.loads(path.read_text())["schema_version"] == SCHEMA_VERSION
 
 
+@pytest.mark.parametrize("color", ["white", "LightGoldenrodYellow", "#1a2B3c"])
+def test_the_colour_of_an_effect_survives_the_round_trip(tmp_path, color):
+    data = valid()
+    data["elements"][1]["effects"][0]["color"] = color
+    plan = plan_from_dict(data)
+    assert plan.elements[1].effects[0].color == color
+    path = tmp_path / "edit_plan.json"
+    save_plan(plan, path)
+    assert load_plan(path) == plan
+    assert json.loads(path.read_text())["elements"][1]["effects"][0]["color"] == color
+
+
+def test_black_is_the_default_colour_and_is_not_written(tmp_path):
+    plan = plan_from_dict(valid())
+    assert {effect.color for element in plan.elements for effect in element.effects} == {"black"}
+    path = tmp_path / "edit_plan.json"
+    save_plan(plan, path)
+    written = json.loads(path.read_text())
+    assert all("color" not in effect for element in written["elements"] for effect in element["effects"])
+    data = valid()
+    data["elements"][1]["effects"][0]["color"] = "black"
+    assert plan_from_dict(data) == plan
+
+
 def test_a_hand_written_minimal_plan_is_enough():
     plan = plan_from_dict({
         "schema_version": 2,
@@ -317,7 +350,6 @@ def test_a_hand_written_minimal_plan_is_enough():
     })
     video, photo = plan.elements
     assert plan.output.fps == 30.0 and video.duration == 2.0
-    assert video.transition_in == TransitionRequest()
     assert (video.id, video.origin, video.effects) == ("a.mp4#0.000-2.000", "planner", ())
     assert (photo.id, photo.duration_origin) == ("b.jpg", "planner")
     assert plan.excluded == () and plan.music is None
@@ -401,10 +433,15 @@ def mutate(change, base=valid) -> dict:
         (lambda d: d["elements"][1]["effects"][0].update(offset=-1), "'offset' must be at least 0"),
         (lambda d: d["elements"][1]["effects"][0].update(origin="x"), "'origin' must be one of"),
         (lambda d: d["elements"][1]["effects"][0].update(speed=2), "unknown key"),
+        (lambda d: d["elements"][1]["effects"][0].update(color="black:x=1"), "'color' must be a colour name or #RRGGBB"),
+        (lambda d: d["elements"][1]["effects"][0].update(color="a;b"), "'color' must be a colour name or #RRGGBB"),
+        (lambda d: d["elements"][1]["effects"][0].update(color="#fff"), "'color' must be a colour name or #RRGGBB"),
+        (lambda d: d["elements"][1]["effects"][0].update(color=""), "'color' must be a colour name or #RRGGBB"),
+        (lambda d: d["elements"][1]["effects"][0].update(color=7), "'color' must be a colour name or #RRGGBB"),
         (lambda d: d["elements"][1]["effects"][0].pop("id"), "'id' must be a non-empty string"),
         (lambda d: d["elements"][1]["effects"][0].update(id="fx-1"), "effect id 'fx-1' is already used in elements"),
         (lambda d: d["elements"][1]["effects"].append(
-            {"id": "fx-3", "type": "dissolve", "offset": 0, "duration": 0.5}), "at most one dissolve"),
+            {"id": "fx-3", "type": "dissolve", "offset": 0, "duration": 0.5}), "'type' must be one of fade_in.*cross-dissolve"),
         # schema 2: excluded and music
         (lambda d: d.update(excluded={}), "'excluded' must be a list"),
         (lambda d: d["excluded"][0].update(reason="planner"), "'reason' must be 'user'"),
@@ -514,14 +551,15 @@ def test_fractional_frame_rates_are_exact():
 
 
 class TestMigration:
-    def test_transition_in_becomes_a_dissolve_effect_of_the_incoming_clip(self):
+    def test_transition_in_becomes_a_fade_out_and_a_fade_in_around_the_cut(self):
         plan = plan_from_dict(legacy())
         photo, video = plan.elements
         assert plan.schema_version == SCHEMA_VERSION
-        dissolve = [effect for effect in video.effects if effect.type == "dissolve"]
-        assert dissolve == [Effect("fx-1", "dissolve", 0.0, 0.8, "planner")]  # origin planner: the 25% limit stays
-        assert video.transition_in == TransitionRequest(DISSOLVE, 0.8)
-        assert photo.transition_in == TransitionRequest()
+        assert not [e for element in plan.elements for e in element.effects if e.type == "dissolve"]
+        assert [(e.type, e.offset, e.duration, e.origin) for e in photo.effects if e.type == "fade_out"] == [
+            ("fade_out", 3.6, 0.4, "planner")]
+        assert [(e.type, e.offset, e.duration, e.origin) for e in video.effects if e.type == "fade_in"] == [
+            ("fade_in", 0.0, 0.4, "planner")]
         assert plan.excluded == () and plan.music is None
         assert (photo.origin, video.origin, photo.duration_origin) == ("planner", "planner", "planner")
 
@@ -539,17 +577,16 @@ class TestMigration:
 
     def test_the_global_fades_become_the_effects_of_the_first_and_last_clip(self):
         photo, video = plan_from_dict(legacy()).elements
-        assert [(e.type, e.offset, e.duration) for e in photo.effects] == [("fade_in", 0.0, 1.0)]
-        assert [(e.type, e.offset, e.duration) for e in video.effects if e.type != "dissolve"] == [
-            ("fade_out", 3.0, 3.0)]
+        assert [(e.type, e.offset, e.duration) for e in photo.effects if e.type == "fade_in"] == [("fade_in", 0.0, 1.0)]
+        assert [(e.type, e.offset, e.duration) for e in video.effects if e.type == "fade_out"] == [("fade_out", 3.0, 3.0)]
         assert all(effect.origin == "planner" for element in (photo, video) for effect in element.effects)
 
     def test_the_fades_have_the_configuration_values(self):
         photo, video = plan_from_dict(legacy(), fades=EdgeFades(0.5, 2.0)).elements
-        assert [e.duration for e in photo.effects] == [0.5]
+        assert [e.duration for e in photo.effects if e.type == "fade_in"] == [0.5]
         assert [e.duration for e in video.effects if e.type == "fade_out"] == [2.0]
         none = plan_from_dict(legacy(), fades=EdgeFades(0.0, 0.0))
-        assert [e.type for element in none.elements for e in element.effects] == ["dissolve"]
+        assert [e.type for element in none.elements for e in element.effects] == ["fade_out", "fade_in"]  # the dissolve's
 
     def test_effect_ids_are_unique_in_the_plan(self):
         data = legacy()
@@ -558,30 +595,25 @@ class TestMigration:
         ]
         plan = plan_from_dict(data)
         ids = [effect.id for element in plan.elements for effect in element.effects]
-        assert len(ids) == len(set(ids)) == 4  # fade in, two dissolves, fade out
+        assert len(ids) == len(set(ids)) == 6  # a dissolve is two fades; and the fade in and the fade out of the video
 
     def test_the_dissolve_into_the_first_clip_is_dropped(self):
         data = legacy()
         data["elements"][0]["transition_in"] = {"type": "dissolve", "duration": 0.8}
-        assert plan_from_dict(data).elements[0].transition_in == TransitionRequest()
+        fades = [e for e in plan_from_dict(data).elements[0].effects if e.type == "fade_in"]
+        assert [(e.offset, e.duration) for e in fades] == [(0.0, 1.0)]  # the edge fade, not the dissolve's
 
-    def test_the_layout_and_the_duration_are_the_same_as_in_schema_1(self):
+    def test_the_clips_no_longer_overlap_so_the_plan_gets_longer(self):
         data = legacy()
         data["elements"].append({"source": "c.mp4", "type": "video", "start": 0, "end": 1.2,
                                  "transition_in": {"type": "dissolve", "duration": 0.8}})
         data["elements"].append({"source": "d.jpg", "type": "photo", "duration": 3.5,
-                                 "transition_in": {"type": "dissolve", "duration": 5.0}})  # beyond the 25% limit
+                                 "transition_in": {"type": "dissolve", "duration": 5.0}})
         plan = plan_from_dict(data)
-        rules, fps = TransitionRules(), plan.output.frame_rate
-        frames = [seconds_to_frames(e["duration"] if e["type"] == "photo" else e["end"] - e["start"], fps)
-                  for e in data["elements"]]
-        requests = [TransitionRequest(e["transition_in"]["type"], e["transition_in"]["duration"])
-                    for e in data["elements"]]
-        expected = layout_timeline(frames, requests, fps, rules)
-        got = plan_layout(plan, rules)
-        assert [p.start_frame for p in got.placements] == [p.start_frame for p in expected.placements]
-        assert [p.dissolve_frames for p in got.placements] == [p.dissolve_frames for p in expected.placements]
-        assert got.duration == expected.duration
+        assert plan.planned_duration == pytest.approx(4 + 6 + 1.2 + 3.5)
+        assert [e.timestamp for e in plan.elements] == pytest.approx([0, 4, 10, 11.2])
+        for element in plan.elements:  # every effect stays inside its clip, whatever the dissolve asked
+            assert all(0 <= e.offset and e.end <= element.duration + 1e-6 for e in element.effects)
 
     def test_the_migrated_plan_is_written_as_the_current_schema(self, tmp_path):
         path = tmp_path / "edit_plan.json"
@@ -594,33 +626,79 @@ class TestMigration:
         assert written["elements"][1]["id"] == "b.mp4#1.000-7.000"
         assert load_plan(path) == plan  # and it reads back as it is
 
-    def test_a_migrated_plan_that_is_finalized_keeps_its_dissolves(self):
-        final, _ = finalize_timeline(plan_from_dict(legacy()))
-        assert final.elements[1].transition_in.duration == pytest.approx(0.8)
+    def test_a_migrated_plan_that_is_finalized_stays_as_it_is(self):
+        plan = plan_from_dict(legacy())
+        assert finalize_timeline(plan)[0] == plan
 
-    def test_a_short_last_clip_gets_a_shorter_fade_out_that_does_not_overlap_the_dissolve(self):
+    def test_a_short_last_clip_gets_a_shorter_fade_out_that_does_not_overlap_its_fade_in(self):
         data = legacy()
         data["elements"][1].update(start=0.0, end=2.0, duration=2.0)
         plan = plan_from_dict(data)
         video = plan.elements[1]
         fade = next(effect for effect in video.effects if effect.type == "fade_out")
-        assert fade.offset == pytest.approx(0.8) and fade.duration == pytest.approx(1.2)  # after the 0.8 s dissolve
+        assert fade.offset == pytest.approx(0.4) and fade.duration == pytest.approx(1.6)  # after the 0.4 s fade in
+
+
+class TestSchema4Dissolves:
+    def test_a_dissolve_becomes_a_fade_out_of_the_clip_before_and_a_fade_in_of_the_clip(self):
+        plan = plan_from_dict(v4_plan())
+        photo, video = plan.elements
+        assert plan.schema_version == SCHEMA_VERSION
+        assert [(e.type, e.offset, e.duration) for e in photo.effects] == [("fade_out", 3.6, 0.4)]
+        assert [(e.type, e.offset, e.duration) for e in video.effects] == [("fade_in", 0.0, 0.4)]
+
+    def test_the_clips_stop_overlapping(self):
+        plan = plan_from_dict(v4_plan(dissolve=0.8))
+        assert [e.timestamp for e in plan.elements] == pytest.approx([0.0, 4.0])
+        assert plan.planned_duration == pytest.approx(10.0)  # it was 9.2
+
+    def test_the_fades_keep_the_origin_of_the_dissolve(self):
+        photo, video = plan_from_dict(v4_plan(dissolve=1.0, origin="user")).elements
+        assert [e.origin for e in (*photo.effects, *video.effects)] == ["user", "user"]
+
+    def test_a_fade_is_shortened_to_the_free_space_of_its_clip(self):
+        dip = {"id": "fx-1", "type": "dip", "offset": 3.0, "duration": 1.0, "origin": "user"}
+        photo, video = plan_from_dict(v4_plan(before=[dip])).elements
+        assert [e.type for e in photo.effects] == ["dip"]  # no room at the end of the photo: no fade out
+        assert [e.type for e in video.effects] == ["fade_in"]
+
+    def test_a_dissolve_too_short_to_split_is_a_cut(self):
+        photo, video = plan_from_dict(v4_plan(dissolve=0.3)).elements
+        assert photo.effects == () and video.effects == ()
+
+    def test_the_sound_and_the_other_fields_of_a_schema_4_plan_are_kept(self):
+        data = valid()
+        data["schema_version"] = DISSOLVE_SCHEMA_VERSION
+        data["elements"][1]["effects"] = [{"id": "fx-2", "type": "dissolve", "offset": 0, "duration": 0.8}]
+        photo, video = plan_from_dict(data).elements
+        assert video.audio == ClipAudio(2.0, 6.5, 0.8, 0.5, 1.0, "user")
+        assert photo.effects[-1].type == "fade_out" and video.effects[0].type == "fade_in"
+
+    def test_a_schema_5_plan_does_not_accept_a_dissolve(self):
+        data = v4_plan()
+        data["schema_version"] = SCHEMA_VERSION
+        with pytest.raises(PlanError, match="cross-dissolve ended with schema 4"):
+            plan_from_dict(data)
+
+    def test_the_migration_is_logged_once_however_often_the_plan_is_read(self, caplog):
+        data = v4_plan()
+        for _ in range(3):
+            plan_from_dict(data)
+        assert len([r for r in caplog.records if "cross-dissolves" in r.getMessage()]) <= 1
 
 
 class TestEdgeFades:
     def photo(self, duration, *effects, name="a.jpg"):
         return PlanElement(name, "photo", duration, effects=effects)
 
-    def test_the_fade_in_is_shortened_by_the_dissolve_into_the_next_clip(self):
-        first = self.photo(1.2)
-        second = self.photo(4.0, Effect("fx-1", "dissolve", 0.0, 0.5), name="b.jpg")
-        fades = add_edge_fades([first, second], EdgeFades(1.0, 0.0))
-        assert [(e.type, e.offset, e.duration) for e in fades[0].effects] == [("fade_in", 0.0, pytest.approx(0.7))]
+    def test_the_fade_in_is_shortened_by_the_effect_that_follows_it(self):
+        first = self.photo(1.2, Effect("fx-1", "dip", 0.5, 0.4))
+        fades = add_edge_fades([first, self.photo(4.0, name="b.jpg")], EdgeFades(1.0, 0.0))
+        assert [(e.type, e.offset, e.duration) for e in fades[0].effects if e.type == "fade_in"] == [("fade_in", 0.0, 0.5)]
 
     def test_a_fade_below_the_minimum_is_left_out(self):
-        first = self.photo(1.0)
-        second = self.photo(4.0, Effect("fx-1", "dissolve", 0.0, 0.9), name="b.jpg")
-        assert add_edge_fades([first, second], EdgeFades(1.0, 0.0))[0].effects == ()
+        first = self.photo(1.0, Effect("fx-1", "dip", 0.1, 0.4))
+        assert [e.type for e in add_edge_fades([first], EdgeFades(1.0, 0.0))[0].effects] == ["dip"]
 
     def test_both_fades_of_a_single_clip_share_it(self):
         (only,) = add_edge_fades([self.photo(3.0)], EdgeFades(1.0, 3.0))
@@ -638,47 +716,18 @@ class TestEdgeFades:
 # --- finalize ---------------------------------------------------------------------------------------------------
 
 
-def test_finalize_fills_timestamps_effective_transitions_and_planned_duration():
-    plan = plan_from_dict(valid())
-    final, layout = finalize_timeline(plan)
+def test_finalize_fills_timestamps_and_planned_duration():
+    final, layout = finalize_timeline(plan_from_dict(valid()))
     photo, video = final.elements
-    assert photo.timestamp == 0.0
-    assert video.transition_in.type == DISSOLVE
-    assert video.transition_in.duration == pytest.approx(0.8)
-    assert video.timestamp == pytest.approx(4.0 - 0.8)
-    assert final.planned_duration == pytest.approx(4.0 + 6.0 - 0.8)
+    assert photo.timestamp == 0.0 and video.timestamp == pytest.approx(4.0)
+    assert final.planned_duration == pytest.approx(4.0 + 6.0)  # a transition never changes the length
     assert layout.duration == final.planned_duration
 
 
-def test_finalize_reduces_a_transition_beyond_the_limits():
-    data = valid()
-    data["elements"][1]["effects"][0]["duration"] = 5.0
-    final, _ = finalize_timeline(plan_from_dict(data))
-    assert final.elements[1].transition_in.duration == pytest.approx(1.0)  # 25% of the 4 s photo
-    assert final.elements[1].effects[0].id == "fx-2"  # the effect keeps its identity
-
-
-def test_finalize_does_not_reduce_a_dissolve_of_the_user_to_a_quarter_of_the_clip():
-    data = valid()
-    data["elements"][1]["effects"][0].update(duration=2.5, origin="user")
-    final, _ = finalize_timeline(plan_from_dict(data))
-    assert final.elements[1].transition_in.duration == pytest.approx(2.5)
-    assert final.planned_duration == pytest.approx(4.0 + 6.0 - 2.5)  # D2: the overlap is subtracted
-
-
-def test_finalize_turns_a_too_short_dissolve_into_a_cut_and_uses_the_given_rules():
-    data = valid()
-    data["elements"][0]["duration"] = 0.7
-    final, _ = finalize_timeline(plan_from_dict(data))
-    assert final.elements[1].transition_in == TransitionRequest()
-    assert final.elements[1].effects == ()  # a cut is no effect
-    relaxed, _ = finalize_timeline(plan_from_dict(data), TransitionRules(min_seconds=0.1))
-    assert relaxed.elements[1].transition_in.type == DISSOLVE
-
-
-def test_finalize_keeps_the_other_effects():
-    final, _ = finalize_timeline(plan_from_dict(valid()))
-    assert final.elements[0].effects == plan_from_dict(valid()).elements[0].effects
+def test_finalize_never_changes_the_effects():
+    plan = plan_from_dict(valid())
+    final, _ = finalize_timeline(plan)
+    assert [element.effects for element in final.elements] == [element.effects for element in plan.elements]
 
 
 def test_finalize_is_idempotent():

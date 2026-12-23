@@ -1,5 +1,5 @@
 {
-  "duration": 31.3,
+  "duration": 44.033333,
   "limits": {
     "audio": {
       "max_volume": 1.5,
@@ -13,22 +13,28 @@
             "type": "dip",
             "windows": [
               [
-                0.6,
-                1.8
+                0.0,
+                2.8
               ]
             ]
           },
-          "dissolve": {
-            "type": "dissolve",
-            "windows": []
-          },
           "fade_in": {
             "type": "fade_in",
-            "windows": []
+            "windows": [
+              [
+                0.0,
+                2.8
+              ]
+            ]
           },
           "fade_out": {
             "type": "fade_out",
-            "windows": []
+            "windows": [
+              [
+                0.0,
+                2.8
+              ]
+            ]
           }
         },
         "duration": {
@@ -36,17 +42,7 @@
           "min": 1.0,
           "step": 0.1
         },
-        "effects": {
-          "fx-1": {
-            "type": "dissolve",
-            "windows": [
-              [
-                0.0,
-                1.8
-              ]
-            ]
-          }
-        },
+        "effects": {},
         "kind": "photo",
         "trim": null
       },
@@ -56,13 +52,530 @@
             "type": "dip",
             "windows": [
               [
-                0.6,
-                1.8
+                0.0,
+                2.8
               ]
             ]
           },
-          "dissolve": {
-            "type": "dissolve",
+          "fade_in": {
+            "type": "fade_in",
+            "windows": [
+              [
+                0.0,
+                2.8
+              ]
+            ]
+          },
+          "fade_out": {
+            "type": "fade_out",
+            "windows": [
+              [
+                0.0,
+                2.8
+              ]
+            ]
+          }
+        },
+        "duration": {
+          "max": 30.0,
+          "min": 1.0,
+          "step": 0.1
+        },
+        "effects": {},
+        "kind": "photo",
+        "trim": null
+      },
+      "2023-07-14_day1/IMG_0003.jpg": {
+        "available": {
+          "dip": {
+            "type": "dip",
+            "windows": [
+              [
+                0.0,
+                2.8
+              ]
+            ]
+          },
+          "fade_in": {
+            "type": "fade_in",
+            "windows": [
+              [
+                0.0,
+                2.8
+              ]
+            ]
+          },
+          "fade_out": {
+            "type": "fade_out",
+            "windows": [
+              [
+                0.0,
+                2.8
+              ]
+            ]
+          }
+        },
+        "duration": {
+          "max": 30.0,
+          "min": 1.0,
+          "step": 0.1
+        },
+        "effects": {},
+        "kind": "photo",
+        "trim": null
+      },
+      "2023-07-14_day1/IMG_0005.jpg": {
+        "available": {
+          "dip": {
+            "type": "dip",
+            "windows": [
+              [
+                0.0,
+                2.8
+              ]
+            ]
+          },
+          "fade_in": {
+            "type": "fade_in",
+            "windows": [
+              [
+                0.0,
+                2.8
+              ]
+            ]
+          },
+          "fade_out": {
+            "type": "fade_out",
+            "windows": [
+              [
+                0.0,
+                2.8
+              ]
+            ]
+          }
+        },
+        "duration": {
+          "max": 30.0,
+          "min": 1.0,
+          "step": 0.1
+        },
+        "effects": {},
+        "kind": "photo",
+        "trim": null
+      },
+      "2023-07-14_day1/IMG_0009.jpg": {
+        "available": {
+          "dip": {
+            "type": "dip",
+            "windows": [
+              [
+                0.0,
+                2.8
+              ]
+            ]
+          },
+          "fade_in": {
+            "type": "fade_in",
+            "windows": [
+              [
+                0.0,
+                2.8
+              ]
+            ]
+          },
+          "fade_out": {
+            "type": "fade_out",
+            "windows": [
+              [
+                0.0,
+                2.8
+              ]
+            ]
+          }
+        },
+        "duration": {
+          "max": 30.0,
+          "min": 1.0,
+          "step": 0.1
+        },
+        "effects": {},
+        "kind": "photo",
+        "trim": null
+      },
+      "2023-07-14_day1/IMG_0010.jpg": {
+        "available": {
+          "dip": {
+            "type": "dip",
+            "windows": [
+              [
+                0.0,
+                2.8
+              ]
+            ]
+          },
+          "fade_in": {
+            "type": "fade_in",
+            "windows": [
+              [
+                0.0,
+                2.8
+              ]
+            ]
+          },
+          "fade_out": {
+            "type": "fade_out",
+            "windows": [
+              [
+                0.0,
+                2.8
+              ]
+            ]
+          }
+        },
+        "duration": {
+          "max": 30.0,
+          "min": 1.0,
+          "step": 0.1
+        },
+        "effects": {},
+        "kind": "photo",
+        "trim": null
+      },
+      "2023-07-14_day1/IMG_0011.jpg": {
+        "available": {
+          "dip": {
+            "type": "dip",
+            "windows": [
+              [
+                1.0,
+                4.5
+              ]
+            ]
+          },
+          "fade_in": {
+            "type": "fade_in",
+            "windows": []
+          },
+          "fade_out": {
+            "type": "fade_out",
+            "windows": [
+              [
+                1.0,
+                4.5
+              ]
+            ]
+          }
+        },
+        "duration": {
+          "max": 30.0,
+          "min": 1.0,
+          "step": 0.1
+        },
+        "effects": {
+          "fx-3": {
+            "type": "fade_in",
+            "windows": [
+              [
+                0.0,
+                4.5
+              ]
+            ]
+          }
+        },
+        "kind": "photo",
+        "trim": null
+      },
+      "2023-07-14_day1/VID_0000.mp4#4.000-8.000": {
+        "available": {
+          "dip": {
+            "type": "dip",
+            "windows": [
+              [
+                0.0,
+                1.0
+              ],
+              [
+                1.6,
+                3.5
+              ]
+            ]
+          },
+          "fade_in": {
+            "type": "fade_in",
+            "windows": [
+              [
+                0.0,
+                1.0
+              ]
+            ]
+          },
+          "fade_out": {
+            "type": "fade_out",
+            "windows": [
+              [
+                1.6,
+                3.5
+              ]
+            ]
+          }
+        },
+        "duration": null,
+        "effects": {
+          "user-dip-1": {
+            "type": "dip",
+            "windows": [
+              [
+                0.0,
+                3.5
+              ]
+            ]
+          }
+        },
+        "kind": "video",
+        "trim": {
+          "end_max": 12.0,
+          "min_length": 1.0,
+          "start_min": 0.0
+        }
+      },
+      "2023-07-15_day2/IMG_0001.jpg": {
+        "available": {
+          "dip": {
+            "type": "dip",
+            "windows": [
+              [
+                0.0,
+                2.8
+              ]
+            ]
+          },
+          "fade_in": {
+            "type": "fade_in",
+            "windows": [
+              [
+                0.0,
+                2.8
+              ]
+            ]
+          },
+          "fade_out": {
+            "type": "fade_out",
+            "windows": [
+              [
+                0.0,
+                2.8
+              ]
+            ]
+          }
+        },
+        "duration": {
+          "max": 30.0,
+          "min": 1.0,
+          "step": 0.1
+        },
+        "effects": {},
+        "kind": "photo",
+        "trim": null
+      },
+      "2023-07-15_day2/IMG_0004.jpg": {
+        "available": {
+          "dip": {
+            "type": "dip",
+            "windows": [
+              [
+                0.0,
+                2.8
+              ]
+            ]
+          },
+          "fade_in": {
+            "type": "fade_in",
+            "windows": [
+              [
+                0.0,
+                2.8
+              ]
+            ]
+          },
+          "fade_out": {
+            "type": "fade_out",
+            "windows": [
+              [
+                0.0,
+                2.8
+              ]
+            ]
+          }
+        },
+        "duration": {
+          "max": 30.0,
+          "min": 1.0,
+          "step": 0.1
+        },
+        "effects": {},
+        "kind": "photo",
+        "trim": null
+      },
+      "2023-07-15_day2/IMG_0006.jpg": {
+        "available": {
+          "dip": {
+            "type": "dip",
+            "windows": [
+              [
+                0.0,
+                2.233333
+              ]
+            ]
+          },
+          "fade_in": {
+            "type": "fade_in",
+            "windows": [
+              [
+                0.0,
+                2.233333
+              ]
+            ]
+          },
+          "fade_out": {
+            "type": "fade_out",
+            "windows": [
+              [
+                0.0,
+                2.233333
+              ]
+            ]
+          }
+        },
+        "duration": {
+          "max": 30.0,
+          "min": 1.0,
+          "step": 0.1
+        },
+        "effects": {},
+        "kind": "photo",
+        "trim": null
+      },
+      "2023-07-15_day2/IMG_0007.jpg": {
+        "available": {
+          "dip": {
+            "type": "dip",
+            "windows": [
+              [
+                0.0,
+                2.8
+              ]
+            ]
+          },
+          "fade_in": {
+            "type": "fade_in",
+            "windows": [
+              [
+                0.0,
+                2.8
+              ]
+            ]
+          },
+          "fade_out": {
+            "type": "fade_out",
+            "windows": [
+              [
+                0.0,
+                2.8
+              ]
+            ]
+          }
+        },
+        "duration": {
+          "max": 30.0,
+          "min": 1.0,
+          "step": 0.1
+        },
+        "effects": {},
+        "kind": "photo",
+        "trim": null
+      },
+      "2023-07-15_day2/IMG_0008.jpg": {
+        "available": {
+          "dip": {
+            "type": "dip",
+            "windows": [
+              [
+                0.0,
+                2.8
+              ]
+            ]
+          },
+          "fade_in": {
+            "type": "fade_in",
+            "windows": [
+              [
+                0.0,
+                2.8
+              ]
+            ]
+          },
+          "fade_out": {
+            "type": "fade_out",
+            "windows": [
+              [
+                0.0,
+                2.8
+              ]
+            ]
+          }
+        },
+        "duration": {
+          "max": 30.0,
+          "min": 1.0,
+          "step": 0.1
+        },
+        "effects": {},
+        "kind": "photo",
+        "trim": null
+      },
+      "2023-07-15_day2/IMG_0012.jpg": {
+        "available": {
+          "dip": {
+            "type": "dip",
+            "windows": [
+              [
+                0.0,
+                2.8
+              ]
+            ]
+          },
+          "fade_in": {
+            "type": "fade_in",
+            "windows": [
+              [
+                0.0,
+                2.8
+              ]
+            ]
+          },
+          "fade_out": {
+            "type": "fade_out",
+            "windows": [
+              [
+                0.0,
+                2.8
+              ]
+            ]
+          }
+        },
+        "duration": {
+          "max": 30.0,
+          "min": 1.0,
+          "step": 0.1
+        },
+        "effects": {},
+        "kind": "photo",
+        "trim": null
+      },
+      "2023-07-15_day2/IMG_0013.jpg": {
+        "available": {
+          "dip": {
+            "type": "dip",
             "windows": []
           },
           "fade_in": {
@@ -81,587 +594,20 @@
         },
         "effects": {
           "fx-2": {
-            "type": "dissolve",
+            "type": "fade_in",
             "windows": [
               [
                 0.0,
-                1.8
-              ]
-            ]
-          }
-        },
-        "kind": "photo",
-        "trim": null
-      },
-      "2023-07-14_day1/IMG_0003.jpg": {
-        "available": {
-          "dip": {
-            "type": "dip",
-            "windows": [
-              [
-                0.6,
-                1.8
+                0.75
               ]
             ]
           },
-          "dissolve": {
-            "type": "dissolve",
-            "windows": []
-          },
-          "fade_in": {
-            "type": "fade_in",
-            "windows": []
-          },
-          "fade_out": {
-            "type": "fade_out",
-            "windows": []
-          }
-        },
-        "duration": {
-          "max": 30.0,
-          "min": 1.0,
-          "step": 0.1
-        },
-        "effects": {
-          "fx-3": {
-            "type": "dissolve",
-            "windows": [
-              [
-                0.0,
-                1.8
-              ]
-            ]
-          }
-        },
-        "kind": "photo",
-        "trim": null
-      },
-      "2023-07-14_day1/IMG_0005.jpg": {
-        "available": {
-          "dip": {
-            "type": "dip",
-            "windows": [
-              [
-                0.6,
-                1.8
-              ]
-            ]
-          },
-          "dissolve": {
-            "type": "dissolve",
-            "windows": []
-          },
-          "fade_in": {
-            "type": "fade_in",
-            "windows": []
-          },
-          "fade_out": {
-            "type": "fade_out",
-            "windows": []
-          }
-        },
-        "duration": {
-          "max": 30.0,
-          "min": 1.0,
-          "step": 0.1
-        },
-        "effects": {
           "fx-4": {
-            "type": "dissolve",
-            "windows": [
-              [
-                0.0,
-                1.8
-              ]
-            ]
-          }
-        },
-        "kind": "photo",
-        "trim": null
-      },
-      "2023-07-14_day1/IMG_0009.jpg": {
-        "available": {
-          "dip": {
-            "type": "dip",
-            "windows": [
-              [
-                0.6,
-                1.8
-              ]
-            ]
-          },
-          "dissolve": {
-            "type": "dissolve",
-            "windows": []
-          },
-          "fade_in": {
-            "type": "fade_in",
-            "windows": []
-          },
-          "fade_out": {
-            "type": "fade_out",
-            "windows": []
-          }
-        },
-        "duration": {
-          "max": 30.0,
-          "min": 1.0,
-          "step": 0.1
-        },
-        "effects": {
-          "fx-5": {
-            "type": "dissolve",
-            "windows": [
-              [
-                0.0,
-                1.8
-              ]
-            ]
-          }
-        },
-        "kind": "photo",
-        "trim": null
-      },
-      "2023-07-14_day1/IMG_0010.jpg": {
-        "available": {
-          "dip": {
-            "type": "dip",
-            "windows": [
-              [
-                0.6,
-                1.8
-              ]
-            ]
-          },
-          "dissolve": {
-            "type": "dissolve",
-            "windows": []
-          },
-          "fade_in": {
-            "type": "fade_in",
-            "windows": []
-          },
-          "fade_out": {
-            "type": "fade_out",
-            "windows": []
-          }
-        },
-        "duration": {
-          "max": 30.0,
-          "min": 1.0,
-          "step": 0.1
-        },
-        "effects": {
-          "fx-6": {
-            "type": "dissolve",
-            "windows": [
-              [
-                0.0,
-                1.8
-              ]
-            ]
-          }
-        },
-        "kind": "photo",
-        "trim": null
-      },
-      "2023-07-14_day1/IMG_0011.jpg": {
-        "available": {
-          "dip": {
-            "type": "dip",
-            "windows": [
-              [
-                1.0,
-                3.9
-              ]
-            ]
-          },
-          "dissolve": {
-            "type": "dissolve",
-            "windows": []
-          },
-          "fade_in": {
-            "type": "fade_in",
-            "windows": []
-          },
-          "fade_out": {
-            "type": "fade_out",
-            "windows": []
-          }
-        },
-        "duration": {
-          "max": 30.0,
-          "min": 1.0,
-          "step": 0.1
-        },
-        "effects": {
-          "fx-15": {
-            "type": "fade_in",
-            "windows": [
-              [
-                0.0,
-                3.9
-              ]
-            ]
-          }
-        },
-        "kind": "photo",
-        "trim": null
-      },
-      "2023-07-14_day1/VID_0000.mp4#4.000-8.000": {
-        "available": {
-          "dip": {
-            "type": "dip",
-            "windows": [
-              [
-                0.6,
-                1.0
-              ],
-              [
-                1.6,
-                2.2
-              ]
-            ]
-          },
-          "dissolve": {
-            "type": "dissolve",
-            "windows": []
-          },
-          "fade_in": {
-            "type": "fade_in",
-            "windows": []
-          },
-          "fade_out": {
-            "type": "fade_out",
-            "windows": []
-          }
-        },
-        "duration": null,
-        "effects": {
-          "fx-7": {
-            "type": "dissolve",
-            "windows": [
-              [
-                0.0,
-                1.0
-              ]
-            ]
-          },
-          "user-dip-1": {
-            "type": "dip",
-            "windows": [
-              [
-                0.6,
-                2.2
-              ]
-            ]
-          }
-        },
-        "kind": "video",
-        "trim": {
-          "end_max": 12.0,
-          "min_length": 1.0,
-          "start_min": 0.0
-        }
-      },
-      "2023-07-15_day2/IMG_0001.jpg": {
-        "available": {
-          "dip": {
-            "type": "dip",
-            "windows": [
-              [
-                0.6,
-                1.8
-              ]
-            ]
-          },
-          "dissolve": {
-            "type": "dissolve",
-            "windows": []
-          },
-          "fade_in": {
-            "type": "fade_in",
-            "windows": []
-          },
-          "fade_out": {
-            "type": "fade_out",
-            "windows": []
-          }
-        },
-        "duration": {
-          "max": 30.0,
-          "min": 1.0,
-          "step": 0.1
-        },
-        "effects": {
-          "fx-8": {
-            "type": "dissolve",
-            "windows": [
-              [
-                0.0,
-                1.2
-              ]
-            ]
-          }
-        },
-        "kind": "photo",
-        "trim": null
-      },
-      "2023-07-15_day2/IMG_0004.jpg": {
-        "available": {
-          "dip": {
-            "type": "dip",
-            "windows": [
-              [
-                0.6,
-                1.8
-              ]
-            ]
-          },
-          "dissolve": {
-            "type": "dissolve",
-            "windows": []
-          },
-          "fade_in": {
-            "type": "fade_in",
-            "windows": []
-          },
-          "fade_out": {
-            "type": "fade_out",
-            "windows": []
-          }
-        },
-        "duration": {
-          "max": 30.0,
-          "min": 1.0,
-          "step": 0.1
-        },
-        "effects": {
-          "fx-9": {
-            "type": "dissolve",
-            "windows": [
-              [
-                0.0,
-                1.8
-              ]
-            ]
-          }
-        },
-        "kind": "photo",
-        "trim": null
-      },
-      "2023-07-15_day2/IMG_0006.jpg": {
-        "available": {
-          "dip": {
-            "type": "dip",
-            "windows": [
-              [
-                0.6,
-                1.8
-              ]
-            ]
-          },
-          "dissolve": {
-            "type": "dissolve",
-            "windows": []
-          },
-          "fade_in": {
-            "type": "fade_in",
-            "windows": []
-          },
-          "fade_out": {
-            "type": "fade_out",
-            "windows": []
-          }
-        },
-        "duration": {
-          "max": 30.0,
-          "min": 1.0,
-          "step": 0.1
-        },
-        "effects": {
-          "fx-10": {
-            "type": "dissolve",
-            "windows": [
-              [
-                0.0,
-                1.8
-              ]
-            ]
-          }
-        },
-        "kind": "photo",
-        "trim": null
-      },
-      "2023-07-15_day2/IMG_0007.jpg": {
-        "available": {
-          "dip": {
-            "type": "dip",
-            "windows": [
-              [
-                0.6,
-                1.8
-              ]
-            ]
-          },
-          "dissolve": {
-            "type": "dissolve",
-            "windows": []
-          },
-          "fade_in": {
-            "type": "fade_in",
-            "windows": []
-          },
-          "fade_out": {
-            "type": "fade_out",
-            "windows": []
-          }
-        },
-        "duration": {
-          "max": 30.0,
-          "min": 1.0,
-          "step": 0.1
-        },
-        "effects": {
-          "fx-11": {
-            "type": "dissolve",
-            "windows": [
-              [
-                0.0,
-                1.8
-              ]
-            ]
-          }
-        },
-        "kind": "photo",
-        "trim": null
-      },
-      "2023-07-15_day2/IMG_0008.jpg": {
-        "available": {
-          "dip": {
-            "type": "dip",
-            "windows": [
-              [
-                0.6,
-                1.8
-              ]
-            ]
-          },
-          "dissolve": {
-            "type": "dissolve",
-            "windows": []
-          },
-          "fade_in": {
-            "type": "fade_in",
-            "windows": []
-          },
-          "fade_out": {
-            "type": "fade_out",
-            "windows": []
-          }
-        },
-        "duration": {
-          "max": 30.0,
-          "min": 1.0,
-          "step": 0.1
-        },
-        "effects": {
-          "fx-12": {
-            "type": "dissolve",
-            "windows": [
-              [
-                0.0,
-                1.8
-              ]
-            ]
-          }
-        },
-        "kind": "photo",
-        "trim": null
-      },
-      "2023-07-15_day2/IMG_0012.jpg": {
-        "available": {
-          "dip": {
-            "type": "dip",
-            "windows": [
-              [
-                0.6,
-                1.8
-              ]
-            ]
-          },
-          "dissolve": {
-            "type": "dissolve",
-            "windows": []
-          },
-          "fade_in": {
-            "type": "fade_in",
-            "windows": []
-          },
-          "fade_out": {
-            "type": "fade_out",
-            "windows": []
-          }
-        },
-        "duration": {
-          "max": 30.0,
-          "min": 1.0,
-          "step": 0.1
-        },
-        "effects": {
-          "fx-13": {
-            "type": "dissolve",
-            "windows": [
-              [
-                0.0,
-                1.8
-              ]
-            ]
-          }
-        },
-        "kind": "photo",
-        "trim": null
-      },
-      "2023-07-15_day2/IMG_0013.jpg": {
-        "available": {
-          "dip": {
-            "type": "dip",
-            "windows": []
-          },
-          "dissolve": {
-            "type": "dissolve",
-            "windows": []
-          },
-          "fade_in": {
-            "type": "fade_in",
-            "windows": []
-          },
-          "fade_out": {
-            "type": "fade_out",
-            "windows": []
-          }
-        },
-        "duration": {
-          "max": 30.0,
-          "min": 1.0,
-          "step": 0.1
-        },
-        "effects": {
-          "fx-14": {
-            "type": "dissolve",
-            "windows": [
-              [
-                0.0,
-                0.6
-              ]
-            ]
-          },
-          "fx-16": {
             "type": "fade_out",
             "windows": [
               [
-                0.6,
-                3.6
+                0.75,
+                3.0
               ]
             ]
           }
@@ -674,7 +620,7 @@
     "music": {
       "min_part": 1.0,
       "offset": {
-        "max": 30.3,
+        "max": 43.033333,
         "min": -19.0,
         "step": 0.1
       }
@@ -691,7 +637,7 @@
         "effects": [
           {
             "duration": 1.0,
-            "id": "fx-15",
+            "id": "fx-3",
             "offset": 0.0,
             "origin": "planner",
             "type": "fade_in"
@@ -716,19 +662,35 @@
         "type": "photo"
       },
       {
+        "captured_at": "2023-07-15T11:20:00.000",
+        "date_source": "exif",
+        "duration": 2.233333,
+        "duration_origin": "planner",
+        "effects": [],
+        "id": "2023-07-15_day2/IMG_0006.jpg",
+        "origin": "planner",
+        "reason": "opening: narrative score 0.71",
+        "score": {
+          "components": {
+            "motion": 0.3,
+            "temporal": 1.0,
+            "uniqueness": 0.6875
+          },
+          "final": 0.7685,
+          "narrative_score": 0.7078,
+          "technical_score": 0.8811
+        },
+        "section": "opening",
+        "source": "2023-07-15_day2/IMG_0006.jpg",
+        "timestamp": 4.5,
+        "type": "photo"
+      },
+      {
         "captured_at": "2023-07-14T08:40:00.000",
         "date_source": "exif",
-        "duration": 2.4,
+        "duration": 2.8,
         "duration_origin": "planner",
-        "effects": [
-          {
-            "duration": 0.6,
-            "id": "fx-1",
-            "offset": 0.0,
-            "origin": "planner",
-            "type": "dissolve"
-          }
-        ],
+        "effects": [],
         "id": "2023-07-14_day1/IMG_0000.jpg",
         "origin": "planner",
         "reason": "body: score 0.91",
@@ -744,23 +706,15 @@
         },
         "section": "body",
         "source": "2023-07-14_day1/IMG_0000.jpg",
-        "timestamp": 3.9,
+        "timestamp": 6.733333333333333,
         "type": "photo"
       },
       {
         "captured_at": "2023-07-14T10:00:00.000",
         "date_source": "exif",
-        "duration": 2.4,
+        "duration": 2.8,
         "duration_origin": "planner",
-        "effects": [
-          {
-            "duration": 0.6,
-            "id": "fx-2",
-            "offset": 0.0,
-            "origin": "planner",
-            "type": "dissolve"
-          }
-        ],
+        "effects": [],
         "id": "2023-07-14_day1/IMG_0002.jpg",
         "origin": "planner",
         "reason": "body: score 0.74",
@@ -776,23 +730,15 @@
         },
         "section": "body",
         "source": "2023-07-14_day1/IMG_0002.jpg",
-        "timestamp": 5.7,
+        "timestamp": 9.533333333333333,
         "type": "photo"
       },
       {
         "captured_at": "2023-07-14T11:20:00.000",
         "date_source": "exif",
-        "duration": 2.4,
+        "duration": 2.8,
         "duration_origin": "planner",
-        "effects": [
-          {
-            "duration": 0.6,
-            "id": "fx-3",
-            "offset": 0.0,
-            "origin": "planner",
-            "type": "dissolve"
-          }
-        ],
+        "effects": [],
         "id": "2023-07-14_day1/IMG_0003.jpg",
         "origin": "planner",
         "reason": "body: score 0.74",
@@ -808,23 +754,15 @@
         },
         "section": "body",
         "source": "2023-07-14_day1/IMG_0003.jpg",
-        "timestamp": 7.5,
+        "timestamp": 12.333333333333334,
         "type": "photo"
       },
       {
         "captured_at": "2023-07-14T12:40:00.000",
         "date_source": "exif",
-        "duration": 2.4,
+        "duration": 2.8,
         "duration_origin": "planner",
-        "effects": [
-          {
-            "duration": 0.6,
-            "id": "fx-4",
-            "offset": 0.0,
-            "origin": "planner",
-            "type": "dissolve"
-          }
-        ],
+        "effects": [],
         "id": "2023-07-14_day1/IMG_0005.jpg",
         "origin": "planner",
         "reason": "body: score 0.75",
@@ -840,23 +778,15 @@
         },
         "section": "body",
         "source": "2023-07-14_day1/IMG_0005.jpg",
-        "timestamp": 9.3,
+        "timestamp": 15.133333333333333,
         "type": "photo"
       },
       {
         "captured_at": "2023-07-14T14:00:00.000",
         "date_source": "exif",
-        "duration": 2.4,
+        "duration": 2.8,
         "duration_origin": "planner",
-        "effects": [
-          {
-            "duration": 0.6,
-            "id": "fx-5",
-            "offset": 0.0,
-            "origin": "planner",
-            "type": "dissolve"
-          }
-        ],
+        "effects": [],
         "id": "2023-07-14_day1/IMG_0009.jpg",
         "origin": "planner",
         "reason": "body: score 0.77",
@@ -872,23 +802,15 @@
         },
         "section": "body",
         "source": "2023-07-14_day1/IMG_0009.jpg",
-        "timestamp": 11.1,
+        "timestamp": 17.933333333333334,
         "type": "photo"
       },
       {
         "captured_at": "2023-07-14T15:20:00.000",
         "date_source": "exif",
-        "duration": 2.4,
+        "duration": 2.8,
         "duration_origin": "planner",
-        "effects": [
-          {
-            "duration": 0.6,
-            "id": "fx-6",
-            "offset": 0.0,
-            "origin": "planner",
-            "type": "dissolve"
-          }
-        ],
+        "effects": [],
         "id": "2023-07-14_day1/IMG_0010.jpg",
         "origin": "planner",
         "reason": "body: score 0.77",
@@ -904,21 +826,14 @@
         },
         "section": "body",
         "source": "2023-07-14_day1/IMG_0010.jpg",
-        "timestamp": 12.9,
+        "timestamp": 20.733333333333334,
         "type": "photo"
       },
       {
         "captured_at": "2023-07-14T19:20:04.000",
         "date_source": "container",
-        "duration": 2.8000000000000007,
+        "duration": 3.5,
         "effects": [
-          {
-            "duration": 0.6,
-            "id": "fx-7",
-            "offset": 0.0,
-            "origin": "planner",
-            "type": "dissolve"
-          },
           {
             "duration": 0.6,
             "id": "user-dip-1",
@@ -927,7 +842,7 @@
             "type": "dip"
           }
         ],
-        "end": 7.4,
+        "end": 7.75,
         "id": "2023-07-14_day1/VID_0000.mp4#4.000-8.000",
         "origin": "planner",
         "reason": "body: score 0.71",
@@ -943,24 +858,16 @@
         },
         "section": "body",
         "source": "2023-07-14_day1/VID_0000.mp4",
-        "start": 4.6,
-        "timestamp": 14.7,
+        "start": 4.25,
+        "timestamp": 23.533333333333335,
         "type": "video"
       },
       {
         "captured_at": "2023-07-15T08:40:00.000",
         "date_source": "exif",
-        "duration": 2.4,
+        "duration": 2.8,
         "duration_origin": "planner",
-        "effects": [
-          {
-            "duration": 0.6,
-            "id": "fx-8",
-            "offset": 0.0,
-            "origin": "planner",
-            "type": "dissolve"
-          }
-        ],
+        "effects": [],
         "id": "2023-07-15_day2/IMG_0001.jpg",
         "origin": "planner",
         "reason": "body: score 0.91",
@@ -976,23 +883,15 @@
         },
         "section": "body",
         "source": "2023-07-15_day2/IMG_0001.jpg",
-        "timestamp": 16.9,
+        "timestamp": 27.033333333333335,
         "type": "photo"
       },
       {
         "captured_at": "2023-07-15T10:00:00.000",
         "date_source": "exif",
-        "duration": 2.4,
+        "duration": 2.8,
         "duration_origin": "planner",
-        "effects": [
-          {
-            "duration": 0.6,
-            "id": "fx-9",
-            "offset": 0.0,
-            "origin": "planner",
-            "type": "dissolve"
-          }
-        ],
+        "effects": [],
         "id": "2023-07-15_day2/IMG_0004.jpg",
         "origin": "planner",
         "reason": "body: score 0.75",
@@ -1008,55 +907,15 @@
         },
         "section": "body",
         "source": "2023-07-15_day2/IMG_0004.jpg",
-        "timestamp": 18.7,
-        "type": "photo"
-      },
-      {
-        "captured_at": "2023-07-15T11:20:00.000",
-        "date_source": "exif",
-        "duration": 2.4,
-        "duration_origin": "planner",
-        "effects": [
-          {
-            "duration": 0.6,
-            "id": "fx-10",
-            "offset": 0.0,
-            "origin": "planner",
-            "type": "dissolve"
-          }
-        ],
-        "id": "2023-07-15_day2/IMG_0006.jpg",
-        "origin": "planner",
-        "reason": "body: score 0.77",
-        "score": {
-          "components": {
-            "motion": 0.3,
-            "temporal": 1.0,
-            "uniqueness": 0.6875
-          },
-          "final": 0.7685,
-          "narrative_score": 0.7078,
-          "technical_score": 0.8811
-        },
-        "section": "body",
-        "source": "2023-07-15_day2/IMG_0006.jpg",
-        "timestamp": 20.5,
+        "timestamp": 29.833333333333332,
         "type": "photo"
       },
       {
         "captured_at": "2023-07-15T12:40:00.000",
         "date_source": "exif",
-        "duration": 2.4,
+        "duration": 2.8,
         "duration_origin": "planner",
-        "effects": [
-          {
-            "duration": 0.6,
-            "id": "fx-11",
-            "offset": 0.0,
-            "origin": "planner",
-            "type": "dissolve"
-          }
-        ],
+        "effects": [],
         "id": "2023-07-15_day2/IMG_0007.jpg",
         "origin": "planner",
         "reason": "body: score 0.75",
@@ -1072,23 +931,15 @@
         },
         "section": "body",
         "source": "2023-07-15_day2/IMG_0007.jpg",
-        "timestamp": 22.3,
+        "timestamp": 32.63333333333333,
         "type": "photo"
       },
       {
         "captured_at": "2023-07-15T14:00:00.000",
         "date_source": "exif",
-        "duration": 2.4,
+        "duration": 2.8,
         "duration_origin": "planner",
-        "effects": [
-          {
-            "duration": 0.6,
-            "id": "fx-12",
-            "offset": 0.0,
-            "origin": "planner",
-            "type": "dissolve"
-          }
-        ],
+        "effects": [],
         "id": "2023-07-15_day2/IMG_0008.jpg",
         "origin": "planner",
         "reason": "body: score 0.75",
@@ -1104,23 +955,15 @@
         },
         "section": "body",
         "source": "2023-07-15_day2/IMG_0008.jpg",
-        "timestamp": 24.1,
+        "timestamp": 35.43333333333333,
         "type": "photo"
       },
       {
         "captured_at": "2023-07-15T15:20:00.000",
         "date_source": "exif",
-        "duration": 2.4,
+        "duration": 2.8,
         "duration_origin": "planner",
-        "effects": [
-          {
-            "duration": 0.6,
-            "id": "fx-13",
-            "offset": 0.0,
-            "origin": "planner",
-            "type": "dissolve"
-          }
-        ],
+        "effects": [],
         "id": "2023-07-15_day2/IMG_0012.jpg",
         "origin": "planner",
         "reason": "body: score 0.76",
@@ -1136,26 +979,26 @@
         },
         "section": "body",
         "source": "2023-07-15_day2/IMG_0012.jpg",
-        "timestamp": 25.9,
+        "timestamp": 38.233333333333334,
         "type": "photo"
       },
       {
         "captured_at": "2023-07-15T16:40:00.000",
         "date_source": "exif",
-        "duration": 3.6,
+        "duration": 3.0,
         "duration_origin": "planner",
         "effects": [
           {
-            "duration": 0.6,
-            "id": "fx-14",
+            "duration": 0.75,
+            "id": "fx-2",
             "offset": 0.0,
             "origin": "planner",
-            "type": "dissolve"
+            "type": "fade_in"
           },
           {
-            "duration": 3.0,
-            "id": "fx-16",
-            "offset": 0.6,
+            "duration": 2.25,
+            "id": "fx-4",
+            "offset": 0.75,
             "origin": "planner",
             "type": "fade_out"
           }
@@ -1175,7 +1018,7 @@
         },
         "section": "closing",
         "source": "2023-07-15_day2/IMG_0013.jpg",
-        "timestamp": 27.7,
+        "timestamp": 41.03333333333333,
         "type": "photo"
       }
     ],
@@ -1216,8 +1059,8 @@
       "height": 1080,
       "width": 1920
     },
-    "planned_duration": 31.3,
-    "requested_duration": 30.0,
+    "planned_duration": 44.033333,
+    "requested_duration": 45.0,
     "runtime": {
       "ai": {
         "coverage": null,
@@ -1233,36 +1076,36 @@
         "files": 18,
         "readable_files": 18
       },
-      "clips": 15,
+      "clips": 16,
       "excluded_candidates": 0,
       "extended_shots": 0,
       "insufficient_material": false,
       "notes": [
         "without AI: narrative_score uses only uniqueness, motion and temporal distribution, and the criteria based on moment_type (scenery at the start of a day, calm scenes for the Closing) fall back on motion and non-semantic scores"
       ],
-      "planned_duration": 29.8,
-      "requested_duration": 30.0,
+      "planned_duration": 45.266667,
+      "requested_duration": 45.0,
       "sections": [
         {
           "allowed_range": null,
-          "budget": 3.0,
-          "clips": 1,
-          "initial_budget": 3.0,
+          "budget": 4.5,
+          "clips": 2,
+          "initial_budget": 4.5,
           "moment_runs_relaxed": false,
           "name": "opening",
-          "planned": 3.0,
+          "planned": 4.467,
           "ran_out_of_material": false,
           "redistributed": false,
           "video_pieces_relaxed": false
         },
         {
           "allowed_range": null,
-          "budget": 24.0,
+          "budget": 37.5,
           "clips": 13,
-          "initial_budget": 24.0,
+          "initial_budget": 37.5,
           "moment_runs_relaxed": false,
           "name": "body",
-          "planned": 23.8,
+          "planned": 37.8,
           "ran_out_of_material": false,
           "redistributed": false,
           "video_pieces_relaxed": false
@@ -1284,7 +1127,7 @@
       "usable_candidates": 20,
       "warnings": []
     },
-    "schema_version": 4
+    "schema_version": 5
   },
   "refs": {
     "2023-07-14_day1/IMG_0000.jpg": {
@@ -1348,6 +1191,6 @@
       "media": "3e838f41cfc7a1b3"
     }
   },
-  "revision": "e97bc0095e49738f",
+  "revision": "04dc168657525b5d",
   "warnings": []
 }

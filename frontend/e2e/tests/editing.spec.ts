@@ -51,7 +51,7 @@ test("the arrows on a handle move the duration by a tenth, Shift by a second", a
   await expect(handle).toHaveAttribute("aria-valuenow", String(Math.round((start + 0.3) * 10) / 10));
   await page.keyboard.press("Shift+ArrowRight");
   await expect(handle).toHaveAttribute("aria-valuenow", String(Math.round((start + 1.3) * 10) / 10));
-  await expect.poll(async () => (await server(request)).elements[index]?.duration).toBeCloseTo(start + 1.3, 5);
+  await expect.poll(async () => (await server(request)).elements[index]?.duration).toBeCloseTo(Math.round((start + 1.3) * 10) / 10, 5);
 });
 
 test("dragging the handle of a photo makes it longer, inside the limit", async ({ page, request }) => {
@@ -150,15 +150,16 @@ test("Alt and the arrows move the selected clip without a drag", async ({ page, 
   await expect.poll(async () => ids((await server(request)).elements)).toEqual(before);
 });
 
-test("a clip moved to the front loses the dissolve it had from the clip before", async ({ page, request }) => {
+test("a clip moved to the front keeps its own effects and the others are left alone", async ({ page, request }) => {
   const elements = state().plan.elements;
-  const index = elements.findIndex((element, position) => position > 2 && element.effects.some((effect) => effect.type === "dissolve"));
-  test.skip(index < 0, "the plan has no dissolve to move");
+  const index = elements.findIndex((element, position) => position > 2 && element.effects.length > 0);
+  test.skip(index < 0, "no clip after the third has an effect");
   await openEditor(page);
   await selectClip(page, index);
   for (let step = 0; step < index; step += 1) await page.keyboard.press("Alt+ArrowLeft");
   await expect.poll(async () => (await server(request)).elements[0]?.id).toBe(elements[index]!.id);
-  expect((await server(request)).elements[0]!.effects.some((effect) => effect.type === "dissolve")).toBe(false);
+  expect((await server(request)).elements[0]!.effects).toEqual(elements[index]!.effects);
+  expect((await server(request)).elements[1]!.effects).toEqual(elements[0]!.effects);
 });
 
 test("hiding a photo takes it out of the timeline and into the hidden ones, and undo brings it back", async ({ page, request }) => {
@@ -298,9 +299,7 @@ async function splitFirstVideo(request: Parameters<typeof readPlan>[0]) {
   const middle = Math.round(((video.start! + video.end!) / 2) * 1000) / 1000;
   const first: Element = { ...video, end: middle, duration: Math.round((middle - video.start!) * 1000) / 1000, effects: [] };
   const second: Element = { ...video, id: "user-901", origin: "user", start: middle, duration: Math.round((video.end! - middle) * 1000) / 1000, effects: [] };
-  // The dissolve into the next clip was sized for the whole moment, and the planner's 25% now binds it to a shorter one.
-  const rest = plan.elements.slice(index + 1).map((element, position) => (position === 0 ? { ...element, effects: element.effects.filter((effect) => effect.type !== "dissolve") } : element));
-  const elements = [...plan.elements.slice(0, index), first, second, ...rest];
+  const elements = [...plan.elements.slice(0, index), first, second, ...plan.elements.slice(index + 1)];
   const current = await readPlan(request, project);
   await writePlan(request, project, { ...plan, elements }, current.revision);
   return { index, video, count: elements.length };

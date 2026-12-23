@@ -1,11 +1,10 @@
-"""Phase B of rendering: segments joined with dissolves and cuts, with the clips' fades, then the music.
+"""Phase B of rendering: segments joined with cuts, with the clips' fades, then the music.
 
 Long timelines are assembled in blocks of limited size (one filter graph with hundreds of inputs
 would exhaust memory): every block is encoded on its own, then the blocks are joined and the audio
 is added in one last pass. A timeline that fits in one block is assembled and finished in a
-single pass. A dissolve across a block boundary is made in the last pass, which joins the blocks the
-way a block joins its segments (see `transitions.split_blocks`). The fades of a clip are made where
-its segment is joined, so they are in the block files and the last pass only joins them.
+single pass (see `transitions.split_blocks`). The fades of a clip are made where its segment is joined,
+so they are in the block files and the last pass only joins them.
 """
 
 from dataclasses import dataclass
@@ -66,7 +65,7 @@ class Assembler:
             if preview
             else (self.config.segment_preset, self.config.segment_crf)
         )
-        total = sum(item.frames - item.dissolve_frames for item in items)
+        total = sum(item.frames for item in items)
         self._run(
             inputs, items, target, software_encoder(preset, crf), total, music=None, fades=None, audio=False, final=False
         )
@@ -82,7 +81,7 @@ class Assembler:
         clips: ClipTrack | None = None,
     ) -> None:
         """Join the inputs, add the music (or silence) and the sound of the clips, and write the file."""
-        total = sum(item.frames - item.dissolve_frames for item in items)
+        total = sum(item.frames for item in items)
         self._run(
             inputs, items, target, encoder, total, music=music, fades=fades, audio=True, final=True, clips=clips,
         )

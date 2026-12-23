@@ -16,7 +16,7 @@ from zoneinfo import ZoneInfo
 
 from vacation_memories.ai.ollama_client import DEFAULT_TIMEOUT_SECONDS
 from vacation_memories.planning.selection_config import SelectionConfig, selection_from_mapping
-from vacation_memories.planning.transitions import DEFAULT_DISSOLVE_SECONDS, MAX_DISSOLVE_FRACTION, MIN_DISSOLVE_SECONDS
+from vacation_memories.planning.transitions import DEFAULT_TRANSITION_SECONDS, MIN_TRANSITION_SECONDS
 from vacation_memories.planning.video_format import (
     DEFAULT_DURATION_SECONDS,
     DEFAULT_RESOLUTION,
@@ -297,9 +297,9 @@ _DEFAULTS: dict[str, object] = {
     "threads_per_job": None,
     "block_size": None,
     "cache_memory_mb": None,
-    "transition_duration": DEFAULT_DISSOLVE_SECONDS,
-    "transition_max_fraction": MAX_DISSOLVE_FRACTION,
-    "transition_min_duration": MIN_DISSOLVE_SECONDS,
+    "transition_duration": DEFAULT_TRANSITION_SECONDS,
+    "transition_max_fraction": 0.25,  # shortcut: ignored since schema 5, kept so existing configuration files still load
+    "transition_min_duration": MIN_TRANSITION_SECONDS,
     "fade_in_seconds": DEFAULT_FADE_IN_SECONDS,
     "fade_out_seconds": DEFAULT_FADE_OUT_SECONDS,
     "duration_tolerance": DEFAULT_DURATION_TOLERANCE,

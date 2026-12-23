@@ -39,7 +39,6 @@ from vacation_memories.editor.jobs import JobManager
 from vacation_memories.editor.projects import DEFAULT_NAME, Project, Projects, revision_of, valid_video_name
 from vacation_memories.planning.edit_plan import (
     DIP,
-    DISSOLVE,
     FADE_IN,
     FADE_OUT,
     VIDEO,
@@ -54,6 +53,7 @@ from vacation_memories.planning.edit_plan import (
     save_plan,
 )
 from vacation_memories.planning.plan_rules import check_plan, plan_duration, plan_limits
+from vacation_memories.rendering.colors import ffmpeg_colors
 from vacation_memories.rendering.music import MusicError, music_track_duration
 from vacation_memories.rendering.render_config import RenderConfig
 
@@ -139,6 +139,7 @@ class EditorApp:
         self._ai_check = ai_check or self._check_ollama
         self._documents: dict[str, tuple[tuple, dict]] = {}
         self._track_lengths: dict[tuple, float] = {}
+        self._colors: list[dict] | None = None  # FFmpeg's colour names, asked once
         self._lock = threading.Lock()
 
     def close(self) -> None:
@@ -280,7 +281,7 @@ class EditorApp:
     def _plan_document(self, project: Project, plan: EditPlan, revision: str) -> dict:
         durations = self._media_durations(project)
         limits = plan_limits(plan, self.rules, media_durations=durations)
-        duration = plan_duration(plan, self.rules)
+        duration = plan_duration(plan)
         # What names an element in a URL: the preview of its clip and the thumbnail of its file (opaque ids, section 9).
         refs = {element.id: {"clip": opaque_id(element.id), "media": file_id(element.source)} for element in plan.elements}
         return {"revision": revision, "plan": plan.to_dict(), "limits": limits.to_dict(), "duration": duration,
@@ -327,12 +328,13 @@ class EditorApp:
             except PlanError as error:
                 raise bad_request("invalid_plan", str(error), field=plan_error_field(str(error))) from None
             violations = check_plan(plan, self.rules, media_durations=self._media_durations(project),
-                                    track_durations=self._track_durations(plan))
+                                    track_durations=self._track_durations(plan),
+                                    color_names={color["name"].lower() for color in self._ffmpeg_colors()})
             if violations:
                 first = violations[0]
                 raise bad_request("invalid_plan", str(first), field=first.path,
                                   violations=[{"field": item.path, "message": item.message} for item in violations])
-            plan, _layout = finalize_timeline(plan, self.rules)
+            plan, _layout = finalize_timeline(plan)
             if overwrite:
                 back_up_plan(project.plan_path)
             save_plan(plan, project.plan_path)
@@ -340,6 +342,11 @@ class EditorApp:
         return self._plan_document(project, plan, revision)
 
     # --- catalog and media ---
+
+    def _ffmpeg_colors(self) -> list[dict]:
+        if self._colors is None:
+            self._colors = ffmpeg_colors(self.runner)
+        return self._colors
 
     def catalog(self, project: Project) -> dict:
         document = self._document(project)
@@ -349,9 +356,9 @@ class EditorApp:
             plan = None
         settings = self.settings
         defaults = {FADE_IN: settings.fade_in_seconds, FADE_OUT: settings.fade_out_seconds,
-                    DISSOLVE: self.rules.default_seconds, DIP: self.rules.default_seconds}
+                    DIP: self.rules.default_seconds}
         library = transition_library(defaults, self.rules.min_seconds)
-        catalog = build_catalog(document, plan, music_tracks(self.projects.music_root), library)
+        catalog = build_catalog(document, plan, music_tracks(self.projects.music_root), library, self._ffmpeg_colors())
         catalog["revision"] = None if plan is None else revision_of(project.plan_path.read_bytes())
         return catalog
 

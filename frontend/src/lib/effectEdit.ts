@@ -4,9 +4,9 @@
 // (the "apply to the whole video" button, a drop after a drag) is placed in the space the first edit left, and a test
 // compares it with the rooms the server sent for the fixture plan.
 //
-// Where an effect can sit (decision D1): `fade_in` and `dissolve` at the start of a clip, `fade_out` at its end,
-// `dip` anywhere. A dissolve is stored once, in the incoming clip (D4). A boundary has one transition: putting a
-// transition where another one is replaces it.
+// Where an effect can sit (decisions D1 and D16): `fade_in` at the start of a clip, `fade_out` at its end, `dip` anywhere.
+// Every effect lives inside its clip, so changing one never touches the neighbours or the length of the video. Putting an
+// effect where one of its kind already is replaces it.
 import type { Effect, EffectType, Plan, PlanElement } from "../api/types";
 import { snap } from "./drag";
 import { MIN_EFFECT_SECONDS, conclude, round6 } from "./planEdit";
@@ -15,12 +15,18 @@ import { clamp } from "./timeline";
 export type Span = [number, number];
 const TOLERANCE = 1e-3;
 
-/** The library as the client knows it: the four effects the renderer makes, and the hard cut that removes the dissolves. */
-export type LibraryKind = EffectType | "cut";
+/** The colour a transition fades through when none is chosen; like the plan, an effect with this colour has no `color` key. */
+export const DEFAULT_COLOR = "black";
+
+/** The effect with `color`, written only when it is not the default (`Effect.to_dict` in Python does the same). */
+function withColor(effect: Effect, color: string): Effect {
+  const { color: _old, ...rest } = effect;
+  return color.toLowerCase() === DEFAULT_COLOR ? rest : { ...rest, color };
+}
 
 /** Seconds of a new transition by type: the library's defaults (the single configuration), with the specification's as a fallback. */
 export type Defaults = Record<EffectType, number>;
-export const FALLBACK_DEFAULTS: Defaults = { fade_in: 1, fade_out: 3, dissolve: 0.8, dip: 0.8 };
+export const FALLBACK_DEFAULTS: Defaults = { fade_in: 1, fade_out: 3, dip: 0.8 };
 
 export function defaultsOf(library: readonly { type: EffectType; default_seconds: number }[]): Defaults {
   const defaults = { ...FALLBACK_DEFAULTS };
@@ -30,14 +36,11 @@ export function defaultsOf(library: readonly { type: EffectType; default_seconds
 
 // --- the free space of a clip ---------------------------------------------------------------------------------
 
-/** The stretches of a clip the effects occupy, the dissolve into the next clip included (it covers the end of this one). */
+/** The stretches of a clip the effects occupy. */
 function takenSpans(elements: readonly PlanElement[], index: number, ignore?: string): Span[] {
   const element = elements[index];
   if (!element) return [];
   const spans: Span[] = element.effects.filter((effect) => effect.id !== ignore).map((effect) => [effect.offset, effect.offset + effect.duration]);
-  for (const effect of elements[index + 1]?.effects ?? []) {
-    if (effect.type === "dissolve" && effect.id !== ignore) spans.push([Math.max(0, element.duration - effect.duration), element.duration]);
-  }
   return spans.sort((a, b) => a[0] - b[0]);
 }
 
@@ -53,8 +56,8 @@ function gaps(taken: readonly Span[], length: number): Span[] {
 }
 
 /**
- * Where an effect of `type` fits on clip `index` (`plan_rules.effect_room`): for `fade_in` and `dissolve` the window starts at the
- * clip's start and is also the longest they can last, `fade_out` ends at the clip's end, `dip` slides inside any window. `ignore` is the
+ * Where an effect of `type` fits on clip `index` (`plan_rules.effect_room`): `fade_in` starts at the
+ * clip's start and the window is also the longest it can last, `fade_out` ends at the clip's end, `dip` slides inside any window. `ignore` is the
  * id of the effect being moved or resized. Windows shorter than `minimum` are left out.
  */
 export function roomFor(elements: readonly PlanElement[], index: number, type: EffectType, minimum: number = MIN_EFFECT_SECONDS, ignore?: string): Span[] {
@@ -64,13 +67,7 @@ export function roomFor(elements: readonly PlanElement[], index: number, type: E
   let windows: Span[];
   if (type === "fade_in") windows = [[0, Math.min(element.duration, ...taken.map(([start]) => start))]];
   else if (type === "fade_out") windows = [[Math.max(0, ...taken.map(([, end]) => end)), element.duration]];
-  else if (type === "dissolve") {
-    const before = elements[index - 1];
-    if (!before) return [];
-    const head = Math.min(element.duration, ...taken.map(([start]) => start));
-    const tail = before.duration - Math.max(0, ...takenSpans(elements, index - 1, ignore).map(([, end]) => end));
-    windows = [[0, Math.min(head, tail)]];
-  } else windows = gaps(taken, element.duration);
+  else windows = gaps(taken, element.duration);
   return windows.map(([start, end]): Span => [round6(start), round6(end)]).filter(([start, end]) => end - start >= minimum - TOLERANCE);
 }
 
@@ -113,18 +110,10 @@ function withoutEffects(plan: Plan, ids: ReadonlySet<string>): Plan {
     ? { ...element, effects: element.effects.filter((effect) => !ids.has(effect.id)) } : element));
 }
 
-/** The effects a new one of `type` on clip `index` takes the place of: a boundary has one transition. */
+/** The effects a new one of `type` on clip `index` takes the place of: a clip has one fade in and one fade out. */
 function occupants(plan: Plan, index: number, type: EffectType): Set<string> {
-  const here = plan.elements[index];
-  const found = new Set<string>();
-  if (!here) return found;
-  const collect = (element: PlanElement | undefined, kinds: readonly EffectType[]) => {
-    for (const effect of element?.effects ?? []) if (kinds.includes(effect.type)) found.add(effect.id);
-  };
-  if (type === "fade_in") collect(here, ["fade_in", "dissolve"]);
-  else if (type === "dissolve") { collect(here, ["fade_in", "dissolve"]); collect(plan.elements[index - 1], ["fade_out"]); }
-  else if (type === "fade_out") { collect(here, ["fade_out"]); collect(plan.elements[index + 1], ["dissolve"]); }
-  return found;
+  if (type === "dip") return new Set();
+  return new Set((plan.elements[index]?.effects ?? []).filter((effect) => effect.type === type).map((effect) => effect.id));
 }
 
 // --- adding ----------------------------------------------------------------------------------------------------------
@@ -157,6 +146,8 @@ export interface AddOptions {
   minimum?: number;
   /** The id to keep, when an effect is being moved. */
   id?: string;
+  /** An FFmpeg colour name or `#RRGGBB` to fade through: black by default. */
+  color?: string;
 }
 
 /** Puts an effect on a clip, in the room it leaves. `null` if there is none (nothing changes). Its origin is the user's. */
@@ -169,30 +160,28 @@ export function addEffect(plan: Plan, elementId: string, type: EffectType, optio
   if (!element) return null;
   const placed = fit(type, roomFor(cleared.elements, index, type, minimum), element.duration, options.duration, options.offset, minimum);
   if (!placed) return null;
-  const effect: Effect = { id: options.id ?? nextEffectId(plan), type, offset: placed.offset, duration: placed.duration, origin: "user" };
+  const effect = withColor({ id: options.id ?? nextEffectId(plan), type, offset: placed.offset, duration: placed.duration, origin: "user" }, options.color ?? DEFAULT_COLOR);
   const next = withEffects(cleared, (entry, position) => (position === index ? { ...entry, effects: [...entry.effects, effect] } : entry));
   return conclude(next, plan, minimum);
 }
 
 /** The click alternatives of the drags (section 11): where on a clip a transition goes. */
-export type Placement = "fade_in_start" | "dissolve_start" | "dissolve_end" | "fade_out_end" | "dip_here";
+export type Placement = "fade_in_start" | "fade_out_end" | "dip_here";
 
-export const PLACEMENTS: readonly Placement[] = ["fade_in_start", "dissolve_start", "dissolve_end", "fade_out_end", "dip_here"];
+export const PLACEMENTS: readonly Placement[] = ["fade_in_start", "fade_out_end", "dip_here"];
 
 export const placementType = (placement: Placement): EffectType =>
-  placement === "fade_in_start" ? "fade_in" : placement === "fade_out_end" ? "fade_out" : placement === "dip_here" ? "dip" : "dissolve";
+  placement === "fade_in_start" ? "fade_in" : placement === "fade_out_end" ? "fade_out" : "dip";
 
 /** A transition put on a clip with one click; `at` (seconds from the clip's start) is where a dip goes, the middle by default. `null` without room. */
-export function placeEffect(plan: Plan, elementId: string, placement: Placement, defaults: Defaults, at?: number, minimum: number = MIN_EFFECT_SECONDS): Plan | null {
+export function placeEffect(plan: Plan, elementId: string, placement: Placement, defaults: Defaults, at?: number, minimum: number = MIN_EFFECT_SECONDS, color?: string): Plan | null {
   const index = plan.elements.findIndex((element) => element.id === elementId);
   const element = plan.elements[index];
   if (!element) return null;
   const type = placementType(placement);
-  const host = placement === "dissolve_end" ? plan.elements[index + 1] : element;
-  if (!host) return null;
   const duration = defaults[type];
   const offset = type === "dip" ? (at ?? element.duration / 2) - duration / 2 : undefined;
-  return addEffect(plan, host.id, type, { duration, offset, minimum });
+  return addEffect(plan, element.id, type, { duration, offset, minimum, color });
 }
 
 // --- removing --------------------------------------------------------------------------------------------------------
@@ -202,31 +191,7 @@ export function removeEffect(plan: Plan, id: string, minimum: number = MIN_EFFEC
   return conclude(withoutEffects(plan, new Set([id])), plan, minimum);
 }
 
-/** The dissolve at the boundary nearest to a point of a clip: the clip's own if the point is in the first half, the next clip's otherwise. */
-function dissolveNear(plan: Plan, elementId: string, at: number): Effect | null {
-  const index = plan.elements.findIndex((element) => element.id === elementId);
-  const element = plan.elements[index];
-  if (!element) return null;
-  const host = at < element.duration / 2 ? element : plan.elements[index + 1];
-  return host?.effects.find((effect) => effect.type === "dissolve") ?? null;
-}
-
-/** "Hard cut" dropped on a clip: the dissolve at the nearest boundary goes (nothing changes without one). */
-export function hardCutNear(plan: Plan, elementId: string, at: number, minimum: number = MIN_EFFECT_SECONDS): Plan {
-  const dissolve = dissolveNear(plan, elementId, at);
-  return dissolve ? removeEffect(plan, dissolve.id, minimum) : plan;
-}
-
 // --- moving and resizing ---------------------------------------------------------------------------------------------
-
-/** Where an effect dropped on a clip goes: a dissolve at the boundary nearest to the drop, the others by their type (D1). */
-export function hostFor(plan: Plan, type: EffectType, elementId: string, at: number): string | null {
-  const index = plan.elements.findIndex((element) => element.id === elementId);
-  const element = plan.elements[index];
-  if (!element) return null;
-  if (type === "dissolve") return (at < element.duration / 2 ? element : plan.elements[index + 1])?.id ?? null;
-  return element.id;
-}
 
 /**
  * An effect moved onto a clip, at a point of it (seconds from its start): it snaps to the nearest allowed position. `null` when there is
@@ -237,9 +202,7 @@ export function moveEffect(plan: Plan, id: string, elementId: string, at: number
   if (!found) return null;
   const { effect } = found;
   const without = withoutEffects(plan, new Set([id]));
-  const host = hostFor(without, effect.type, elementId, at);
-  if (!host) return null;
-  const next = addEffect(without, host, effect.type, { duration: effect.duration, offset: at - effect.duration / 2, minimum, id });
+  const next = addEffect(without, elementId, effect.type, { duration: effect.duration, offset: at - effect.duration / 2, minimum, id, color: effect.color });
   if (!next) return null;
   const now = locate(next, id);
   const same = now && now.element.id === found.element.id && Math.abs(now.effect.offset - effect.offset) < 1e-6 && Math.abs(now.effect.duration - effect.duration) < 1e-6;
@@ -264,7 +227,7 @@ function replaceEffect(plan: Plan, found: Located, offset: number, duration: num
 }
 
 /**
- * One edge of an effect moved (the handles): the value is a time of the clip. A `fade_in` and a `dissolve` begin at the edge of the clip,
+ * One edge of an effect moved (the handles): the value is a time of the clip. A `fade_in` begins at the edge of the clip,
  * a `fade_out` ends there, so those edges do not move; the other one keeps the effect inside its free window and at least `minimum` long.
  */
 export function setEffectEdge(plan: Plan, id: string, edge: "start" | "end", value: number, minimum: number = MIN_EFFECT_SECONDS): Plan {
@@ -278,7 +241,7 @@ export function setEffectEdge(plan: Plan, id: string, edge: "start" | "end", val
     const next = clamp(snap(value), effect.offset + minimum, window[1]);
     return replaceEffect(plan, found, effect.offset, next - effect.offset, minimum);
   }
-  if (effect.type === "fade_in" || effect.type === "dissolve") return plan;
+  if (effect.type === "fade_in") return plan;
   const limit = effect.type === "fade_out" ? element.duration : end;
   const start = clamp(snap(value), window[0], limit - minimum);
   return replaceEffect(plan, found, start, limit - start, minimum);
@@ -291,6 +254,16 @@ export function setEffectStart(plan: Plan, id: string, value: number, minimum: n
   if (!found || !window || found.effect.type !== "dip") return plan;
   const offset = clamp(snap(value), window[0], window[1] - found.effect.duration);
   return replaceEffect(plan, found, offset, found.effect.duration, minimum);
+}
+
+/** The colour an effect fades through (the colour field of the detail panel): one undo step; the plan itself if it is already that colour. */
+export function setEffectColor(plan: Plan, id: string, color: string, minimum: number = MIN_EFFECT_SECONDS): Plan {
+  const found = locate(plan, id);
+  if (!found || (found.effect.color ?? DEFAULT_COLOR).toLowerCase() === color.toLowerCase()) return plan;
+  const changed: Effect = { ...withColor(found.effect, color), origin: "user" };
+  const next = withEffects(plan, (element, index) => (index === found.index
+    ? { ...element, effects: element.effects.map((entry) => (entry.id === id ? changed : entry)) } : element));
+  return conclude(next, plan, minimum);
 }
 
 /** How long an effect lasts (the "Duration" slider and the arrows): up to the free space, at least `minimum`. */
@@ -325,23 +298,19 @@ export interface Applied {
 }
 
 /**
- * A library transition put wherever it makes sense on the whole video: a dissolve between all clips, "from black" on the first, "to black"
- * on the last, "hard cut" taking away every dissolve. A dip has no such place and changes nothing.
+ * A library transition put wherever it makes sense on the whole video: "from black" on the first clip, "to black"
+ * on the last (in `color`, black by default). A dip has no such place and changes nothing.
  */
-export function applyToVideo(plan: Plan, kind: LibraryKind, defaults: Defaults, minimum: number = MIN_EFFECT_SECONDS): Applied {
+export function applyToVideo(plan: Plan, kind: EffectType, defaults: Defaults, minimum: number = MIN_EFFECT_SECONDS, color?: string): Applied {
   const count = plan.elements.length;
-  if (kind === "cut") {
-    const dissolves = new Set(plan.elements.flatMap((element) => element.effects.filter((effect) => effect.type === "dissolve").map((effect) => effect.id)));
-    return { plan: dissolves.size === 0 ? plan : conclude(withoutEffects(plan, dissolves), plan, minimum), applied: dissolves.size, skipped: 0 };
-  }
   if (kind === "dip" || count === 0) return { plan, applied: 0, skipped: 0 };
-  const targets = kind === "fade_in" ? [0] : kind === "fade_out" ? [count - 1] : plan.elements.slice(1).map((_, index) => index + 1);
+  const targets = kind === "fade_in" ? [0] : [count - 1];
   let current = plan;
   let applied = 0;
   let skipped = 0;
   for (const target of targets) {
     const element = plan.elements[target];
-    const next = element ? addEffect(current, element.id, kind, { duration: defaults[kind], minimum }) : null;
+    const next = element ? addEffect(current, element.id, kind, { duration: defaults[kind], minimum, color }) : null;
     if (next) { current = next; applied += 1; } else skipped += 1;
   }
   return { plan: current, applied, skipped };

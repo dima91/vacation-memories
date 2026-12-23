@@ -18,8 +18,8 @@ import { gestureStart } from "../lib/history";
 import type { DragPayload } from "../lib/dnd";
 import { freeStretches, momentAround } from "../lib/drag";
 import {
-  addEffect, applyToVideo, defaultsOf, hardCutNear, hostFor, locate, moveEffect, nextEffectId, placeEffect, removeEffect, setEffectDuration,
-  setEffectEdge, setEffectStart,
+  DEFAULT_COLOR, addEffect, applyToVideo, defaultsOf, locate, moveEffect, nextEffectId, placeEffect, removeEffect, setEffectColor,
+  setEffectDuration, setEffectEdge, setEffectStart,
 } from "../lib/effectEdit";
 import { durationRange, trimRange } from "../lib/limits";
 import {
@@ -145,6 +145,9 @@ export function Workspace({ project, initial, catalog, incomplete, onSaved, onJo
   const [session, dispatch] = useReducer(sessionReducer, initial, startSession);
   const [selection, setSelection] = useState<Selection>(NO_SELECTION);
   const [tab, setTab] = useState<MediaTab>("photos");
+  const [color, setColor] = useState(DEFAULT_COLOR); // the colour of the transitions added next
+  const colorRef = useRef(color);
+  colorRef.current = color;
   const [playhead, setPlayhead] = useState(0);
   const [seekVersion, setSeekVersion] = useState(0);
   const [collapsed, setCollapsed] = useState(false);
@@ -431,7 +434,7 @@ export function Workspace({ project, initial, catalog, incomplete, onSaved, onJo
         const at = start === null ? undefined : playheadRef.current - start;
         const clip = plan.elements.find((element) => element.id === elementId);
         const inside = at !== undefined && clip !== undefined && at >= 0 && at <= clip.duration ? at : undefined;
-        const next = placeEffect(plan, elementId, placement, defaults(), inside, minimum());
+        const next = placeEffect(plan, elementId, placement, defaults(), inside, minimum(), colorRef.current);
         if (!next) { notify(t("notice.noRoomEffect"), false); return; }
         const id = nextEffectId(plan);
         showEffect(apply(() => next, undefined, true), id);
@@ -444,17 +447,15 @@ export function Workspace({ project, initial, catalog, incomplete, onSaved, onJo
           showEffect(apply(() => next, undefined, true) ?? plan, payload.id);
           return;
         }
-        if (payload.type === "cut") { apply((current) => hardCutNear(current, elementId, at, minimum()), undefined, true); return; }
         const type = payload.type;
-        const host = hostFor(plan, type, elementId, at);
         const wanted = defaults()[type];
-        const next = host ? addEffect(plan, host, type, { duration: wanted, offset: at - wanted / 2, minimum: minimum() }) : null;
+        const next = addEffect(plan, elementId, type, { duration: wanted, offset: at - wanted / 2, minimum: minimum(), color: colorRef.current });
         if (!next) { notify(t("notice.noRoomEffect"), false); return; }
         const id = nextEffectId(plan);
         showEffect(apply(() => next, undefined, true), id);
       },
       applyTransition: (kind) => {
-        const result = applyToVideo(latest.current, kind, defaults(), minimum());
+        const result = applyToVideo(latest.current, kind, defaults(), minimum(), colorRef.current);
         if (result.applied === 0 && result.skipped === 0) { notify(t("notice.nothingToApply"), false); return; }
         if (result.skipped > 0 && result.applied === 0) { notify(t("notice.noRoomEffect"), false); return; }
         if (apply(() => result.plan, undefined, true)) {
@@ -470,6 +471,7 @@ export function Workspace({ project, initial, catalog, incomplete, onSaved, onJo
       setEffectEdge: (id, edge, value) => { apply((plan) => setEffectEdge(plan, id, edge, value, minimum()), `${edge}:${id}`, true); },
       setEffectStart: (id, value) => { apply((plan) => setEffectStart(plan, id, value, minimum()), `offset:${id}`, true); },
       setEffectDuration: (id, value) => { apply((plan) => setEffectDuration(plan, id, value, minimum()), `length:${id}`, true); },
+      setEffectColor: (id, value) => { apply((plan) => setEffectColor(plan, id, value, minimum()), undefined, true); },
 
       addTrack: (file, slot = null) => { void addTracks([file], slot); },
       addAllTracks: () => {
@@ -617,7 +619,7 @@ export function Workspace({ project, initial, catalog, incomplete, onSaved, onJo
         ) : null}
         <div className="editor__panels">
           <MediaPanel projectId={project.id} catalog={view} document={doc} waveforms={waveforms} selection={selection}
-            tab={tab} actions={actions} onTab={setTab} onSelect={select} />
+            tab={tab} color={color} actions={actions} onTab={setTab} onColor={setColor} onSelect={select} />
           <DetailPanel projectId={project.id} project={project} document={doc} savedPlan={session.document.plan} catalog={view} waveforms={waveforms} sounds={sounds}
             selection={selection} playhead={playhead} seekVersion={seekVersion} job={status} collapsed={collapsed} actions={actions}
             render={render} playerRef={playerRef} onTime={setPlayhead} onSelect={select} onToggle={() => setCollapsed((value) => !value)} />

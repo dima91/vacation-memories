@@ -35,12 +35,8 @@ def media(tmp_path_factory):
     return root
 
 
-def three_clips(**dissolves):
-    return [
-        video_element("low.mp4", 0, 2),
-        video_element("middle.mp4", 0, 2, dissolve=dissolves.get("second", 0.0)),
-        video_element("high.mp4", 0, 2, dissolve=dissolves.get("third", 0.0)),
-    ]
+def three_clips():
+    return [video_element("low.mp4", 0, 2), video_element("middle.mp4", 0, 2), video_element("high.mp4", 0, 2)]
 
 
 def heard_in(elements, sounds: dict) -> list:
@@ -160,12 +156,12 @@ def test_a_skipped_clip_takes_its_sound_with_it(media, tmp_path):
     assert result.report["clip_audio"] == {"clips": 3, "heard_seconds": 4.0, "failed": []}
 
 
-def test_a_dissolve_across_blocks_crossfades_the_sound(media, tmp_path):
-    plan = make_plan(heard_in(three_clips(second=0.5, third=0.5), ALL))
+def test_the_sound_follows_the_clips_across_blocks(media, tmp_path):
+    plan = make_plan(heard_in(three_clips(), ALL))
     result = render(plan, media, tmp_path, block_size=2)
-    assert result.report["blocks"] == [2, 1] and result.report["transitions"]["dissolves"] == 2
-    assert heard(result.output, 3.25, 0.2) == {MIDDLE, HIGH}
-    assert heard(result.output, 2.5) == {MIDDLE} and heard(result.output, 4.2) == {HIGH}
+    assert result.report["blocks"] == [2, 1]
+    assert heard(result.output, 1.0) == {LOW} and heard(result.output, 3.0) == {MIDDLE}
+    assert heard(result.output, 5.0) == {HIGH}
 
 
 def test_the_preview_has_the_sound_at_the_same_seconds(media, tmp_path):
@@ -186,16 +182,17 @@ def test_a_schema_3_plan_file_is_heard_at_the_same_seconds(media, tmp_path):
     assert result.report["clip_audio"]["heard_seconds"] == pytest.approx(2.8, abs=1 / 30)
 
 
-def test_a_schema_3_range_across_a_dissolve_is_heard_in_both_clips(media, tmp_path):
-    # the dissolve takes seconds 1.5 to 2 of the timeline; the range goes from 1 to 2.5
-    data = make_plan(three_clips(second=0.5)).to_dict()
+def test_a_schema_3_range_across_a_dissolve_follows_the_clips_it_played_under(media, tmp_path):
+    # the dissolve took seconds 1.5 to 2 of the old timeline; the range went from 1 to 2.5, so the sound
+    # of the first clip is its second half and the sound of the second clip is its first second
+    data = make_plan(three_clips()).to_dict()
     data["schema_version"] = 3
+    data["elements"][1]["effects"] = [{"id": "fx-1", "type": "dissolve", "offset": 0, "duration": 0.5, "origin": "planner"}]
     data["audio"] = {"ranges": [{"start": 1.0, "end": 2.5, "volume": 1.0, "origin": "user"}]}
     path = tmp_path / "edit_plan.json"
     path.write_text(json.dumps(data))
     result = render(load_plan(path), media, tmp_path)
-    assert [heard(result.output, second, 0.2) for second in (0.7, 1.25, 1.75, 2.25, 2.85)] == [
-        set(), {LOW}, {LOW, MIDDLE}, {MIDDLE}, set()]
+    assert [heard(result.output, second, 0.2) for second in (0.7, 1.25, 2.6, 3.5)] == [set(), {LOW}, {MIDDLE}, set()]
 
 
 def test_the_sound_of_the_clips_is_a_phase_of_its_own_and_leaves_no_temporary_files(media, tmp_path, monkeypatch):

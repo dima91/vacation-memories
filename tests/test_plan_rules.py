@@ -39,7 +39,7 @@ from vacation_memories.planning.plan_rules import (
     remove_part,
     trim_limits,
 )
-from vacation_memories.planning.transitions import DISSOLVE, USER, TransitionRules, layout_timeline, seconds_to_frames
+from vacation_memories.planning.transitions import USER, TransitionRules, layout_timeline, seconds_to_frames
 
 RULES = TransitionRules()
 OUTPUT = OutputSpec(1280, 720, 30.0)
@@ -57,10 +57,6 @@ def effect(kind, offset, duration, identifier=None, origin="planner"):
     return Effect(identifier or f"{kind}-{offset:g}", kind, offset, duration, origin)
 
 
-def dissolve(duration, origin="planner", identifier="d"):
-    return Effect(identifier, DISSOLVE, 0.0, duration, origin)
-
-
 def plan_of(*elements, music=None):
     return EditPlan(OUTPUT, list(elements), music=music)
 
@@ -73,39 +69,28 @@ def problems(plan, **kwargs):
 
 
 class TestDuration:
-    def test_clips_minus_the_overlaps_of_the_dissolves(self):
-        plan = plan_of(photo(4.0), photo(4.0, dissolve(0.8)), moment(0.0, 5.0, dissolve(0.8, identifier="e")))
-        assert plan_duration(plan, RULES) == pytest.approx(4 + 4 + 5 - 0.8 - 0.8)
+    def test_the_clips_one_after_the_other(self):
+        plan = plan_of(photo(4.0), photo(4.0, effect("fade_in", 0.0, 0.8)), moment(0.0, 5.0, effect("fade_out", 4.2, 0.8)))
+        assert plan_duration(plan) == pytest.approx(4 + 4 + 5)
 
     def test_an_empty_plan_lasts_nothing(self):
-        assert plan_duration(plan_of(), RULES) == 0.0
+        assert plan_duration(plan_of()) == 0.0
 
     def test_it_is_what_the_layout_function_gives(self):
-        plan = plan_of(photo(4.0), photo(3.0, dissolve(0.5)), moment(2.0, 9.0, dissolve(2.0, USER, "e")))
+        plan = plan_of(photo(4.0), photo(3.0), moment(2.0, 9.0))
         fps = OUTPUT.frame_rate
-        layout = layout_timeline(
-            [seconds_to_frames(element.duration, fps) for element in plan.elements],
-            [element.transition_in for element in plan.elements], fps, RULES)
-        assert plan_duration(plan, RULES) == pytest.approx(layout.duration)
+        layout = layout_timeline([seconds_to_frames(element.duration, fps) for element in plan.elements], fps)
+        assert plan_duration(plan) == pytest.approx(layout.duration)
 
     def test_it_is_what_the_planner_writes_as_planned_duration(self):
-        plan = plan_of(photo(4.0), photo(3.0, dissolve(0.5)), moment(2.0, 9.0, dissolve(2.0, USER, "e")))
-        final, _ = finalize_timeline(plan, RULES)
-        assert final.planned_duration == plan_duration(plan, RULES) == plan_duration(final, RULES)
+        plan = plan_of(photo(4.0), photo(3.0), moment(2.0, 9.0))
+        final, _ = finalize_timeline(plan)
+        assert final.planned_duration == plan_duration(plan) == plan_duration(final)
 
-    def test_a_dissolve_of_the_planner_is_limited_to_a_quarter_of_the_shorter_clip_and_one_of_the_user_is_not(self):
-        planner = plan_of(photo(4.0), photo(4.0, dissolve(2.0, "planner")))
-        user = plan_of(photo(4.0), photo(4.0, dissolve(2.0, "user")))
-        assert plan_duration(planner, RULES) == pytest.approx(8 - 1.0)
-        assert plan_duration(user, RULES) == pytest.approx(8 - 2.0)
-
-    def test_a_dissolve_of_the_user_cannot_exceed_the_shorter_clip(self):
-        user = plan_of(photo(4.0), photo(1.5, dissolve(3.0, "user")))
-        assert plan_duration(user, RULES) == pytest.approx(4.0)  # the second clip is wholly inside the first
-
-    def test_a_user_dissolve_below_the_minimum_is_a_cut(self):
-        user = plan_of(photo(4.0), photo(4.0, dissolve(0.1, "user")))
-        assert plan_duration(user, RULES) == pytest.approx(8.0)
+    def test_a_transition_never_changes_the_duration(self):
+        bare = plan_of(photo(4.0), photo(4.0))
+        faded = plan_of(photo(4.0, effect("fade_out", 1.0, 3.0)), photo(4.0, effect("fade_in", 0.0, 4.0), name="q.jpg"))
+        assert plan_duration(bare) == plan_duration(faded) == pytest.approx(8.0)
 
 
 # --- photos --------------------------------------------------------------------------------------------------------
@@ -179,9 +164,6 @@ class TestMoments:
 
 
 class TestEffectRoom:
-    def clips(self, *first_effects, second=None):
-        return [photo(5.0, *first_effects), second or photo(5.0, name="q.jpg")]
-
     def room(self, elements, index, kind, **options):
         return effect_room(elements, index, kind, RULES, **options)
 
@@ -216,37 +198,6 @@ class TestEffectRoom:
         assert self.room(elements, 0, "fade_in", ignore="fi").windows == ((0.0, 3.0),)
         assert self.room(elements, 0, "dip", ignore="dp").windows == ((1.0, 5.0),)
 
-    def test_a_dissolve_needs_the_free_space_of_both_clips(self):
-        elements = self.clips(effect("dip", 2.0, 1.0))  # the first clip is free for its last 2 s
-        assert self.room(elements, 1, "dissolve").windows == ((0.0, 2.0),)
-        elements = self.clips(effect("dip", 2.0, 1.0), second=photo(5.0, effect("dip", 1.0, 1.0), name="q.jpg"))
-        assert self.room(elements, 1, "dissolve").windows == ((0.0, 1.0),)  # the second one is free for 1 s only
-
-    def test_a_clip_that_ends_with_a_fade_out_has_no_room_for_a_dissolve_into_the_next(self):
-        elements = self.clips(effect("fade_out", 4.0, 1.0))
-        assert self.room(elements, 1, "dissolve").windows == ()
-
-    def test_a_dissolve_does_not_fit_in_the_shorter_clip(self):
-        elements = [photo(5.0), photo(1.5, name="q.jpg")]
-        assert self.room(elements, 1, "dissolve").max_duration == 1.5
-
-    def test_there_is_nothing_to_dissolve_from_before_the_first_clip(self):
-        assert self.room(self.clips(), 0, "dissolve").windows == ()
-
-    def test_a_clip_has_room_for_one_dissolve_only(self):
-        elements = self.clips(second=photo(5.0, dissolve(1.0), name="q.jpg"))
-        assert self.room(elements, 1, "dissolve").windows == ()
-        assert self.room(elements, 1, "dissolve", ignore="d").windows == ((0.0, 5.0),)
-
-    def test_the_dissolve_into_the_next_clip_takes_the_end_of_this_one(self):
-        elements = self.clips(second=photo(5.0, dissolve(1.0), name="q.jpg"))
-        assert self.room(elements, 0, "fade_out").windows == ()
-        assert self.room(elements, 0, "dip").windows == ((0.0, 4.0),)
-
-    def test_no_room_at_the_end_of_a_clip_whose_next_clip_dissolves_over_all_of_it(self):
-        elements = self.clips(second=photo(5.0, dissolve(5.0, USER), name="q.jpg"))
-        assert self.room(elements, 0, "fade_out").windows == ()
-
     def test_an_unknown_effect_type_is_an_error(self):
         with pytest.raises(ValueError):
             self.room([photo(5.0)], 0, "wipe")
@@ -255,6 +206,20 @@ class TestEffectRoom:
 class TestEffectChecks:
     def one(self, *effects, duration=5.0):
         return plan_of(photo(duration, *effects))
+
+    def coloured(self, color):
+        return self.one(replace(effect("fade_in", 0.0, 1.0), color=color))
+
+    def test_a_colour_ffmpeg_does_not_know_is_a_violation_with_its_place(self):
+        [violation] = check_plan(self.coloured("Notacolour"), RULES, color_names={"navy", "white"})
+        assert violation.path == "elements[0].effects[0].color" and "'Notacolour'" in violation.message
+
+    def test_a_colour_name_is_compared_without_regard_to_case(self):
+        assert check_plan(self.coloured("NaVy"), RULES, color_names={"navy"}) == []
+
+    def test_a_hex_colour_always_passes_and_names_are_not_checked_without_the_list(self):
+        assert check_plan(self.coloured("#1a2b3c"), RULES, color_names={"navy"}) == []
+        assert check_plan(self.coloured("Notacolour"), RULES) == []
 
     @pytest.mark.parametrize("kind", ["fade_in", "fade_out", "dip"])
     def test_a_good_effect_passes(self, kind):
@@ -265,11 +230,9 @@ class TestEffectChecks:
         assert problems(self.one(effect("dip", 4.5, 1.0))) == [
             "elements[0].effects[0]: the dip does not fit in the clip, which lasts 5 s"]
 
-    def test_fade_in_and_dissolve_start_at_the_start_of_the_clip(self):
+    def test_a_fade_in_starts_at_the_start_of_the_clip(self):
         assert problems(self.one(effect("fade_in", 1.0, 1.0))) == [
             "elements[0].effects[0]: a fade_in starts at the start of the clip (offset 0)"]
-        two = plan_of(photo(4.0), photo(4.0, Effect("d", DISSOLVE, 1.0, 1.0), name="q.jpg"))
-        assert problems(two) == ["elements[1].effects[0]: a dissolve starts at the start of the clip (offset 0)"]
 
     def test_a_fade_out_ends_at_the_end_of_the_clip(self):
         assert problems(self.one(effect("fade_out", 1.0, 1.0))) == [
@@ -290,34 +253,10 @@ class TestEffectChecks:
         assert problems(plan) == ["elements[0].effects[0]: overlaps the dip effect 'b'"]
         assert problems(self.one(effect("fade_in", 0.0, 1.0, "a"), effect("dip", 1.0, 1.0, "b"))) == []  # they touch
 
-    def test_the_dissolve_into_the_next_clip_counts_as_an_effect_of_this_one(self):
-        plan = plan_of(photo(4.0, effect("fade_out", 2.0, 2.0, "out")), photo(4.0, dissolve(1.0, USER), name="q.jpg"))
-        assert problems(plan) == ["elements[0].effects[0]: overlaps the dissolve into the next clip"]
-
-    def test_a_dissolve_must_fit_in_both_clips(self):
-        plan = plan_of(photo(4.0), photo(2.0, dissolve(3.0, USER), name="q.jpg"))
-        assert problems(plan) == ["elements[1].effects[0]: the dissolve does not fit in the clip, which lasts 2 s"]
-        plan = plan_of(photo(2.0), photo(4.0, dissolve(3.0, USER), name="q.jpg"))
-        assert problems(plan) == ["elements[1].effects[0]: the dissolve does not fit in the previous clip, which lasts 2 s"]
-        plan = plan_of(photo(4.0), photo(2.0, dissolve(2.0, USER), name="q.jpg"))
-        assert problems(plan) == []  # exactly the shorter clip: it fits
-
-    def test_a_dissolve_of_the_user_may_exceed_a_quarter_of_the_clip(self):
-        assert problems(plan_of(photo(4.0), photo(4.0, dissolve(3.5, USER), name="q.jpg"))) == []
-
-    def test_a_dissolve_of_the_planner_keeps_the_limit_of_a_quarter_of_the_shorter_clip(self):
-        assert problems(plan_of(photo(4.0), photo(6.0, dissolve(1.0), name="q.jpg"))) == []
-        assert problems(plan_of(photo(4.0), photo(6.0, dissolve(1.1), name="q.jpg"))) == [
-            "elements[1].effects[0]: a dissolve of the planner lasts at most 25% of the shorter clip (1 s)"]
-
-    def test_the_first_clip_has_nothing_to_dissolve_from(self):
-        assert problems(plan_of(photo(4.0, dissolve(1.0)))) == [
-            "elements[0].effects[0]: the first clip has no clip before it to dissolve from"]
-
-    def test_a_dissolve_and_a_fade_in_cannot_both_start_a_clip(self):
-        plan = plan_of(photo(4.0), photo(4.0, effect("fade_in", 0.0, 1.0, "fi"), dissolve(1.0, USER), name="q.jpg"))
-        assert problems(plan) == ["elements[1].effects[0]: overlaps the dissolve effect 'd'"]
-
+    def test_a_long_effect_never_reaches_the_next_clip(self):
+        plan = plan_of(photo(4.0, effect("fade_out", 3.0, 2.0)), photo(4.0, name="q.jpg"))
+        assert problems(plan) == ["elements[0].effects[0]: the fade_out does not fit in the clip, which lasts 4 s"]
+        assert problems(plan_of(photo(4.0, effect("fade_out", 0.0, 4.0)), photo(4.0, name="q.jpg"))) == []
 
 # --- music ----------------------------------------------------------------------------------------------------------
 
@@ -414,7 +353,7 @@ class TestPlanLimits:
     def plan(self):
         return plan_of(
             photo(4.0, effect("fade_in", 0.0, 1.0, "fi")),
-            moment(10.0, 14.0, dissolve(0.8, identifier="ds")),
+            moment(10.0, 14.0, effect("fade_in", 0.0, 0.8, "ds")),
             moment(0.0, 5.0, source="other.mp4"),
             music=MusicPlan((track("a.mp3", (0, 30)),)),
         )
@@ -431,17 +370,17 @@ class TestPlanLimits:
     def test_every_effect_has_the_room_it_may_use_and_every_type_where_it_could_go(self):
         limits = plan_limits(self.plan(), RULES)
         first = limits.elements["p.jpg"]
-        assert first.effects["fi"].windows == ((0.0, 3.2),)  # up to the dissolve into the next clip
+        assert first.effects["fi"].windows == ((0.0, 4.0),)  # the whole clip, never the next one
         assert first.available["fade_in"].windows == ()  # there is one already
-        assert first.available["dip"].windows == ((1.0, 3.2),)
+        assert first.available["dip"].windows == ((1.0, 4.0),)
         second = limits.elements["v.mp4#10.000-14.000"]
-        assert second.effects["ds"].windows == ((0.0, 3.0),)  # the first clip has 3 s free at its end
-        assert second.available["dissolve"].windows == ()
+        assert second.effects["ds"].windows == ((0.0, 4.0),)
+        assert "dissolve" not in second.available
 
     def test_the_music_shift_is_part_of_the_limits(self):
         limits = plan_limits(self.plan(), RULES)
         assert limits.music_offset.minimum == -29.0
-        assert limits.music_offset.maximum == pytest.approx(plan_duration(self.plan(), RULES) - 1.0)
+        assert limits.music_offset.maximum == pytest.approx(plan_duration(self.plan()) - 1.0)
         assert plan_limits(plan_of(photo(4.0)), RULES).music_offset is None
 
     def test_it_travels_as_json_next_to_the_plan(self):
@@ -450,8 +389,8 @@ class TestPlanLimits:
         assert data["min_effect_seconds"] == 0.2
         assert data["elements"]["p.jpg"]["duration"] == {"min": 1.0, "max": 30.0, "step": 0.1}
         assert data["elements"]["v.mp4#10.000-14.000"]["trim"] == {"start_min": 0.0, "end_max": 40.0, "min_length": 1.0}
-        assert data["elements"]["p.jpg"]["effects"]["fi"] == {"type": "fade_in", "windows": [[0.0, 3.2]]}
-        assert set(data["elements"]["p.jpg"]["available"]) == {"fade_in", "fade_out", "dissolve", "dip"}
+        assert data["elements"]["p.jpg"]["effects"]["fi"] == {"type": "fade_in", "windows": [[0.0, 4.0]]}
+        assert set(data["elements"]["p.jpg"]["available"]) == {"fade_in", "fade_out", "dip"}
         assert data["music"]["offset"]["min"] == -29.0
         assert data["music"]["min_part"] == MUSIC_MIN_PART_SECONDS == 1.0
 
@@ -475,7 +414,7 @@ class TestChecks:
                  "transition_in": {"type": "dissolve", "duration": 0.8}},
             ],
         })
-        assert problems(plan) == []  # a migrated schema 1 plan, with its fades
+        assert problems(plan) == []  # a migrated schema 1 plan: its dissolves are now fades, with the edge fades
 
     def test_every_problem_is_listed_with_its_place(self):
         plan = plan_of(photo(0.5, duration_origin="user"), moment(0.0, 0.5), photo(40.0, name="q.jpg", duration_origin="user"))
@@ -488,9 +427,9 @@ class TestChecks:
         ensure_valid(plan_of(photo(4.0)), RULES)
 
     def test_a_plan_that_passes_checks_gives_the_same_layout_for_the_renderer_and_the_editor(self):
-        plan = plan_of(photo(4.0), photo(4.0, dissolve(2.0, USER), name="q.jpg"), moment(0.0, 6.0, dissolve(1.0)))
+        plan = plan_of(photo(4.0), photo(4.0, name="q.jpg"), moment(0.0, 6.0))
         assert problems(plan) == []
-        assert plan_layout(plan, RULES).duration == pytest.approx(plan_duration(plan, RULES))
+        assert plan_layout(plan).duration == pytest.approx(plan_duration(plan))
 
 
 # --- the sound of the clips ---------------------------------------------------------------------------------------------

@@ -2,7 +2,6 @@
 music, frame extraction and plan builders. Everything is generated with FFmpeg's own sources."""
 
 import io
-import itertools
 import subprocess
 from fractions import Fraction
 from pathlib import Path
@@ -12,8 +11,7 @@ from PIL import Image, ImageDraw
 
 from vacation_memories.analysis.media_probe import probe
 from vacation_memories.core.process import ToolRunner
-from vacation_memories.planning.edit_plan import PHOTO, VIDEO, EditPlan, Effect, OutputSpec, PlanElement
-from vacation_memories.planning.transitions import DISSOLVE
+from vacation_memories.planning.edit_plan import PHOTO, VIDEO, EditPlan, OutputSpec, PlanElement
 
 RED, GREEN, BLUE, YELLOW = "0xff0000", "0x00ff00", "0x0000ff", "0xffff00"
 MAGENTA = (255, 0, 255)
@@ -101,22 +99,12 @@ def probe_file(path: Path):
     return probe(path, RUNNER)
 
 
-_effect_numbers = itertools.count(1)
+def video_element(source: str, start: float, end: float, *, effects=(), **extra) -> PlanElement:
+    return PlanElement(source=source, kind=VIDEO, duration=end - start, start=start, end=end, effects=effects, **extra)
 
 
-def dissolve_effects(seconds: float) -> tuple[Effect, ...]:
-    """The dissolve into a clip, as the plan stores it (schema 2); no dissolve for 0 s."""
-    return (Effect(f"fx-{next(_effect_numbers)}", DISSOLVE, 0.0, seconds),) if seconds else ()
-
-
-def video_element(source: str, start: float, end: float, *, dissolve: float = 0.0, effects=(), **extra) -> PlanElement:
-    return PlanElement(source=source, kind=VIDEO, duration=end - start, start=start, end=end,
-                       effects=(*dissolve_effects(dissolve), *effects), **extra)
-
-
-def photo_element(source: str, duration: float, *, dissolve: float = 0.0, effects=(), **extra) -> PlanElement:
-    return PlanElement(source=source, kind=PHOTO, duration=duration,
-                       effects=(*dissolve_effects(dissolve), *effects), **extra)
+def photo_element(source: str, duration: float, *, effects=(), **extra) -> PlanElement:
+    return PlanElement(source=source, kind=PHOTO, duration=duration, effects=effects, **extra)
 
 
 def make_plan(elements: list[PlanElement], width: int = 320, height: int = 180, fps: float = 30.0, **extra) -> EditPlan:

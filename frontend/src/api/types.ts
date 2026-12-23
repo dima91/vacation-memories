@@ -160,7 +160,7 @@ export interface AiStatus {
 // --- the plan ---
 
 export type Origin = "planner" | "user";
-export type EffectType = "fade_in" | "fade_out" | "dissolve" | "dip";
+export type EffectType = "fade_in" | "fade_out" | "dip";
 export type ElementType = "photo" | "video";
 
 export interface Effect {
@@ -169,6 +169,7 @@ export interface Effect {
   offset: number; // seconds from the start of the clip
   duration: number;
   origin: Origin;
+  color?: string; // an FFmpeg colour name or #RRGGBB; absent means black
 }
 
 export interface Score {
@@ -237,7 +238,7 @@ export interface ClipAudio {
 }
 
 export interface Plan {
-  schema_version: 4;
+  schema_version: 5;
   requested_duration: number | null;
   planned_duration: number | null;
   output: { width: number; height: number; fps: number };
@@ -347,11 +348,18 @@ export interface MusicLibraryTrack {
   file: string;
 }
 
+/** A colour FFmpeg knows by name (`ffmpeg -colors`): what a fade may go to or come from. */
+export interface FfmpegColor {
+  name: string;
+  hex: string; // "#rrggbb"
+}
+
 export interface Catalog {
   analysis: { generated_at: string | null; counts: Record<string, number> | null; ai: AiUsage | null } | null;
   photos: CatalogItem[];
   videos: CatalogVideo[];
   transitions: LibraryTransition[];
+  colors: FfmpegColor[];
   music: { tracks: MusicLibraryTrack[] };
   revision: string | null;
 }

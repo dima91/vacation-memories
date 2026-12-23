@@ -267,23 +267,28 @@ filled, whether a budget was redistributed, how much the AI covered, and why the
 is not enough. `render_report.json` describes the rendering and the checks of the final file; a `--preview` writes
 `render_report_preview.json` instead, so it never overwrites it.
 
-The plan is `schema_version: 4`. Every clip has a stable `id`, an `origin` (`planner`, or `user` for a clip added by
-hand) and its `effects` (`fade_in`, `fade_out`, `dissolve`, `dip`, each with `offset` and `duration`): a dissolve is
-stored once, in the incoming clip, and the fade from black and to black are effects of the first and last clip. At
+The plan is `schema_version: 5`. Every clip has a stable `id`, an `origin` (`planner`, or `user` for a clip added by
+hand) and its `effects` (`fade_in`, `fade_out`, `dip`, each with `offset` and `duration`): every effect lives inside its
+clip, so the clips never overlap and the video lasts the sum of its clips. The fade from black and to black are effects
+of the first and last clip, and a change between two clips that is not a cut is the `fade_out` of the first plus the
+`fade_in` of the second. An effect may carry a `color` (an FFmpeg colour name such as `white` or `navy`, or
+`#RRGGBB`) to fade through instead of black; it is left out of the plan when it is black. At
 plan level `excluded` lists the moments deleted by hand, which the planner never chooses again, and `music` the
 tracks, their parts and the shift of the music. A schema 1 plan is still read and rendered as before (its
-`transition_in` becomes a dissolve effect), and so are schema 2 and 3 plans; they are written as schema 4 the next time
-they are saved. Versions of the program before schema 4 do not read it.
+`transition_in` becomes a pair of fades), and so are schema 2 to 4 plans; they are written as schema 5 the next time
+they are saved. A cross-dissolve of `d` seconds in an older plan becomes a `fade_out` and a `fade_in` of `d/2` each, and
+since the clips no longer overlap the video gets longer by the length of its dissolves (a warning says so). Versions of
+the program before schema 5 do not read it.
 
 A video clip may have `audio`, the stretch of its own sound that is heard: `start` and `end` (seconds of its video,
 inside the clip), `volume` (0 to 1.5), `fade_in`, `fade_out` and `origin`. A clip without it is silent. The planner
-writes it where the sound is interesting; the render plays it, crossfaded and faded as the picture is, and lowers the
+writes it where the sound is interesting; the render plays it, faded as the picture is, and lowers the
 music under it.
 
 The renderer applies the effects of every clip: `fade_in` and `fade_out` at the edges of the clip (also in the middle
-of the video), a `dip` (to black and back) anywhere, and the dissolves as before. The fade from black and to black of
+of the video), a `dip` (to its colour and back) anywhere, black unless the effect has a `color`. The fade from black and to black of
 the video are no longer global: they are the effects of the first and last clip. An effect that leaves its clip,
-overlaps another effect or a dissolve, or lasts less than 0.2 s is reduced or left out, with a warning, and
+overlaps another effect, or lasts less than 0.2 s is reduced or left out, with a warning, and
 `render_report.json` lists what was applied and what was changed (`effects`).
 
 The `music` block of the plan lists the tracks (files relative to the music folder, `music_dir`), in order, each cut
@@ -376,16 +381,19 @@ other web page open in your browser can use it.
   reordering or a removal from the timeline, or turning the sound of a clip off, is not, by itself, recognized as an edit:
   for what must not come back use
   "Nascondi" or "Elimina".
-- **Editing the transitions.** A transition of the library (Transizioni tab: "Taglio netto", "Da nero", "A nero",
-  "Dissolvenza", "Passaggio per il nero") is dragged onto a clip of the timeline; without a drag, the buttons of a selected
-  clip put it at its start or end ("Da nero all'inizio", "Dissolvenza all'inizio", "Dissolvenza alla fine", "A nero alla
-  fine", "Passaggio per il nero qui", the last one at the playhead), and "Applica a tutto il video" of a library
-  transition puts it wherever it makes sense (a dissolve between all the clips, "from black" on the first, "to black" on
-  the last, the hard cut takes every dissolve away). A transition moves by dragging, also onto another clip, snapping to the
+- **Editing the transitions.** A transition of the library (Transizioni tab: "Da colore", "A colore",
+  "Passaggio per un colore") is dragged onto a clip of the timeline; without a drag, the buttons of a selected
+  clip put it at its start or end ("Da colore all'inizio", "A colore alla
+  fine", "Passaggio per un colore qui", the last one at the playhead), and "Applica a tutto il video" of a library
+  transition puts it wherever it makes sense ("from colour" on the first clip, "to colour" on
+  the last). A searchable list of FFmpeg's colours in the same tab sets the colour (black by default) of the transitions
+  added afterwards; the Detail panel of a transition changes its own colour, and a transition keeps its colour when it
+  moves. A transition moves by dragging, also onto another clip, snapping to the
   nearest place it is allowed; it is resized with the two handles that appear when it is selected, the Detail sliders or
-  the arrow keys (0.1 s, Shift 1 s); Delete, "Rimuovi la transizione" or the hard cut dragged onto it remove it. A transition
-  never leaves its clip nor overlaps another, lasts at least 0.2 s, and a dissolve fits in both clips it joins; a boundary
-  has one transition, so a new one replaces the one it finds there.
+  the arrow keys (0.1 s, Shift 1 s); Delete or "Rimuovi la transizione" remove it. A transition
+  never leaves its clip nor overlaps another effect of it, and lasts at least 0.2 s, so lengthening one never reaches the
+  clip next to it nor changes the length of the video; a clip has one fade in and one fade out, so a new one replaces
+  the one it finds there.
 - **Editing the music.** Tracks of the music root (Musica tab) go onto the music lane by dragging them or with the "+"
   button of their row; the tracks lie one after another, and are reordered by dragging their names on the lane or with the
   "Brano prima" and "Brano dopo" buttons. "Taglia la musica qui" cuts the part under the playhead in two (each piece at
@@ -400,8 +408,8 @@ other web page open in your browser can use it.
   the fade-in, the fade-out and "Disattiva audio" ("Attiva audio" on a silent clip, which makes the whole clip heard); the
   two handles on the lane, or the arrow keys on them (0.1 s, Shift 1 s), choose the stretch that is heard (at least
   0.5 s). Delete turns the sound off. The sound belongs to its clip: it moves and leaves with it, a trim cuts it (and
-  turns it off, with a notice, when less than half a second is left), and two merged moments join theirs. The dissolves
-  and fades of the video apply to the sound too. A video without an audio track says "Senza audio".
+  turns it off, with a notice, when less than half a second is left), and two merged moments join theirs. The fades
+  of the video apply to the sound too. A video without an audio track says "Senza audio".
 - **Preview.** The preview of the whole video is a job (`--render-only --preview`, short side 540 px, 24 fps) that starts by
   itself after every new plan, unless "Prepara l'anteprima dopo ogni nuovo piano" is off in the settings; "Anteprima
   completa" in the summary of the Detail panel starts it by hand. It plays in the summary; after any edit it is marked

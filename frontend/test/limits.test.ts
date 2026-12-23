@@ -29,12 +29,12 @@ test("an unknown end of the video leaves the end unbounded", () => {
 });
 
 test("the room of an effect is the free window that holds it", () => {
-  const withDissolve = plan.elements.find((element) => element.type === "photo" && element.effects.some((effect) => effect.type === "dissolve"))!;
-  const dissolve = withDissolve.effects.find((effect) => effect.type === "dissolve")!;
-  const room = limits.elements[withDissolve.id]?.effects[dissolve.id];
-  assert.deepEqual(effectBounds(room, dissolve), { min: room!.windows[0]![0], max: room!.windows[0]![1] });
+  const withFade = plan.elements.find((element) => element.type === "photo" && element.effects.some((effect) => effect.type === "fade_in"))!;
+  const fade = withFade.effects.find((effect) => effect.type === "fade_in")!;
+  const room = limits.elements[withFade.id]?.effects[fade.id];
+  assert.deepEqual(effectBounds(room, fade), { min: room!.windows[0]![0], max: room!.windows[0]![1] });
   assert.equal(effectBounds(room, { offset: 5, duration: 1 }), null, "outside every window");
-  assert.equal(effectBounds(undefined, dissolve), null);
+  assert.equal(effectBounds(undefined, fade), null);
 });
 
 test("the available space is the longest free stretch", () => {

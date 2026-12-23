@@ -84,7 +84,9 @@ export const urls = {
   clip: (id: string, element: string, version?: string) => `/api${project(id)}/clip/${element}${version === undefined ? "" : `?v=${encodeURIComponent(version)}`}`,
   candidateClip: (id: string, clip: string) => `/api${project(id)}/candidate/${clip}`,
   source: (id: string, media: string) => `/api${project(id)}/source/${media}`,
-  video: (id: string, name: string) => `/api${project(id)}/video/${encodeURIComponent(name)}`,
+  /** `version` is the file's modification time: a preview made again keeps its name, and the browser would mix the old bytes with the new. */
+  video: (id: string, name: string, version?: string | null) =>
+    `/api${project(id)}/video/${encodeURIComponent(name)}${version ? `?v=${encodeURIComponent(version)}` : ""}`,
   /** The same file as a download (`Content-Disposition: attachment`): the browser saves it instead of playing it. */
   download: (id: string, name: string) => `/api${project(id)}/video/${encodeURIComponent(name)}?download=1`,
 };

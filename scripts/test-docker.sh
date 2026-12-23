@@ -789,6 +789,11 @@ print("analysis and plan done:", data["analysis"]["files"])' || return 1
     editor_get "/api/projects/$project/plan" | json_check '
 assert data["plan"]["schema_version"] == 4 and data["limits"]["elements"]
 print("plan with", len(data["plan"]["elements"]), "elements")' || return 1
+    # the colours come from the FFmpeg of this image (`ffmpeg -colors`), not from the fallback of black and white
+    editor_get "/api/projects/$project/catalog" | json_check '
+names = {color["name"].lower() for color in data["colors"]}
+assert len(names) > 100 and {"black", "white", "navy"} <= names, sorted(names)
+print("FFmpeg colours:", len(names))' || return 1
     editor_post "/api/projects/$project/jobs" '{"type": "preview"}' >/dev/null || return 1
     state=$(wait_for_editor_job "$project" 300)
     [[ $state == done ]] || { echo "the preview job ended as $state"; return 1; }
@@ -1013,7 +1018,7 @@ run_check "editor: serves the page through nginx with Ollama stopped, checks Hos
 run_check "editor: the served page, script and stylesheet have no external reference" check_editor_page_assets
 run_check "editor: only backend, no Internet, reaches Ollama; nginx publishes only 127.0.0.1:8080" check_editor_network
 run_check "editor: hardening, volumes read-only, nginx with only its configuration" check_editor_hardening
-run_check "editor: analysis and plan, then a preview, through nginx" check_editor_jobs
+run_check "editor: analysis and plan, FFmpeg colours, then a preview, through nginx" check_editor_jobs
 run_check "editor: stop during a job, exit 143 within 10 s, the same job finishes" check_editor_stop
 run_check "editor: originals unchanged" check_editor_media_unchanged
 run_check "evaluate: prepare with the simulated Ollama, a page without external references" check_eval_prepare

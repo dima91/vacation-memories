@@ -34,7 +34,7 @@ test("an element of the catalog becomes an element of the plan with the candidat
 });
 
 test("an added photo lasts what the photos of the plan last, or three seconds", () => {
-  assert.equal(defaultPhotoSeconds(base), 2.4);
+  assert.equal(defaultPhotoSeconds(base), 2.8);
   assert.equal(defaultPhotoSeconds({ ...base, elements: [] }), 3);
 });
 
@@ -66,13 +66,14 @@ test("removing takes the clip out and leaves a plan that is still valid", () => 
   assert.equal(removeElement(base, "nope"), base);
 });
 
-test("moving a clip to the front takes the dissolve off it, and the clip that was first has none to take", () => {
+test("moving a clip keeps its effects and leaves the ones of the others alone", () => {
   const last = base.elements[base.elements.length - 1]!;
   const plan = moveElement(base, last.id, 0);
   assert.equal(plan.elements[0]?.id, last.id);
-  assert.ok(!plan.elements[0]!.effects.some((effect) => effect.type === "dissolve"), "no clip before it to dissolve from");
+  assert.deepEqual(plan.elements[0]!.effects, last.effects);
   assert.deepEqual(violations(plan), []);
   assert.equal(plan.elements[1]?.id, base.elements[0]!.id);
+  assert.deepEqual(plan.elements[1]!.effects, base.elements[0]!.effects);
 });
 
 test("moving counts the slot in the current list, and a slot next to the clip changes nothing", () => {
@@ -84,29 +85,21 @@ test("moving counts the slot in the current list, and a slot next to the clip ch
   assert.deepEqual(violations(moveElement(base, base.elements[3]!.id, base.elements.length)), []);
 });
 
-test("a dissolve the planner wrote whose clips changed becomes the user's: the planner's 25% belongs to the clips it chose", () => {
-  const plan = moveElement(base, base.elements[4]!.id, 1);
-  const moved = plan.elements.find((element) => element.id === base.elements[4]!.id)!;
-  assert.equal(moved.effects.find((effect) => effect.type === "dissolve")?.origin, "user");
-  const untouched = plan.elements.find((element) => element.id === base.elements[10]!.id)!;
-  assert.equal(untouched.effects.find((effect) => effect.type === "dissolve")?.origin, "planner", "clips that kept their neighbors are left alone");
-});
-
 test("a plan that is already valid is settled to itself", () => {
-  assert.equal(settle(base, base), base);
+  assert.equal(settle(base), base);
 });
 
 test("a shorter clip shortens its effects to the free space and removes the ones that do not fit", () => {
-  const last = base.elements[base.elements.length - 1]!; // 3.6 s: dissolve 0.6 at the start, fade_out 3.0 at the end
+  const last = base.elements[base.elements.length - 1]!; // 3.0 s: fade_in 0.75 at the start, fade_out 2.25 at the end
   const plan = setPhotoDuration(base, last.id, 1.2);
   const clip = find(plan, last.id);
   assert.equal(clip.duration, 1.2);
-  assert.deepEqual(clip.effects.map((effect) => [effect.type, effect.offset, effect.duration]), [["dissolve", 0, 0.6], ["fade_out", 0.6, 0.6]]);
+  assert.deepEqual(clip.effects.map((effect) => [effect.type, effect.offset, effect.duration]), [["fade_in", 0, 0.75], ["fade_out", 0.75, 0.45]]);
   assert.deepEqual(violations(plan), []);
   assert.equal(lostEffects(base, plan), 0);
 
   const tiny = setPhotoDuration(base, last.id, 1);
-  assert.deepEqual(find(tiny, last.id).effects.map((effect) => [effect.type, effect.offset, effect.duration]), [["dissolve", 0, 0.6], ["fade_out", 0.6, 0.4]]);
+  assert.deepEqual(find(tiny, last.id).effects.map((effect) => [effect.type, effect.offset, effect.duration]), [["fade_in", 0, 0.75], ["fade_out", 0.75, 0.25]]);
   assert.deepEqual(violations(tiny), []);
 });
 
@@ -114,23 +107,23 @@ test("an effect left under the minimum is removed and counted", () => {
   const shaped = clone(base);
   const last = shaped.elements[shaped.elements.length - 1]!;
   last.duration = 2;
-  last.effects = [{ id: "fx-90", type: "dissolve", offset: 0, duration: 0.9, origin: "user" }, { id: "fx-91", type: "fade_out", offset: 0.9, duration: 1.1, origin: "user" }];
+  last.effects = [{ id: "fx-90", type: "fade_in", offset: 0, duration: 0.9, origin: "user" }, { id: "fx-91", type: "fade_out", offset: 0.9, duration: 1.1, origin: "user" }];
   assert.deepEqual(violations(shaped), []);
   const plan = setPhotoDuration(shaped, last.id, 1);
-  assert.deepEqual(find(plan, last.id).effects.map((effect) => effect.type), ["dissolve"], "0.1 s are left for the fade out, under the 0.2 s minimum");
+  assert.deepEqual(find(plan, last.id).effects.map((effect) => effect.type), ["fade_in"], "0.1 s are left for the fade out, under the 0.2 s minimum");
   assert.equal(lostEffects(shaped, plan), 1);
   assert.deepEqual(violations(plan), []);
 });
 
 test("a dip stays inside its clip when the clip is trimmed", () => {
-  const moment = base.elements.find((element) => element.type === "video")!; // 2.8 s with a dissolve and a dip at 1.0
+  const moment = base.elements.find((element) => element.type === "video")!; // 3.5 s with a dip at 1.0
   const limits = planDocument.limits.elements[moment.id]!;
   const bounds = trimRange(limits, moment)!;
-  const plan = setMomentEdge(base, moment.id, "end", (moment.start ?? 0) + 1.2, bounds);
+  const plan = setMomentEdge(base, moment.id, "end", (moment.start ?? 0) + 1.25, bounds);
   const clip = find(plan, moment.id);
-  assert.equal(clip.duration, 1.2);
+  assert.equal(clip.duration, 1.25);
   assert.deepEqual(violations(plan), []);
-  assert.ok(clip.effects.every((effect) => effect.offset + effect.duration <= 1.2 + TOL));
+  assert.ok(clip.effects.every((effect) => effect.offset + effect.duration <= 1.25 + TOL));
 });
 
 test("a photo lasts 1 to 30 s on the grid of a tenth, and the duration becomes the user's", () => {
@@ -148,16 +141,15 @@ test("a photo lasts 1 to 30 s on the grid of a tenth, and the duration becomes t
 });
 
 test("the edges of a moment stay inside the video, off the other moments and at least a second apart", () => {
-  const moment = base.elements.find((element) => element.type === "video")!; // 4.6 to 7.4 of a 12 s video
+  const moment = base.elements.find((element) => element.type === "video")!; // 4.25 to 7.75 of a 12 s video
   const bounds = trimRange(planDocument.limits.elements[moment.id], moment)!;
   assert.deepEqual([bounds.start.min, bounds.end.max, bounds.minLength], [0, 12, 1]);
   const later = find(setMomentEdge(base, moment.id, "end", 9.04, bounds), moment.id);
-  assert.deepEqual([later.start, later.end, later.duration], [4.6, 9, 4.4]);
+  assert.deepEqual([later.start, later.end, later.duration], [4.25, 9, 4.75]);
   assert.equal(find(setMomentEdge(base, moment.id, "end", 99, bounds), moment.id).end, 12);
-  assert.equal(find(setMomentEdge(base, moment.id, "end", 4.7, bounds), moment.id).end, 5.6, "at least a second");
+  assert.equal(find(setMomentEdge(base, moment.id, "end", 4.7, bounds), moment.id).end, 5.25, "at least a second");
   assert.equal(find(setMomentEdge(base, moment.id, "start", -3, bounds), moment.id).start, 0);
-  assert.equal(find(setMomentEdge(base, moment.id, "start", 7.2, bounds), moment.id).start, 6.4);
-  assert.equal(setMomentEdge(base, moment.id, "start", 4.6, bounds), base);
+  assert.equal(find(setMomentEdge(base, moment.id, "start", 7.2, bounds), moment.id).start, 6.75);
   const photo = base.elements[0]!;
   assert.equal(setMomentEdge(base, photo.id, "start", 1, bounds), base);
   assert.deepEqual(violations(setMomentEdge(base, moment.id, "start", 5.3, bounds)), []);
@@ -265,25 +257,25 @@ const moment = (id: string, start: number, end: number, effects: Effect[] = [], 
 const timeline = (...elements: PlanElement[]): Plan => ({ ...base, elements, excluded: [], music: undefined });
 
 test("two touching moments of one video join into one clip with the first's id", () => {
-  const plan = timeline(moment("a", 0, 4), moment("b", 4, 10), moment("c", 10, 12, [effect("fx", "dissolve", 0, 1)], "trip/b.mp4"));
+  const plan = timeline(moment("a", 0, 4), moment("b", 4, 10), moment("c", 10, 12, [effect("fx", "fade_in", 0, 1)], "trip/b.mp4"));
   const merged = mergeElements(plan, "a");
   assert.deepEqual(merged.elements.map((element) => element.id), ["a", "c"]);
   const joined = find(merged, "a");
   assert.deepEqual([joined.start, joined.end, joined.duration], [0, 10, 10]);
   assert.deepEqual(merged.excluded, [{ source: "trip/a.mp4", start: 0, end: 10, reason: "user" }], "both halves are deleted for good");
-  assert.equal(find(merged, "c").effects[0]?.id, "fx", "the dissolve into the next clip stays where it was");
+  assert.equal(find(merged, "c").effects[0]?.id, "fx", "the fade in of the next clip stays where it was");
   assert.deepEqual(violations(merged), []);
 });
 
 test("what sat on the seam goes, the rest of the transitions stays, those of the second moved by the length of the first", () => {
   const plan = timeline(
     moment("a", 0, 4, [effect("in", "fade_in", 0, 0.5), effect("out", "fade_out", 3.5, 0.5), effect("dipA", "dip", 1, 0.5)]),
-    moment("b", 4, 10, [effect("dis", "dissolve", 0, 0.5), effect("inB", "fade_in", 0, 0.5), effect("dipB", "dip", 2, 0.5), effect("outB", "fade_out", 5, 1)]),
+    moment("b", 4, 10, [effect("inB", "fade_in", 0, 0.5), effect("dipB", "dip", 2, 0.5), effect("outB", "fade_out", 5, 1)]),
   );
   const joined = find(mergeElements(plan, "a"), "a");
   const kept = Object.fromEntries(joined.effects.map((entry) => [entry.id, entry.offset]));
   assert.deepEqual(kept, { in: 0, dipA: 1, dipB: 6, outB: 9 });
-  assert.equal(seamEffects(plan, "a"), 3, "the fade out of the first, the fade in and the dissolve of the second");
+  assert.equal(seamEffects(plan, "a"), 2, "the fade out of the first and the fade in of the second");
   assert.equal(seamEffects(timeline(moment("a", 0, 4), moment("b", 5, 9)), "a"), 0);
   assert.deepEqual(violations(mergeElements(plan, "a")), []);
 });

@@ -36,7 +36,7 @@ def plan(*elements, excluded=()):
     return EditPlan(OutputSpec(1920, 1080, 30.0), list(elements), excluded=tuple(excluded))
 
 
-LIBRARY = transition_library({"fade_in": 1.0, "fade_out": 3.0, "dissolve": 0.8, "dip": 0.8}, 0.2)
+LIBRARY = transition_library({"fade_in": 1.0, "fade_out": 3.0, "dip": 0.8}, 0.2)
 
 
 def statuses(catalog):
@@ -48,9 +48,16 @@ def statuses(catalog):
 def test_without_an_analysis_the_catalog_is_empty_but_has_the_library():
     catalog = build_catalog(None, None, [], LIBRARY)
     assert catalog["photos"] == [] and catalog["videos"] == [] and catalog["analysis"] is None
-    assert [item["type"] for item in catalog["transitions"]] == ["fade_in", "fade_out", "dissolve", "dip"]
+    assert [item["type"] for item in catalog["transitions"]] == ["fade_in", "fade_out", "dip"]
     assert {item["type"]: item["position"] for item in catalog["transitions"]} == {
-        "fade_in": "start", "fade_out": "end", "dissolve": "start", "dip": "anywhere"}
+        "fade_in": "start", "fade_out": "end", "dip": "anywhere"}
+
+
+def test_the_colours_of_ffmpeg_are_in_the_catalog_even_without_an_analysis():
+    colors = [{"name": "Navy", "hex": "#000080"}]
+    assert build_catalog(None, None, [], LIBRARY, colors)["colors"] == colors
+    assert build_catalog(document(), None, [], LIBRARY, colors)["colors"] == colors
+    assert build_catalog(None, None, [], LIBRARY)["colors"] == []
 
 
 def test_every_candidate_is_listed_with_what_it_is():
