@@ -787,7 +787,7 @@ assert data["plan"]["present"] and data["analysis"]["complete"], data
 assert data["job"]["exit"]["key"] == "done", data["job"]
 print("analysis and plan done:", data["analysis"]["files"])' || return 1
     editor_get "/api/projects/$project/plan" | json_check '
-assert data["plan"]["schema_version"] == 4 and data["limits"]["elements"]
+assert data["plan"]["schema_version"] == 5 and data["limits"]["elements"]
 print("plan with", len(data["plan"]["elements"]), "elements")' || return 1
     # the colours come from the FFmpeg of this image (`ffmpeg -colors`), not from the fallback of black and white
     editor_get "/api/projects/$project/catalog" | json_check '
