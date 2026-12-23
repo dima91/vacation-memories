@@ -380,14 +380,14 @@ other web page open in your browser can use it.
   reordering or a removal from the timeline, or turning the sound of a clip off, is not, by itself, recognized as an edit:
   for what must not come back use
   "Nascondi" or "Elimina".
-- **Editing the transitions.** A transition of the library (Transizioni tab: "Taglio netto", "Da nero", "A nero",
+- **Editing the transitions.** A transition of the library (Transizioni tab: "Da nero", "A nero",
   "Passaggio per il nero") is dragged onto a clip of the timeline; without a drag, the buttons of a selected
   clip put it at its start or end ("Da nero all'inizio", "A nero alla
   fine", "Passaggio per il nero qui", the last one at the playhead), and "Applica a tutto il video" of a library
   transition puts it wherever it makes sense ("from black" on the first clip, "to black" on
-  the last, the hard cut takes every fade away). A transition moves by dragging, also onto another clip, snapping to the
+  the last). A transition moves by dragging, also onto another clip, snapping to the
   nearest place it is allowed; it is resized with the two handles that appear when it is selected, the Detail sliders or
-  the arrow keys (0.1 s, Shift 1 s); Delete, "Rimuovi la transizione" or the hard cut dragged onto it remove it. A transition
+  the arrow keys (0.1 s, Shift 1 s); Delete or "Rimuovi la transizione" remove it. A transition
   never leaves its clip nor overlaps another effect of it, and lasts at least 0.2 s, so lengthening one never reaches the
   clip next to it nor changes the length of the video; a clip has one fade in and one fade out, so a new one replaces
   the one it finds there.

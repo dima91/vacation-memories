@@ -455,24 +455,23 @@ test("the Detail panel of a transition has its duration and start sliders, a rem
   assert.equal(all(parseHtml(render(detail(effectSelection(dip), { actions: readOnly }))), (node) => node.tag === "input").length, 0);
 });
 
-test("a transition of the library can be applied to the whole video; the hard cut is one of them, the dip has no place", () => {
-  for (const type of ["cut", "fade_in", "fade_out"] as const) {
+test("a transition of the library can be applied to the whole video; the dip has no place", () => {
+  for (const type of ["fade_in", "fade_out"] as const) {
     const root = auditHtml(render(detail({ kind: "library", type })), `library ${type}`);
     const apply = all(root, (node) => node.tag === "button" && accessibleName(node, root) === "Applica a tutto il video")[0]!;
     assert.ok(!("disabled" in apply.attrs), type);
   }
   const dipRoot = auditHtml(render(detail({ kind: "library", type: "dip" })), "library dip");
   assert.ok("disabled" in all(dipRoot, (node) => node.tag === "button" && accessibleName(node, dipRoot) === "Applica a tutto il video")[0]!.attrs);
-  assert.match(render(detail({ kind: "library", type: "cut" })), /Taglio netto/);
-  assert.doesNotMatch(render(detail({ kind: "library", type: "cut" }, { actions: readOnly })), /Applica a tutto il video/);
+  assert.doesNotMatch(render(detail({ kind: "library", type: "fade_in" }, { actions: readOnly })), /Applica a tutto il video/);
 });
 
-test("the Media panel lists the transitions in the order of the spec, the hard cut first, and every transition of the library can be dragged", () => {
+test("the Media panel lists the transitions in the order of the spec, and every transition of the library can be dragged", () => {
   const html = mediaTab("transitions");
   const root = auditHtml(html, "transitions tab");
   const items = all(root, (node) => node.tag === "button" && /library__item/.test(node.attrs.class ?? ""));
-  assert.deepEqual(items.map((node) => accessibleName(node, root)).map((name) => name.split(/\s{2,}|Durata|toglie/)[0]?.trim()), ["Taglio netto", "Da nero", "A nero", "Passaggio per il nero"]);
-  assert.equal(all(root, (node) => node.attrs.draggable === "true").length, 4);
+  assert.deepEqual(items.map((node) => accessibleName(node, root)).map((name) => name.split(/\s{2,}|Durata|toglie/)[0]?.trim()), ["Da nero", "A nero", "Passaggio per il nero"]);
+  assert.equal(all(root, (node) => node.attrs.draggable === "true").length, 3);
   assert.equal(all(parseHtml(mediaTab("transitions", readOnly)), (node) => node.attrs.draggable === "true").length, 0);
 });
 

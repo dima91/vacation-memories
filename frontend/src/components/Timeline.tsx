@@ -447,19 +447,7 @@ function EffectView({ effect, pps, selected, actions, onSelect }: EffectProps) {
         event.dataTransfer.setData(DRAG_TYPE, encodePayload({ kind: "effect", id: effect.id }));
         beginDrag({ kind: "effect", id: effect.id });
       }}
-      onDragEnd={() => endDrag()}
-      onDragOver={(event) => {
-        const drag = currentDrag();
-        if (drag?.kind === "transition" && drag.type === "cut" && !actions.readOnly) { event.preventDefault(); event.dataTransfer.dropEffect = "copy"; }
-      }}
-      onDrop={(event) => {
-        const drag = currentDrag();
-        if (drag?.kind !== "transition" || drag.type !== "cut" || actions.readOnly) return;
-        event.preventDefault();
-        event.stopPropagation();
-        endDrag();
-        actions.removeEffect(effect.id);
-      }}>
+      onDragEnd={() => endDrag()}>
       <button type="button" className={`clip__fx clip__fx--${effect.type}${selected ? " is-selected" : ""}`} aria-pressed={selected}
         aria-label={t("clip.effect", { effect: name, duration: format.seconds(effect.duration) })} title={`${name} · ${format.seconds(effect.duration)}`}
         onClick={onSelect} onKeyDown={arrows} onKeyUp={(event) => { if (event.key.startsWith("Arrow")) actions.seal(); }} onBlur={actions.seal}>

@@ -3,7 +3,7 @@
 // with the rules of the server: what the interface saves is what `plan_rules` accepts.
 import type { EffectType, Plan } from "../src/api/types";
 import {
-  addEffect, applyToVideo, defaultsOf, hardCutNear, moveEffect, placeEffect, removeEffect, setEffectDuration, setEffectEdge, setEffectStart,
+  addEffect, applyToVideo, defaultsOf, moveEffect, placeEffect, removeEffect, setEffectDuration, setEffectEdge, setEffectStart,
 } from "../src/lib/effectEdit";
 import { trimRange } from "../src/lib/limits";
 import {
@@ -105,9 +105,7 @@ export const scenarios: Record<string, () => Plan> = {
   "the dip with its slider": () => setEffectStart(base, dip.id, 1.1),
   "a fade-out as long as the clip lets it": () => setEffectDuration(base, last.effects.find((effect) => effect.type === "fade_out")!.id, 99),
   "shorten the fade out of the last clip": () => setEffectDuration(base, effectOf(14, "fade_out").id, 1.5),
-  "hard cut dropped on a clip": () => hardCutNear(base, base.elements[6]!.id, 0.3),
   "remove a fade out": () => removeEffect(base, effectOf(14, "fade_out").id),
-  "no fade at all": () => applyToVideo(base, "cut", defaults).plan,
   "from black and to black from the library": () => applyToVideo(applyToVideo(base, "fade_in", { ...defaults, fade_in: 1.5 }).plan, "fade_out", defaults).plan,
   "shorten a photo under its fade in": () => setPhotoDuration(base, base.elements[0]!.id, 1),
 

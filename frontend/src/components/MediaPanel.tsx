@@ -4,11 +4,10 @@
 // library are dragged onto the clips and the tracks onto the music lane, or put with the buttons (U6).
 import { useRef, useState, type DragEvent, type MouseEvent } from "react";
 import { urls } from "../api/client";
-import type { Catalog, CatalogItem, CatalogVideo, PlanDocument, Waveform } from "../api/types";
+import type { Catalog, CatalogItem, CatalogVideo, EffectType, PlanDocument, Waveform } from "../api/types";
 import { useI18n, type MessageKey } from "../i18n";
 import { discardKey, groupPhotos, isBelowThreshold, type PhotoGroupId } from "../lib/catalog";
 import { DRAG_TYPE, beginDrag, encodePayload, endDrag, type DragPayload } from "../lib/dnd";
-import type { LibraryKind } from "../lib/effectEdit";
 import { clock } from "../lib/format";
 import { trimRange } from "../lib/limits";
 import { countDeleted } from "../lib/musicEdit";
@@ -299,23 +298,15 @@ function MomentBar({ video, document: doc, selection, actions, onSelect }: { vid
 
 // --- transitions and music ---
 
-interface LibraryEntry {
-  type: LibraryKind;
-  meta: string;
-}
-
-/** The order of section 11: the hard cut, from black, to black, and the dip. */
-const LIBRARY_ORDER: readonly LibraryKind[] = ["cut", "fade_in", "fade_out", "dip"];
+/** The order of section 11: from black, to black, and the dip. */
+const LIBRARY_ORDER: readonly EffectType[] = ["fade_in", "fade_out", "dip"];
 
 function TransitionsTab({ library, selection, actions, onSelect }: { library: Catalog["transitions"]; selection: Selection; actions: EditActions; onSelect: (s: Selection) => void }) {
   const { t, format } = useI18n();
-  const entries = ([
-    { type: "cut", meta: t("transitions.where.cut") },
-    ...library.map((item): LibraryEntry => ({
-      type: item.type,
-      meta: `${t("transitions.defaultDuration", { time: format.seconds(item.default_seconds) })} · ${t(`transitions.where.${item.position}` as MessageKey)}`,
-    })),
-  ] satisfies LibraryEntry[]).sort((a, b) => LIBRARY_ORDER.indexOf(a.type) - LIBRARY_ORDER.indexOf(b.type));
+  const entries = library.map((item) => ({
+    type: item.type,
+    meta: `${t("transitions.defaultDuration", { time: format.seconds(item.default_seconds) })} · ${t(`transitions.where.${item.position}` as MessageKey)}`,
+  })).sort((a, b) => LIBRARY_ORDER.indexOf(a.type) - LIBRARY_ORDER.indexOf(b.type));
   return (
     <>
       <p className="toolbar__text">{t("transitions.intro")}</p>

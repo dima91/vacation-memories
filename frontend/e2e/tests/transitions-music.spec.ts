@@ -75,17 +75,6 @@ test("a transition of the library is dragged onto a clip", async ({ page, reques
   await expect(effectButtons(page).filter({ hasText: "Da nero" })).toHaveCount(planned + 1); // the planner's too
 });
 
-test("the hard cut dragged onto a fade takes it away, and undo brings it back", async ({ page, request }) => {
-  await openEditor(page);
-  await page.getByRole("tab", { name: /^Transizioni/ }).click();
-  const fade = page.locator(".clip").nth(0).locator(".clip__fx--fade_in");
-  const box = (await fade.boundingBox())!;
-  await dragTo(page, page.locator("ul.library li[draggable='true']").filter({ hasText: "Taglio netto" }), box.x + box.width / 2, box.y + box.height / 2);
-  await expect.poll(async () => effectsOf(await server(request), 0).some((effect) => effect.type === "fade_in")).toBe(false);
-  await page.keyboard.press("Control+z");
-  await expect.poll(async () => effectsOf(await server(request), 0).some((effect) => effect.type === "fade_in")).toBe(true);
-});
-
 test("a transition dragged to another clip moves there", async ({ page, request }) => {
   const index = middlePhoto(state().plan.elements);
   await openEditor(page);
@@ -162,15 +151,8 @@ test("Delete removes the selected transition and the notice brings it back", asy
 });
 
 test("a transition of the library is applied to the whole video with its button", async ({ page, request }) => {
-  const fades = async () => (await server(request)).elements.flatMap((element) => element.effects).filter((effect) => effect.type !== "dip");
   await openEditor(page);
   await page.getByRole("tab", { name: /^Transizioni/ }).click();
-  await page.locator("ul.library").getByRole("button", { name: /^Taglio netto/ }).click();
-  await page.getByRole("button", { name: "Applica a tutto il video" }).click();
-  await expect.poll(async () => (await fades()).length).toBe(0);
-  await page.keyboard.press("Control+z");
-  await expect.poll(async () => (await fades()).length).toBeGreaterThan(0);
-
   await page.locator("ul.library").getByRole("button", { name: /^A nero/ }).click();
   await page.getByRole("button", { name: "Applica a tutto il video" }).click();
   const last = (await server(request)).elements.length - 1;

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { EffectType, Plan } from "../src/api/types";
 import {
-  FALLBACK_DEFAULTS, PLACEMENTS, addEffect, applyToVideo, boundsOf, defaultsOf, hardCutNear, locate, moveEffect, nextEffectId,
+  FALLBACK_DEFAULTS, PLACEMENTS, addEffect, applyToVideo, boundsOf, defaultsOf, locate, moveEffect, nextEffectId,
   placeEffect, removeEffect, roomFor, setEffectDuration, setEffectEdge, setEffectStart, type Placement,
 } from "../src/lib/effectEdit";
 import { setPhotoDuration } from "../src/lib/planEdit";
@@ -153,15 +153,6 @@ test("removing an effect takes it away and nothing else", () => {
   assert.equal(removeEffect(base, "unknown"), base);
 });
 
-test("hard cut dropped on a clip removes the fade at its nearest edge, and does nothing without one", () => {
-  let plan = addEffect(photos(4, 4), "p0", "fade_in", { duration: 0.8 })!;
-  plan = addEffect(plan, "p0", "fade_out", { duration: 0.8 })!;
-  assert.deepEqual(effectsOf(hardCutNear(plan, "p0", 1), "p0").map((effect) => effect.type), ["fade_out"], "the first half is the start");
-  assert.deepEqual(effectsOf(hardCutNear(plan, "p0", 3), "p0").map((effect) => effect.type), ["fade_in"], "the second half is the end");
-  assert.equal(hardCutNear(plan, "p1", 1), plan);
-  assert.equal(hardCutNear(plan, "nothing", 1), plan);
-});
-
 test("an effect moved onto another clip keeps its id and its length, and the origin becomes the user's", () => {
   const plan = placeEffect(photos(4, 4, 4), "p0", "fade_out_end", { ...defaults, fade_out: 1 })!;
   const moved = moveEffect(plan, "fx-1", "p2", 2)!;
@@ -272,14 +263,6 @@ test("a fade longer than the clip is shortened to it, and the edit stays valid",
   assert.equal(done.applied, 1);
   assert.equal(done.plan.elements[0]!.effects[0]!.duration, 1.2);
   assert.deepEqual(violations(done.plan), []);
-});
-
-test("hard cut on the whole video takes away every fade and keeps the dips", () => {
-  const cut = applyToVideo(base, "cut", defaults);
-  assert.ok(cut.applied >= 3);
-  assert.ok(cut.plan.elements.every((clip) => clip.effects.every((effect) => effect.type === "dip")));
-  assert.deepEqual(cut.plan.elements.flatMap((clip) => clip.effects), base.elements.flatMap((clip) => clip.effects).filter((effect) => effect.type === "dip"));
-  assert.equal(applyToVideo(cut.plan, "cut", defaults).plan, cut.plan);
 });
 
 test("a dip has no place on the whole video, and an empty plan has nothing to apply to", () => {

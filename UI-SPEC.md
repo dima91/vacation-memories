@@ -225,8 +225,8 @@ Fonts: Bricolage Grotesque (titles), IBM Plex Sans (text), IBM Plex Mono (number
 - **Deleting** a moment also removes it from the timeline (it goes into `excluded`, so the planner never chooses it again). A deleted moment is **not listed any more**, not even dimmed: there is no "Restore deleted moments" (only Undo, right after). Hidden **photos** keep their "Hidden" group and "Restore".
 
 **Transitions** (library)
-- Hard cut (removes the fades), From black, To black; default durations from the single configuration (today 1 s and 3 s), plus Dip to black (D1, D16).
-- They are **dropped on a clip** in the timeline (section 12). Click alternatives: selecting a clip shows the buttons "From black at the start", "To black at the end"; selecting a library transition, the "Apply…" button puts it wherever it makes sense (From black on the first clip, To black on the last, Hard cut removes all the fades).
+- From black, To black; default durations from the single configuration (today 1 s and 3 s), plus Dip to black (D1, D16).
+- They are **dropped on a clip** in the timeline (section 12). Click alternatives: selecting a clip shows the buttons "From black at the start", "To black at the end"; selecting a library transition, the "Apply…" button puts it wherever it makes sense (From black on the first clip, To black on the last).
 
 **Music**
 - The tracks of the music root with their duration and the "In the video · N" mark. They are **dragged** onto the music lane. "Restore deleted", "Add tracks" (chooses files of the music root).
@@ -248,8 +248,8 @@ Fonts: Bricolage Grotesque (titles), IBM Plex Sans (text), IBM Plex Mono (number
 - They **move by dragging**, also onto another clip (the position is recomputed in the nearest allowed free space); arrows ±0.1 s.
 - With the transition selected two **handles** appear (start and end), and in the Detail panel the "Duration" and "Starts at" sliders.
 - If a clip gets shorter the transition shrinks by itself; below 0.2 s it is removed, with the "Element removed · Undo" notice.
-- Removal: "Remove transition" button, Delete key, or dragging "Hard cut" onto it.
-- **Clarifications (U6)**: a clip has one `fade_in` and one `fade_out`, so putting one where another of its kind is replaces it (D16: the `fade_out` of A and the `fade_in` of B do not touch each other); the Hard cut dropped on the first half of a clip removes its `fade_in`, on the second half its `fade_out`; a click alternative for the `dip` ("Dip to black here") puts it at the playhead when it is on the clip, in the middle otherwise; the library lists "Hard cut" first, and "Apply" has nothing to do for the `dip`.
+- Removal: "Remove transition" button, or Delete key; a hard cut is simply a boundary with no fade, so there is no library item for it.
+- **Clarifications (U6)**: a clip has one `fade_in` and one `fade_out`, so putting one where another of its kind is replaces it (D16: the `fade_out` of A and the `fade_in` of B do not touch each other); a click alternative for the `dip` ("Dip to black here") puts it at the playhead when it is on the clip, in the middle otherwise; "Apply" has nothing to do for the `dip`.
 
 **"Video audio" lane**
 - Under every video clip, the waveform of its source between the clip's `start` and `end` (silence where the sound of the video is over). The heard stretch is drawn in color, with its fades as ramps; the rest is dimmed. Photos have nothing. A video without an audio stream says "No sound" and has no controls. While the waveform loads, or if it fails, the heard stretch is still drawn and the controls work.
@@ -383,7 +383,7 @@ All approved as proposed, except D7 (React and TypeScript instead of Preact + ht
 - **No cross-dissolve.** The `dissolve` effect is removed. What remains are `fade_in`, `fade_out` and `dip`, each inside one clip. Clips never overlap, so the duration of the video is the sum of its clips (D2 no longer applies) and a transition never changes it. The 25% limit of D3 has no object: the limits are the free space of the clip. `transition_max_fraction` is kept in the configuration, ignored, so existing files load.
 - **Schema 5.** A v1–v4 dissolve of `d` seconds becomes a `fade_out` at the end of the clip before and a `fade_in` at the start of the clip, `d/2` each, with the `origin` of the dissolve, shortened to the free space of each clip and dropped below 0.2 s. The migrated video is longer; the plan's duration and timestamps are computed again and a warning says so once.
 - **The planner** writes hard cuts between clips; the first clip keeps its fade in, the last its fade out, and around the Closing the previous clip gets a `fade_out` and the first Closing clip a `fade_in`, `closing_dissolve_seconds / 2` each.
-- **Interface.** The library lists Hard cut, From black, To black and Dip. The Hard cut dropped on a clip removes its `fade_in` (first half) or `fade_out` (second half); applied to the whole video it removes every fade.
+- **Interface.** The library lists From black, To black and Dip. A fade is removed with its button, the Delete key or Undo; there is no "Hard cut" item in the library.
 
 ## 17. Changes to SPEC.md and CLAUDE.md
 

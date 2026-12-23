@@ -3,10 +3,10 @@
 // transition, a library transition, a track or a part of the music (U6). Without a selection it summarizes the whole video.
 import { useEffect, useId, useRef, useState, type MutableRefObject, type ReactNode } from "react";
 import { urls } from "../api/client";
-import type { Catalog, CatalogItem, CatalogVideo, JobInfo, Plan, PlanDocument, PlanElement, Progress, ProjectState, Score, StatusResponse, Waveform } from "../api/types";
+import type { Catalog, CatalogItem, CatalogVideo, EffectType, JobInfo, Plan, PlanDocument, PlanElement, Progress, ProjectState, Score, StatusResponse, Waveform } from "../api/types";
 import { exitText, useI18n, type MessageKey, type Translator } from "../i18n";
 import { discardKey, similarTo } from "../lib/catalog";
-import { PLACEMENTS, boundsOf, placeEffect, defaultsOf, type LibraryKind, type Placement } from "../lib/effectEdit";
+import { PLACEMENTS, boundsOf, placeEffect, defaultsOf, type Placement } from "../lib/effectEdit";
 import { clock } from "../lib/format";
 import { useSettled } from "../lib/useSettled";
 import { durationRange, effectBounds, largestWindow, trimRange } from "../lib/limits";
@@ -438,16 +438,16 @@ function VideoActions({ props, video }: { props: DetailProps; video: CatalogVide
   );
 }
 
-function LibraryDetail({ props, type }: { props: DetailProps; type: LibraryKind }) {
+function LibraryDetail({ props, type }: { props: DetailProps; type: EffectType }) {
   const { t, format } = useI18n();
-  const item = type === "cut" ? undefined : props.catalog.transitions.find((entry) => entry.type === type);
+  const item = props.catalog.transitions.find((entry) => entry.type === type);
   const { actions } = props;
   return (
     <>
       <Head kind={t("detail.kind.transition")} title={t(`transition.${type}` as MessageKey)} subtitle={t("detail.library")} />
       <div className={`swatch swatch--${type}`} aria-hidden="true" />
       <Section title={t("detail.info")}>
-        <Facts rows={type === "cut" ? [[t("detail.field.where"), t("transitions.where.cut")]] : [
+        <Facts rows={[
           [t("detail.field.defaultDuration"), item ? format.seconds(item.default_seconds) : null],
           [t("detail.field.minDuration"), item ? format.seconds(item.min_seconds) : null],
           [t("detail.field.where"), item ? t(`transitions.where.${item.position}` as MessageKey) : null],

@@ -18,7 +18,7 @@ import { gestureStart } from "../lib/history";
 import type { DragPayload } from "../lib/dnd";
 import { freeStretches, momentAround } from "../lib/drag";
 import {
-  addEffect, applyToVideo, defaultsOf, hardCutNear, locate, moveEffect, nextEffectId, placeEffect, removeEffect, setEffectDuration,
+  addEffect, applyToVideo, defaultsOf, locate, moveEffect, nextEffectId, placeEffect, removeEffect, setEffectDuration,
   setEffectEdge, setEffectStart,
 } from "../lib/effectEdit";
 import { durationRange, trimRange } from "../lib/limits";
@@ -444,7 +444,6 @@ export function Workspace({ project, initial, catalog, incomplete, onSaved, onJo
           showEffect(apply(() => next, undefined, true) ?? plan, payload.id);
           return;
         }
-        if (payload.type === "cut") { apply((current) => hardCutNear(current, elementId, at, minimum()), undefined, true); return; }
         const type = payload.type;
         const wanted = defaults()[type];
         const next = addEffect(plan, elementId, type, { duration: wanted, offset: at - wanted / 2, minimum: minimum() });

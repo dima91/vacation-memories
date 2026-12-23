@@ -16,6 +16,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
   schema 5 plan.**
 - The planner writes hard cuts between clips; around the Closing it writes a fade out and a fade in.
 - The `transition_max_fraction` setting is still accepted but ignored.
+- Editor: the "Hard cut" item is gone from the transitions library; a fade is removed with its button, the Delete key or
+  Undo.
 
 ## [0.3.0] - 2026-12-21
 

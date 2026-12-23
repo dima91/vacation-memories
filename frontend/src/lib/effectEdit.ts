@@ -15,9 +15,6 @@ import { clamp } from "./timeline";
 export type Span = [number, number];
 const TOLERANCE = 1e-3;
 
-/** The library as the client knows it: the three effects the renderer makes, and the hard cut that removes the fades. */
-export type LibraryKind = EffectType | "cut";
-
 /** Seconds of a new transition by type: the library's defaults (the single configuration), with the specification's as a fallback. */
 export type Defaults = Record<EffectType, number>;
 export const FALLBACK_DEFAULTS: Defaults = { fade_in: 1, fade_out: 3, dip: 0.8 };
@@ -183,14 +180,6 @@ export function removeEffect(plan: Plan, id: string, minimum: number = MIN_EFFEC
   return conclude(withoutEffects(plan, new Set([id])), plan, minimum);
 }
 
-/** "Hard cut" dropped on a clip: the fade at the nearest edge goes, the fade in in the first half and the fade out in the second (nothing changes without one). */
-export function hardCutNear(plan: Plan, elementId: string, at: number, minimum: number = MIN_EFFECT_SECONDS): Plan {
-  const element = plan.elements.find((entry) => entry.id === elementId);
-  if (!element) return plan;
-  const fade = element.effects.find((effect) => effect.type === (at < element.duration / 2 ? "fade_in" : "fade_out"));
-  return fade ? removeEffect(plan, fade.id, minimum) : plan;
-}
-
 // --- moving and resizing ---------------------------------------------------------------------------------------------
 
 /**
@@ -289,14 +278,10 @@ export interface Applied {
 
 /**
  * A library transition put wherever it makes sense on the whole video: "from black" on the first clip, "to black"
- * on the last, "hard cut" taking away every fade. A dip has no such place and changes nothing.
+ * on the last. A dip has no such place and changes nothing.
  */
-export function applyToVideo(plan: Plan, kind: LibraryKind, defaults: Defaults, minimum: number = MIN_EFFECT_SECONDS): Applied {
+export function applyToVideo(plan: Plan, kind: EffectType, defaults: Defaults, minimum: number = MIN_EFFECT_SECONDS): Applied {
   const count = plan.elements.length;
-  if (kind === "cut") {
-    const fades = new Set(plan.elements.flatMap((element) => element.effects.filter((effect) => effect.type !== "dip").map((effect) => effect.id)));
-    return { plan: fades.size === 0 ? plan : conclude(withoutEffects(plan, fades), plan, minimum), applied: fades.size, skipped: 0 };
-  }
   if (kind === "dip" || count === 0) return { plan, applied: 0, skipped: 0 };
   const targets = kind === "fade_in" ? [0] : [count - 1];
   let current = plan;

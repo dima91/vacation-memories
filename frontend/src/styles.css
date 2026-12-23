@@ -365,7 +365,6 @@ input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--accent);
 .handle[aria-disabled="true"] { cursor: default; opacity: 0.4; pointer-events: none; }
 .library__row { display: flex; align-items: center; gap: 6px; }
 .library__row .library__item { flex: 1; min-width: 0; }
-.library__swatch--cut, .swatch--cut { background: linear-gradient(90deg, var(--blue) 50%, var(--accent) 50%); }
 
 /* --- preview and export (U7) --- */
 
