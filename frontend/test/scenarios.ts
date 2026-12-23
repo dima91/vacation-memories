@@ -1,7 +1,7 @@
 // Plans as the editor produces them after a sequence of edits, on the plan of the shared fixture. `scenarios.test.ts`
 // checks them against `tests/fixtures/editor/edited_plans.json`, and `tests/test_editor_edits.py` checks the same file
 // with the rules of the server: what the interface saves is what `plan_rules` accepts.
-import type { Plan } from "../src/api/types";
+import type { EffectType, Plan } from "../src/api/types";
 import {
   addEffect, applyToVideo, defaultsOf, hardCutNear, moveEffect, placeEffect, removeEffect, setEffectDuration, setEffectEdge, setEffectStart,
 } from "../src/lib/effectEdit";
@@ -31,7 +31,7 @@ const trackFile = base.music!.tracks[0]!.file;
 const trackLength = waveform.duration;
 const shiftBounds = (plan: Plan) => offsetBounds(plan.music!, total);
 const dip = base.elements.flatMap((element) => element.effects).find((effect) => effect.type === "dip")!;
-const dissolveOf = (index: number) => base.elements[index]!.effects.find((effect) => effect.type === "dissolve")!;
+const effectOf = (index: number, type: EffectType) => base.elements[index]!.effects.find((effect) => effect.type === type)!;
 
 function randomWalk(): Plan {
   let state = 2024;
@@ -93,23 +93,23 @@ export const scenarios: Record<string, () => Plan> = {
   // transitions
   "from black on a clip in the middle": () => placeEffect(base, base.elements[3]!.id, "fade_in_start", defaults)!,
   "a longer fade-in on the first clip replaces the planner's": () => placeEffect(base, base.elements[0]!.id, "fade_in_start", { ...defaults, fade_in: 2 })!,
-  "to black on a clip in the middle, which replaces the dissolve into the next clip": () => placeEffect(base, base.elements[4]!.id, "fade_out_end", defaults)!,
-  "a dissolve at the end of a clip is written in the next one": () => placeEffect(base, base.elements[2]!.id, "dissolve_end", { ...defaults, dissolve: 1.2 })!,
+  "to black on a clip in the middle": () => placeEffect(base, base.elements[4]!.id, "fade_out_end", defaults)!,
+  "a longer from black on a clip in the middle": () => placeEffect(base, base.elements[2]!.id, "fade_in_start", { ...defaults, fade_in: 1.2 })!,
   "a dip at a point of a photo": () => placeEffect(base, base.elements[5]!.id, "dip_here", defaults, 1.9)!,
-  "a dip dropped over a dissolve snaps after it": () => addEffect(base, base.elements[6]!.id, "dip", { duration: 0.6, offset: 0.1 })!,
-  "move a dissolve to the other boundary of its clip": () => moveEffect(base, dissolveOf(2).id, base.elements[2]!.id, 2.2)!,
+  "a dip dropped over the fade in snaps after it": () => addEffect(base, base.elements[0]!.id, "dip", { duration: 0.6, offset: 0.1 })!,
+  "move a fade in to another clip": () => moveEffect(base, effectOf(0, "fade_in").id, base.elements[2]!.id, 2.2)!,
   "move the dip to another clip": () => moveEffect(base, dip.id, base.elements[1]!.id, 1.2)!,
   "move the dip inside its clip": () => moveEffect(base, dip.id, base.elements.find((element) => element.effects.includes(dip))!.id, 0.4)!,
-  "lengthen a dissolve with the end handle": () => setEffectEdge(base, dissolveOf(3).id, "end", 1.4),
+  "lengthen the fade in with the end handle": () => setEffectEdge(base, effectOf(0, "fade_in").id, "end", 3),
   "move the start handle of the dip": () => setEffectEdge(base, dip.id, "start", 0.5),
   "the dip with its slider": () => setEffectStart(base, dip.id, 1.1),
   "a fade-out as long as the clip lets it": () => setEffectDuration(base, last.effects.find((effect) => effect.type === "fade_out")!.id, 99),
-  "remove a dissolve": () => removeEffect(base, dissolveOf(5).id),
+  "shorten the fade out of the last clip": () => setEffectDuration(base, effectOf(14, "fade_out").id, 1.5),
   "hard cut dropped on a clip": () => hardCutNear(base, base.elements[6]!.id, 0.3),
-  "a dissolve between all the clips": () => applyToVideo(base, "dissolve", defaults).plan,
-  "no dissolve at all": () => applyToVideo(base, "cut", defaults).plan,
+  "remove a fade out": () => removeEffect(base, effectOf(14, "fade_out").id),
+  "no fade at all": () => applyToVideo(base, "cut", defaults).plan,
   "from black and to black from the library": () => applyToVideo(applyToVideo(base, "fade_in", { ...defaults, fade_in: 1.5 }).plan, "fade_out", defaults).plan,
-  "shorten a clip under its dissolve": () => setPhotoDuration(base, base.elements[2]!.id, 1),
+  "shorten a photo under its fade in": () => setPhotoDuration(base, base.elements[0]!.id, 1),
 
   // music
   "mute the first part": () => setPartMuted(base, 0, 0, true),

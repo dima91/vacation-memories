@@ -81,9 +81,11 @@ function gesture(plan: Plan, steps: ((start: Plan) => Plan)[]) {
 }
 
 test("a trim dragged past the sound and back keeps the sound and the effects, and is one step", () => {
-  const moment = planDocument.plan.elements.find((element) => element.type === "video" && element.effects.length > 1)!;
-  const from = moment.start!;
-  const heard = enableSound(planDocument.plan, moment.id);
+  const found = planDocument.plan.elements.find((element) => element.type === "video" && element.effects.length > 0)!;
+  const moment = { ...found, start: Math.round(found.start! * 10) / 10, end: Math.round(found.start! * 10) / 10 + found.duration }; // on the grid of a tenth
+  const plan = { ...planDocument.plan, elements: planDocument.plan.elements.map((element) => (element.id === moment.id ? moment : element)) };
+  const from = moment.start;
+  const heard = enableSound(plan, moment.id);
   const trims = { start: { min: 0, max: moment.end! }, end: { min: 0, max: moment.end! }, minLength: 0.2 };
   const trim = (value: number) => (start: Plan) => setMomentEdge(start, moment.id, "start", value, trims, 0.2);
   const past = from + (moment.end! - from) - 0.3; // 0.3 s of sound are left, under the minimum

@@ -287,7 +287,7 @@ function EditSection({ props, element }: { props: DetailProps; element: PlanElem
 }
 
 const PLACEMENT_KEY: Record<Placement, MessageKey> = {
-  fade_in_start: "placement.fade_in_start", dissolve_start: "placement.dissolve_start", dissolve_end: "placement.dissolve_end",
+  fade_in_start: "placement.fade_in_start",
   fade_out_end: "placement.fade_out_end", dip_here: "placement.dip_here",
 };
 

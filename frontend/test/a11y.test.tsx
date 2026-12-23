@@ -126,7 +126,7 @@ const selections: [string, Selection][] = [
   ["a moment of the plan", { kind: "element", id: planDocument.plan.elements.find((element) => element.type === "video")!.id }],
   ["a candidate that is not in the plan", { kind: "candidate", id: catalog.photos.find((item) => item.status !== "selected")!.id }],
   ["a video", { kind: "video", media: catalog.videos[0]!.media }],
-  ["a transition of the library", { kind: "library", type: "dissolve" }],
+  ["a transition of the library", { kind: "library", type: "fade_in" }],
   ["a transition on a clip", (() => { const element = planDocument.plan.elements.find((entry) => entry.effects.length > 0)!; return { kind: "effect", element: element.id, id: element.effects[0]!.id } as Selection; })()],
   ["a track", { kind: "track", file: "brano.wav" }],
   ["a part of the music", { kind: "part", track: 0, part: 1 }],
@@ -149,7 +149,7 @@ test("the Detail panel collapses to its button", () => {
 
 test("the whole-timeline summary shows duration against the request, the counts and the preview state", () => {
   const html = render(detail(NO_SELECTION));
-  assert.match(html, /0:31 di 0:30/);
+  assert.match(html, /0:44 di 0:45/);
   assert.match(html, /Foto/);
   assert.match(html, /Non c&#x27;è ancora un&#x27;anteprima/);
   const withPreview = clone(projectPlanned);
@@ -171,7 +171,7 @@ test("the timeline: ruler as a slider, clips and parts as named buttons, legend 
   assert.ok(clips.length >= planDocument.plan.elements.length);
   assert.match(accessibleName(clips[0]!, root), /^Clip 1: foto, \d+,\d s/);
   assert.match(html, /F = foto · V = video/);
-  assert.match(html, /0:31 \/ 0:30/);
+  assert.match(html, /0:44 \/ 0:45/);
   assert.match(html, /Mostra tutta la musica/);
   assert.equal(all(root, (node) => node.tag === "button" && node.attrs["aria-pressed"] !== undefined && /Parte/.test(node.attrs["aria-label"] ?? "")).length, 2);
 });
@@ -376,7 +376,6 @@ test("the editor renders its panels on the plan of the server, saved, with its t
 
 const allEffects = planDocument.plan.elements.flatMap((element) => element.effects.map((effect) => ({ element, effect })));
 const dip = allEffects.find(({ effect }) => effect.type === "dip")!;
-const dissolve = allEffects.find(({ effect }) => effect.type === "dissolve")!;
 const fadeIn = allEffects.find(({ effect }) => effect.type === "fade_in")!;
 const fadeOut = allEffects.find(({ effect }) => effect.type === "fade_out")!;
 const effectSelection = ({ element, effect }: (typeof allEffects)[number]): Selection => ({ kind: "effect", element: element.id, id: effect.id });
@@ -432,13 +431,12 @@ test("the cut of the music is off where the playhead is not on a part, and in a 
   assert.ok("disabled" in (cutButton(at(5, readOnly))?.attrs ?? {}));
 });
 
-test("a clip offers the transitions without a drag, and the one that has no room is off", () => {
+test("a clip offers the transitions without a drag", () => {
   const root = auditHtml(render(detail({ kind: "element", id: planDocument.plan.elements[0]!.id })), "detail first clip");
-  const names = ["Da nero all'inizio", "Dissolvenza all'inizio", "Dissolvenza alla fine", "A nero alla fine", "Passaggio per il nero qui"];
+  const names = ["Da nero all'inizio", "A nero alla fine", "Passaggio per il nero qui"];
   for (const name of names) assert.ok(buttonNames(root).includes(name), name);
   const state = (name: string) => "disabled" in all(root, (node) => node.tag === "button" && accessibleName(node, root) === name)[0]!.attrs;
-  assert.ok(state("Dissolvenza all'inizio"), "the first clip has no clip before it");
-  assert.ok(!state("A nero alla fine") && !state("Passaggio per il nero qui"));
+  assert.ok(!state("Da nero all'inizio") && !state("A nero alla fine") && !state("Passaggio per il nero qui"));
   const readOnlyHtml = render(detail({ kind: "element", id: planDocument.plan.elements[0]!.id }, { actions: readOnly }));
   for (const name of names) assert.ok(!readOnlyHtml.includes(name), `${name} in a read-only plan`);
 });
@@ -450,15 +448,15 @@ test("the Detail panel of a transition has its duration and start sliders, a rem
   assert.ok(sliders.every((node) => !("disabled" in node.attrs)));
   assert.ok(buttonNames(root).includes("Rimuovi la transizione"));
   assert.match(render(detail(effectSelection(dip))), /frecce ±0,1 s per spostarla/);
-  const fixed = auditHtml(render(detail(effectSelection(dissolve))), "detail dissolve");
+  const fixed = auditHtml(render(detail(effectSelection(fadeIn))), "detail fade in");
   const [, start] = all(fixed, (node) => node.tag === "input" && node.attrs.type === "range");
-  assert.ok("disabled" in (start?.attrs ?? {}), "a dissolve begins at the start of its clip");
-  assert.match(render(detail(effectSelection(dissolve))), /per cambiarne la durata/);
+  assert.ok("disabled" in (start?.attrs ?? {}), "a fade in begins at the start of its clip");
+  assert.match(render(detail(effectSelection(fadeIn))), /per cambiarne la durata/);
   assert.equal(all(parseHtml(render(detail(effectSelection(dip), { actions: readOnly }))), (node) => node.tag === "input").length, 0);
 });
 
 test("a transition of the library can be applied to the whole video; the hard cut is one of them, the dip has no place", () => {
-  for (const type of ["cut", "dissolve", "fade_in", "fade_out"] as const) {
+  for (const type of ["cut", "fade_in", "fade_out"] as const) {
     const root = auditHtml(render(detail({ kind: "library", type })), `library ${type}`);
     const apply = all(root, (node) => node.tag === "button" && accessibleName(node, root) === "Applica a tutto il video")[0]!;
     assert.ok(!("disabled" in apply.attrs), type);
@@ -473,8 +471,8 @@ test("the Media panel lists the transitions in the order of the spec, the hard c
   const html = mediaTab("transitions");
   const root = auditHtml(html, "transitions tab");
   const items = all(root, (node) => node.tag === "button" && /library__item/.test(node.attrs.class ?? ""));
-  assert.deepEqual(items.map((node) => accessibleName(node, root)).map((name) => name.split(/\s{2,}|Durata|toglie/)[0]?.trim()), ["Taglio netto", "Dissolvenza", "Da nero", "A nero", "Passaggio per il nero"]);
-  assert.equal(all(root, (node) => node.attrs.draggable === "true").length, 5);
+  assert.deepEqual(items.map((node) => accessibleName(node, root)).map((name) => name.split(/\s{2,}|Durata|toglie/)[0]?.trim()), ["Taglio netto", "Da nero", "A nero", "Passaggio per il nero"]);
+  assert.equal(all(root, (node) => node.attrs.draggable === "true").length, 4);
   assert.equal(all(parseHtml(mediaTab("transitions", readOnly)), (node) => node.attrs.draggable === "true").length, 0);
 });
 

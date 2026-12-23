@@ -19,7 +19,7 @@ export const isTransitionDrag = (payload: DragPayload | null): payload is Extrac
 export const isMusicDrag = (payload: DragPayload | null): payload is Extract<DragPayload, { kind: "track" | "musicTrack" }> =>
   payload?.kind === "track" || payload?.kind === "musicTrack";
 
-const LIBRARY: readonly string[] = ["fade_in", "fade_out", "dissolve", "dip", "cut"];
+const LIBRARY: readonly string[] = ["fade_in", "fade_out", "dip", "cut"];
 
 export const DRAG_TYPE = "application/x-vacation-memories";
 

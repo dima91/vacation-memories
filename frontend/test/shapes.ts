@@ -58,7 +58,7 @@ export const obj = <T>(shape: Shape<T>): Spec => ({
 });
 
 const origin = oneOf("planner", "user");
-const effectType = oneOf("fade_in", "fade_out", "dissolve", "dip");
+const effectType = oneOf("fade_in", "fade_out", "dip");
 const limits = obj<Limits>({ min: num, max: num, step: num });
 const score = obj<Score>({ final: nullable(num), technical_score: num, narrative_score: nullable(num), components: nullable(rec(num)) });
 const coverage = obj<AiCoverage>({
@@ -80,7 +80,7 @@ const musicPart = obj<MusicPart>({ start: num, end: num, muted: bool, fade_in: n
 const musicTrack = obj<MusicTrack>({ file: str, parts: arr(musicPart) });
 const musicPlan = obj<MusicPlan>({ tracks: arr(musicTrack), offset: num });
 export const plan = obj<Plan>({
-  schema_version: oneOf(4), requested_duration: nullable(num), planned_duration: nullable(num),
+  schema_version: oneOf(5), requested_duration: nullable(num), planned_duration: nullable(num),
   output: obj({ width: num, height: num, fps: num }), assumed_tz: nullable(str), runtime: opt(any),
   elements: arr(planElement), excluded: arr(exclusion), music: opt(musicPlan),
 });
@@ -88,7 +88,7 @@ const effectRoom = obj<EffectRoom>({ type: effectType, windows: arr(tuple2) });
 const trim = obj<TrimLimits>({ start_min: num, end_max: nullable(num), min_length: num });
 const elementLimits = obj<ElementLimits>({
   kind: oneOf("photo", "video"), duration: nullable(limits), trim: nullable(trim), effects: rec(effectRoom),
-  available: obj({ fade_in: effectRoom, fade_out: effectRoom, dissolve: effectRoom, dip: effectRoom }),
+  available: obj({ fade_in: effectRoom, fade_out: effectRoom, dip: effectRoom }),
 });
 const planLimits = obj<PlanLimits>({
   min_effect_seconds: num, elements: rec(elementLimits), music: nullable(obj({ offset: limits, min_part: num })),

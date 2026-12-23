@@ -39,24 +39,27 @@ test("a transition put with the buttons of a clip is saved, owned by the user, a
   await saved(page);
 });
 
-test("a dissolve 'at the end' of a clip is written in the next clip, and replaces the planner's", async ({ page, request }) => {
+test("the fade out of a clip and the fade in of the next one are both its own: nothing crosses the seam", async ({ page, request }) => {
   const index = middlePhoto(state().plan.elements);
+  const lengths = state().plan.elements.map((element) => element.duration);
   await openEditor(page);
   await selectClip(page, index);
-  await page.getByRole("button", { name: "Dissolvenza alla fine" }).click();
-  await expect.poll(async () => (await server(request)).elements[index + 1]!.effects.find((effect) => effect.type === "dissolve")?.origin).toBe("user");
+  await page.getByRole("button", { name: "A nero alla fine" }).click();
+  await selectClip(page, index + 1);
+  await page.getByRole("button", { name: "Da nero all'inizio" }).click();
+  await expect.poll(async () => effectsOf(await server(request), index + 1).map((effect) => effect.type)).toEqual(["fade_in"]);
   const plan = await server(request);
-  expect(effectsOf(plan, index + 1).filter((effect) => effect.type === "dissolve")).toHaveLength(1);
-  expect(effectsOf(plan, index + 1).find((effect) => effect.type === "dissolve")).toMatchObject({ offset: 0, duration: 0.8 });
-  expect(effectsOf(plan, index).filter((effect) => effect.type === "dissolve").length, "the dissolve into this clip is not touched").toBe(
-    state().plan.elements[index]!.effects.filter((effect) => effect.type === "dissolve").length);
+  expect(effectsOf(plan, index).map((effect) => effect.type)).toEqual(["fade_out"]);
+  expect(effectsOf(plan, index)[0]).toMatchObject({ origin: "user", offset: lengths[index]! - effectsOf(plan, index)[0]!.duration });
+  expect(plan.elements.map((element) => element.duration), "the clips keep their lengths: the video is not shorter").toEqual(lengths);
 });
 
-test("the first clip has no dissolve at its start: the button is off", async ({ page }) => {
+test("the first clip has a fade in of the planner's, and the buttons can replace it", async ({ page }) => {
   await openEditor(page);
   await selectClip(page, 0);
-  await expect(page.getByRole("button", { name: "Dissolvenza all'inizio" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Da nero all'inizio" })).toBeEnabled();
   await expect(page.getByRole("button", { name: "A nero alla fine" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: /^Dissolvenza (all'inizio|alla fine)$/ })).toHaveCount(0);
 });
 
 test("a transition of the library is dragged onto a clip", async ({ page, request }) => {
@@ -68,29 +71,19 @@ test("a transition of the library is dragged onto a clip", async ({ page, reques
   await expect.poll(async () => effectsOf(await server(request), index).map((effect) => effect.type)).toContain("fade_in");
   const fade = effectsOf(await server(request), index).find((effect) => effect.type === "fade_in")!;
   expect(fade).toMatchObject({ offset: 0, origin: "user" });
-  await expect(effectButtons(page).filter({ hasText: "Da nero" })).toHaveCount(2); // the one of the first clip too
+  const planned = state().plan.elements.flatMap((element) => element.effects).filter((effect) => effect.type === "fade_in").length;
+  await expect(effectButtons(page).filter({ hasText: "Da nero" })).toHaveCount(planned + 1); // the planner's too
 });
 
-test("a dissolve dropped on the second half of a clip goes to the next clip", async ({ page, request }) => {
-  const index = middlePhoto(state().plan.elements);
+test("the hard cut dragged onto a fade takes it away, and undo brings it back", async ({ page, request }) => {
   await openEditor(page);
   await page.getByRole("tab", { name: /^Transizioni/ }).click();
-  const box = (await page.locator(".clip").nth(index).boundingBox())!;
-  await dragTo(page, page.locator("ul.library li[draggable='true']").filter({ hasText: "Dissolvenza" }), box.x + box.width * 0.85, box.y + box.height - 6);
-  await expect.poll(async () => effectsOf(await server(request), index + 1).find((effect) => effect.type === "dissolve")?.origin).toBe("user");
-});
-
-test("the hard cut dragged onto a dissolve takes it away, and undo brings it back", async ({ page, request }) => {
-  const index = state().plan.elements.findIndex((element, position) => position > 0 && element.effects.some((effect) => effect.type === "dissolve"));
-  test.skip(index < 0, "the plan has no dissolve");
-  await openEditor(page);
-  await page.getByRole("tab", { name: /^Transizioni/ }).click();
-  const dissolve = page.locator(".clip").nth(index).locator(".clip__fx--dissolve");
-  const box = (await dissolve.boundingBox())!;
+  const fade = page.locator(".clip").nth(0).locator(".clip__fx--fade_in");
+  const box = (await fade.boundingBox())!;
   await dragTo(page, page.locator("ul.library li[draggable='true']").filter({ hasText: "Taglio netto" }), box.x + box.width / 2, box.y + box.height / 2);
-  await expect.poll(async () => effectsOf(await server(request), index).some((effect) => effect.type === "dissolve")).toBe(false);
+  await expect.poll(async () => effectsOf(await server(request), 0).some((effect) => effect.type === "fade_in")).toBe(false);
   await page.keyboard.press("Control+z");
-  await expect.poll(async () => effectsOf(await server(request), index).some((effect) => effect.type === "dissolve")).toBe(true);
+  await expect.poll(async () => effectsOf(await server(request), 0).some((effect) => effect.type === "fade_in")).toBe(true);
 });
 
 test("a transition dragged to another clip moves there", async ({ page, request }) => {
@@ -98,7 +91,7 @@ test("a transition dragged to another clip moves there", async ({ page, request 
   await openEditor(page);
   await selectClip(page, index);
   await page.getByRole("button", { name: "Da nero all'inizio" }).click();
-  await expect.poll(async () => effectsOf(await server(request), index).map((effect) => effect.type)).toEqual(["fade_in"]); // the planner's dissolve is gone
+  await expect.poll(async () => effectsOf(await server(request), index).map((effect) => effect.type)).toEqual(["fade_in"]);
   const id = effectsOf(await server(request), index)[0]!.id;
   const target = (await page.locator(".clip").nth(index + 2).boundingBox())!;
   const fade = page.locator(".clip").nth(index).locator(".clip__fxwrap").filter({ has: page.locator(".clip__fx--fade_in") });
@@ -158,34 +151,31 @@ test("a dip is put at the playhead and moved with the Detail slider", async ({ p
 });
 
 test("Delete removes the selected transition and the notice brings it back", async ({ page, request }) => {
-  const index = state().plan.elements.findIndex((element, position) => position > 0 && element.effects.some((effect) => effect.type === "dissolve"));
-  test.skip(index < 0, "the plan has no dissolve");
   await openEditor(page);
-  await page.locator(".clip").nth(index).locator(".clip__fx--dissolve").click();
+  await page.locator(".clip").nth(0).locator(".clip__fx--fade_in").click();
   await page.keyboard.press("Delete");
-  await expect.poll(async () => effectsOf(await server(request), index).some((effect) => effect.type === "dissolve")).toBe(false);
+  await expect.poll(async () => effectsOf(await server(request), 0).some((effect) => effect.type === "fade_in")).toBe(false);
   const notice = page.getByRole("status").filter({ hasText: "Transizione rimossa" });
   await expect(notice).toBeVisible();
   await notice.getByRole("button", { name: "Annulla" }).click();
-  await expect.poll(async () => effectsOf(await server(request), index).some((effect) => effect.type === "dissolve")).toBe(true);
+  await expect.poll(async () => effectsOf(await server(request), 0).some((effect) => effect.type === "fade_in")).toBe(true);
 });
 
 test("a transition of the library is applied to the whole video with its button", async ({ page, request }) => {
+  const fades = async () => (await server(request)).elements.flatMap((element) => element.effects).filter((effect) => effect.type !== "dip");
   await openEditor(page);
   await page.getByRole("tab", { name: /^Transizioni/ }).click();
   await page.locator("ul.library").getByRole("button", { name: /^Taglio netto/ }).click();
   await page.getByRole("button", { name: "Applica a tutto il video" }).click();
-  await expect.poll(async () => (await server(request)).elements.flatMap((element) => element.effects).some((effect) => effect.type === "dissolve")).toBe(false);
-  expect((await server(request)).elements.flatMap((element) => element.effects).some((effect) => effect.type === "fade_in"), "only the dissolves go").toBe(true);
+  await expect.poll(async () => (await fades()).length).toBe(0);
   await page.keyboard.press("Control+z");
-  await expect.poll(async () => (await server(request)).elements.flatMap((element) => element.effects).some((effect) => effect.type === "dissolve")).toBe(true);
+  await expect.poll(async () => (await fades()).length).toBeGreaterThan(0);
 
-  await page.locator("ul.library").getByRole("button", { name: /^Dissolvenza/ }).click();
+  await page.locator("ul.library").getByRole("button", { name: /^A nero/ }).click();
   await page.getByRole("button", { name: "Applica a tutto il video" }).click();
-  await expect.poll(async () => (await server(request)).elements.slice(1).every((element) => element.effects.some((effect) => effect.type === "dissolve" && effect.origin === "user"))).toBe(true);
+  const last = (await server(request)).elements.length - 1;
+  await expect.poll(async () => effectsOf(await server(request), last).some((effect) => effect.type === "fade_out" && effect.origin === "user")).toBe(true);
 });
-
-// --- music ---
 
 test("a track is added to the video with the button of the Music tab, whole, and the plan keeps its file relative to the music root", async ({ page, request }) => {
   await openEditor(page);

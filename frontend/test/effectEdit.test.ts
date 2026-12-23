@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { EffectType, Plan } from "../src/api/types";
 import {
-  FALLBACK_DEFAULTS, PLACEMENTS, addEffect, applyToVideo, boundsOf, defaultsOf, hardCutNear, hostFor, locate, moveEffect, nextEffectId,
+  FALLBACK_DEFAULTS, PLACEMENTS, addEffect, applyToVideo, boundsOf, defaultsOf, hardCutNear, locate, moveEffect, nextEffectId,
   placeEffect, removeEffect, roomFor, setEffectDuration, setEffectEdge, setEffectStart, type Placement,
 } from "../src/lib/effectEdit";
 import { setPhotoDuration } from "../src/lib/planEdit";
@@ -23,14 +23,14 @@ function photos(...lengths: number[]): Plan {
 }
 
 test("the library defaults come from the catalog, with the specification's as a fallback", () => {
-  assert.deepEqual(defaults, { fade_in: 1, fade_out: 3, dissolve: 0.8, dip: 0.8 });
+  assert.deepEqual(defaults, { fade_in: 1, fade_out: 3, dip: 0.8 });
   assert.deepEqual(defaultsOf([]), FALLBACK_DEFAULTS);
 });
 
 test("the rooms agree with the server's: for the fixture plan, for every type and for every effect", () => {
   base.elements.forEach((clip, index) => {
     const limits = planDocument.limits.elements[clip.id]!;
-    for (const type of ["fade_in", "fade_out", "dissolve", "dip"] as const satisfies readonly EffectType[]) {
+    for (const type of ["fade_in", "fade_out", "dip"] as const satisfies readonly EffectType[]) {
       assert.deepEqual(roomFor(base.elements, index, type), limits.available[type].windows, `${clip.id}: where a ${type} could go`);
     }
     for (const effect of clip.effects) {
@@ -39,13 +39,10 @@ test("the rooms agree with the server's: for the fixture plan, for every type an
   });
 });
 
-test("a clip with nothing on it has its whole length for a fade or a dip, and a dissolve has the room of the shorter clip", () => {
+test("a clip with nothing on it has its whole length for a fade or a dip", () => {
   const plan = photos(4, 3, 5);
   assert.deepEqual(roomFor(plan.elements, 0, "fade_in"), [[0, 4]]);
   assert.deepEqual(roomFor(plan.elements, 0, "fade_out"), [[0, 4]]);
-  assert.deepEqual(roomFor(plan.elements, 0, "dissolve"), [], "the first clip has no clip before it");
-  assert.deepEqual(roomFor(plan.elements, 1, "dissolve"), [[0, 3]]);
-  assert.deepEqual(roomFor(plan.elements, 2, "dissolve"), [[0, 3]]);
   assert.deepEqual(roomFor(plan.elements, 1, "dip"), [[0, 3]]);
 });
 
@@ -65,17 +62,20 @@ test("a fade-out ends at the end of the clip", () => {
 test("an effect longer than the room is shortened to it, on the grid of a tenth", () => {
   const plan = addEffect(photos(1.25, 3), "p0", "fade_in", { duration: 3 })!;
   assert.equal(effectsOf(plan, "p0")[0]?.duration, 1.2);
-  const dissolve = addEffect(photos(2.5, 2.5), "p1", "dissolve", { duration: 5 })!;
-  assert.equal(effectsOf(dissolve, "p1")[0]?.duration, 2.5);
+  const whole = addEffect(photos(2.5, 2.5), "p1", "fade_in", { duration: 5 })!;
+  assert.equal(effectsOf(whole, "p1")[0]?.duration, 2.5);
 });
 
-test("a dissolve is written in the incoming clip, with offset 0, and needs a clip before it", () => {
-  const plan = photos(4, 3);
-  assert.equal(addEffect(plan, "p0", "dissolve", { duration: 0.8 }), null);
-  const next = addEffect(plan, "p1", "dissolve", { duration: 0.8 })!;
-  assert.deepEqual(effectsOf(next, "p1"), [{ id: "fx-1", type: "dissolve", offset: 0, duration: 0.8, origin: "user" }]);
-  assert.deepEqual(effectsOf(next, "p0"), []);
-  assert.deepEqual(violations(next), []);
+test("a transition at the seam of two clips never reaches the neighbour", () => {
+  const plan = addEffect(addEffect(photos(4, 3), "p0", "fade_out", { duration: 1 })!, "p1", "fade_in", { duration: 1 })!;
+  const longer = setEffectDuration(plan, "fx-1", 9);
+  assert.deepEqual(effectsOf(longer, "p0").map((effect) => [effect.type, effect.offset, effect.duration]), [["fade_out", 0, 4]], "as long as its own clip");
+  assert.deepEqual(effectsOf(longer, "p1"), effectsOf(plan, "p1"), "the next clip is as it was");
+  const grown = setEffectEdge(plan, "fx-2", "end", 9);
+  assert.deepEqual(effectsOf(grown, "p0"), effectsOf(plan, "p0"), "the previous clip is as it was");
+  assert.equal(effectsOf(grown, "p1")[0]?.duration, 3);
+  assert.equal(grown.elements.reduce((sum, clip) => sum + clip.duration, 0), plan.elements.reduce((sum, clip) => sum + clip.duration, 0), "the video is as long as it was");
+  assert.deepEqual(violations(grown), []);
 });
 
 test("a dip goes where it is asked, inside a free stretch, and in the middle by default", () => {
@@ -104,16 +104,14 @@ test("an effect never overlaps another one of the clip: with no room left the pl
   assert.equal(addEffect(dip, "p0", "fade_in", { duration: 1 }) === null, false, "a fade-in takes the place of the one there");
 });
 
-test("a transition put where another one is replaces it: a boundary has one", () => {
-  let plan = addEffect(photos(4, 4, 4), "p1", "dissolve", { duration: 0.8 })!;
+test("a transition put where another one of its kind is replaces it, and the seam may have a fade out and a fade in", () => {
+  let plan = addEffect(photos(4, 4, 4), "p1", "fade_in", { duration: 0.8 })!;
   plan = addEffect(plan, "p1", "fade_in", { duration: 1 })!;
-  assert.deepEqual(effectsOf(plan, "p1").map((effect) => effect.type), ["fade_in"], "from black replaces the dissolve at the same edge");
+  assert.deepEqual(effectsOf(plan, "p1").map((effect) => [effect.type, effect.duration]), [["fade_in", 1]], "a clip has one fade in");
   plan = addEffect(plan, "p0", "fade_out", { duration: 1 })!;
-  plan = addEffect(plan, "p1", "dissolve", { duration: 0.8 })!;
-  assert.deepEqual(effectsOf(plan, "p0"), [], "a dissolve into a clip takes the fade-out of the one before");
-  assert.deepEqual(effectsOf(plan, "p1").map((effect) => effect.type), ["dissolve"]);
-  const closing = addEffect(plan, "p0", "fade_out", { duration: 1 })!;
-  assert.deepEqual(effectsOf(closing, "p1"), [], "a fade-out takes the dissolve into the next clip");
+  assert.deepEqual(effectsOf(plan, "p1").map((effect) => effect.type), ["fade_in"], "the fade out of the clip before does not touch it");
+  const closing = addEffect(plan, "p0", "fade_out", { duration: 2 })!;
+  assert.deepEqual(effectsOf(closing, "p0").map((effect) => [effect.type, effect.duration]), [["fade_out", 2]]);
   assert.deepEqual(violations(closing), []);
 });
 
@@ -133,26 +131,13 @@ test("ids are the planner's pattern, one after the highest", () => {
   assert.equal(next, `fx-${highest + 1}`);
 });
 
-test("a dissolve dropped on the second half of a clip goes to the next clip (D4); on the last clip it has nowhere to go", () => {
-  const plan = photos(4, 4, 4);
-  assert.equal(hostFor(plan, "dissolve", "p0", 1), "p0");
-  assert.equal(hostFor(plan, "dissolve", "p0", 3), "p1");
-  assert.equal(hostFor(plan, "dissolve", "p2", 3), null);
-  assert.equal(hostFor(plan, "fade_out", "p0", 0.1), "p0");
-  assert.equal(hostFor(plan, "fade_in", "p0", 3.9), "p0");
-});
-
 test("the click alternatives put each transition where it belongs", () => {
   const plan = photos(4, 4, 4);
   const at = (placement: Placement, id: string) => placeEffect(plan, id, placement, defaults)!;
   assert.deepEqual(effectsOf(at("fade_in_start", "p0"), "p0").map((effect) => [effect.type, effect.offset, effect.duration]), [["fade_in", 0, 1]]);
   assert.deepEqual(effectsOf(at("fade_out_end", "p2"), "p2").map((effect) => [effect.type, effect.offset, effect.duration]), [["fade_out", 1, 3]]);
-  assert.deepEqual(effectsOf(at("dissolve_start", "p1"), "p1").map((effect) => [effect.type, effect.offset]), [["dissolve", 0]]);
-  assert.deepEqual(effectsOf(at("dissolve_end", "p0"), "p1").map((effect) => effect.type), ["dissolve"], "'at the end' of a clip is written in the next one");
   assert.deepEqual(effectsOf(at("dip_here", "p1"), "p1").map((effect) => [effect.type, effect.offset]), [["dip", 1.6]]);
-  assert.equal(placeEffect(plan, "p0", "dissolve_start", defaults), null, "the first clip has no dissolve at its start");
-  assert.equal(placeEffect(plan, "p2", "dissolve_end", defaults), null, "the last clip has no dissolve at its end");
-  assert.equal(PLACEMENTS.length, 5);
+  assert.equal(PLACEMENTS.length, 3);
 });
 
 test("a dip 'here' goes at the point asked, the playhead", () => {
@@ -161,19 +146,20 @@ test("a dip 'here' goes at the point asked, the playhead", () => {
 });
 
 test("removing an effect takes it away and nothing else", () => {
-  const dissolve = base.elements[1]!.effects[0]!;
-  const plan = removeEffect(base, dissolve.id);
-  assert.deepEqual(effectsOf(plan, base.elements[1]!.id), []);
+  const fade = base.elements[0]!.effects[0]!;
+  const plan = removeEffect(base, fade.id);
+  assert.deepEqual(effectsOf(plan, base.elements[0]!.id), []);
   assert.equal(plan.elements.length, base.elements.length);
   assert.equal(removeEffect(base, "unknown"), base);
 });
 
-test("hard cut dropped on a clip removes the dissolve at the nearest boundary, and does nothing without one", () => {
-  const plan = addEffect(photos(4, 4, 4), "p1", "dissolve", { duration: 0.8 })!;
-  assert.deepEqual(effectsOf(hardCutNear(plan, "p1", 1), "p1"), []);
-  assert.deepEqual(effectsOf(hardCutNear(plan, "p0", 3), "p1"), [], "the second half of a clip is the boundary with the next");
-  assert.equal(hardCutNear(plan, "p1", 3), plan, "the boundary with the third clip has none");
-  assert.equal(hardCutNear(plan, "p2", 1), plan);
+test("hard cut dropped on a clip removes the fade at its nearest edge, and does nothing without one", () => {
+  let plan = addEffect(photos(4, 4), "p0", "fade_in", { duration: 0.8 })!;
+  plan = addEffect(plan, "p0", "fade_out", { duration: 0.8 })!;
+  assert.deepEqual(effectsOf(hardCutNear(plan, "p0", 1), "p0").map((effect) => effect.type), ["fade_out"], "the first half is the start");
+  assert.deepEqual(effectsOf(hardCutNear(plan, "p0", 3), "p0").map((effect) => effect.type), ["fade_in"], "the second half is the end");
+  assert.equal(hardCutNear(plan, "p1", 1), plan);
+  assert.equal(hardCutNear(plan, "nothing", 1), plan);
 });
 
 test("an effect moved onto another clip keeps its id and its length, and the origin becomes the user's", () => {
@@ -195,15 +181,16 @@ test("a dip moved inside its clip snaps to the nearest free place and keeps insi
 });
 
 test("an effect dropped where it already is does not change the plan (and keeps its origin)", () => {
-  const dissolve = base.elements[1]!.effects[0]!;
-  assert.equal(moveEffect(base, dissolve.id, base.elements[1]!.id, 0.2), base);
-  assert.equal(base.elements[1]!.effects[0]!.origin, "planner");
+  const fade = base.elements[0]!.effects[0]!;
+  assert.equal(moveEffect(base, fade.id, base.elements[0]!.id, 0.2), base);
+  assert.equal(base.elements[0]!.effects[0]!.origin, "planner");
 });
 
 test("an effect with no room where it is dropped is not moved", () => {
-  const plan = photos(4, 4);
-  const moved = placeEffect(plan, "p1", "dissolve_start", defaults)!;
-  assert.equal(moveEffect(moved, "fx-1", "p0", 1), null, "the first clip cannot hold a dissolve");
+  const full = addEffect(addEffect(photos(0.4, 4), "p0", "fade_in", { duration: 0.2 })!, "p0", "fade_out", { duration: 0.2 })!;
+  assert.equal(addEffect(full, "p0", "dip", { duration: 0.2 }), null, "nothing is left of the clip");
+  const moved = moveEffect(addEffect(photos(4, 0.15), "p0", "dip", { duration: 1 })!, "fx-1", "p1", 0.1);
+  assert.equal(moved, null, "the clip is shorter than the minimum");
 });
 
 test("the handles: the end of a fade-in grows into the free space and stops at the clip, the start of a fade-out the same", () => {
@@ -248,33 +235,31 @@ test("the sliders: 'starts at' moves a dip only, 'duration' changes any effect u
 });
 
 test("the same value changes nothing, and does not make a planner's effect the user's", () => {
-  const dissolve = base.elements[1]!.effects[0]!;
-  assert.equal(setEffectDuration(base, dissolve.id, dissolve.duration), base);
-  const edited = setEffectDuration(base, dissolve.id, 0.9);
-  assert.equal(locate(edited, dissolve.id)?.effect.origin, "user");
-  assert.equal(locate(edited, dissolve.id)?.effect.duration, 0.9);
+  const fade = base.elements[0]!.effects[0]!;
+  assert.equal(setEffectDuration(base, fade.id, fade.duration), base);
+  const edited = setEffectDuration(base, fade.id, 0.9);
+  assert.equal(locate(edited, fade.id)?.effect.origin, "user");
+  assert.equal(locate(edited, fade.id)?.effect.duration, 0.9);
 });
 
-test("a dissolve is bounded by the shorter of its two clips", () => {
-  const plan = addEffect(photos(2, 5), "p1", "dissolve", { duration: 0.8 })!;
-  assert.equal(locate(setEffectDuration(plan, "fx-1", 4), "fx-1")?.effect.duration, 2);
-  assert.deepEqual(boundsOf(plan, "fx-1"), { start: 0, end: 2 });
+test("an effect is bounded by its own clip", () => {
+  const plan = addEffect(photos(2, 5), "p1", "fade_in", { duration: 0.8 })!;
+  assert.equal(locate(setEffectDuration(plan, "fx-1", 9), "fx-1")?.effect.duration, 5);
+  assert.deepEqual(boundsOf(plan, "fx-1"), { start: 0, end: 5 });
   assert.equal(boundsOf(plan, "nothing"), null);
 });
 
-test("shortening a clip under its dissolve shrinks the dissolve, and the edit stays valid", () => {
-  const plan = addEffect(photos(4, 4), "p1", "dissolve", { duration: 2 })!;
-  const shorter = setPhotoDuration(plan, "p0", 1.2);
+test("shortening a clip shrinks its fade, and the one of the clip before is left alone", () => {
+  let plan = addEffect(photos(4, 4), "p1", "fade_in", { duration: 3 })!;
+  plan = addEffect(plan, "p0", "fade_out", { duration: 2 })!;
+  const shorter = setPhotoDuration(plan, "p1", 1.2);
   assert.equal(locate(shorter, "fx-1")?.effect.duration, 1.2);
+  assert.deepEqual(effectsOf(shorter, "p0"), effectsOf(plan, "p0"));
   assert.deepEqual(violations(shorter), []);
 });
 
-test("to the whole video: a dissolve between every pair of clips, a fade-in on the first, a fade-out on the last", () => {
+test("to the whole video: a fade-in on the first clip, a fade-out on the last", () => {
   const plan = photos(4, 4, 4, 4);
-  const dissolves = applyToVideo(plan, "dissolve", defaults);
-  assert.deepEqual([dissolves.applied, dissolves.skipped], [3, 0]);
-  assert.deepEqual(dissolves.plan.elements.map((clip) => clip.effects.map((effect) => effect.type)), [[], ["dissolve"], ["dissolve"], ["dissolve"]]);
-  assert.deepEqual(violations(dissolves.plan), []);
   const opening = applyToVideo(plan, "fade_in", defaults);
   assert.deepEqual(opening.plan.elements.map((clip) => clip.effects.map((effect) => effect.type)), [["fade_in"], [], [], []]);
   const closing = applyToVideo(plan, "fade_out", defaults);
@@ -282,22 +267,18 @@ test("to the whole video: a dissolve between every pair of clips, a fade-in on t
   assert.equal(closing.plan.elements[3]!.effects[0]!.duration, 3);
 });
 
-test("applying a dissolve everywhere replaces the planner's, skips the clips with no room and says how many", () => {
-  const plan = photos(4, 1.2, 4);
-  const done = applyToVideo(plan, "dissolve", { ...defaults, dissolve: 3 });
-  assert.equal(done.applied + done.skipped, 2);
+test("a fade longer than the clip is shortened to it, and the edit stays valid", () => {
+  const done = applyToVideo(photos(1.2, 4), "fade_in", { ...defaults, fade_in: 3 });
+  assert.equal(done.applied, 1);
+  assert.equal(done.plan.elements[0]!.effects[0]!.duration, 1.2);
   assert.deepEqual(violations(done.plan), []);
-  const planner = applyToVideo(base, "dissolve", defaults);
-  assert.ok(planner.plan.elements.slice(1).every((clip) => clip.effects.every((effect) => effect.type !== "dissolve" || effect.origin === "user")));
-  assert.deepEqual(violations(planner.plan), []);
 });
 
-test("hard cut on the whole video takes away every dissolve and nothing else", () => {
+test("hard cut on the whole video takes away every fade and keeps the dips", () => {
   const cut = applyToVideo(base, "cut", defaults);
-  assert.ok(cut.applied > 5);
-  assert.ok(cut.plan.elements.every((clip) => clip.effects.every((effect) => effect.type !== "dissolve")));
-  const kept = base.elements.flatMap((clip) => clip.effects).filter((effect) => effect.type !== "dissolve");
-  assert.deepEqual(cut.plan.elements.flatMap((clip) => clip.effects), kept);
+  assert.ok(cut.applied >= 3);
+  assert.ok(cut.plan.elements.every((clip) => clip.effects.every((effect) => effect.type === "dip")));
+  assert.deepEqual(cut.plan.elements.flatMap((clip) => clip.effects), base.elements.flatMap((clip) => clip.effects).filter((effect) => effect.type === "dip"));
   assert.equal(applyToVideo(cut.plan, "cut", defaults).plan, cut.plan);
 });
 
@@ -310,13 +291,13 @@ test("a random walk of transition edits never leaves the rules", () => {
   let state = 77;
   const random = (size: number) => { state = (state * 1103515245 + 12345) % 2147483648; return state % size; };
   let plan = clone(base);
-  const kinds = ["fade_in", "fade_out", "dissolve", "dip"] as const;
+  const kinds = ["fade_in", "fade_out", "dip"] as const;
   for (let step = 0; step < 400; step += 1) {
     const clip = plan.elements[random(plan.elements.length)]!;
     const all = plan.elements.flatMap((entry) => entry.effects);
     const effect = all[random(Math.max(all.length, 1))];
     switch (random(7)) {
-      case 0: plan = addEffect(plan, clip.id, kinds[random(4)]!, { duration: 0.2 + random(30) / 10, offset: random(60) / 10 }) ?? plan; break;
+      case 0: plan = addEffect(plan, clip.id, kinds[random(3)]!, { duration: 0.2 + random(30) / 10, offset: random(60) / 10 }) ?? plan; break;
       case 1: if (effect) plan = removeEffect(plan, effect.id); break;
       case 2: if (effect) plan = moveEffect(plan, effect.id, clip.id, random(50) / 10) ?? plan; break;
       case 3: if (effect) plan = setEffectEdge(plan, effect.id, random(2) ? "start" : "end", random(60) / 10); break;

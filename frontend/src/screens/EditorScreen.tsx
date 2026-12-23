@@ -18,7 +18,7 @@ import { gestureStart } from "../lib/history";
 import type { DragPayload } from "../lib/dnd";
 import { freeStretches, momentAround } from "../lib/drag";
 import {
-  addEffect, applyToVideo, defaultsOf, hardCutNear, hostFor, locate, moveEffect, nextEffectId, placeEffect, removeEffect, setEffectDuration,
+  addEffect, applyToVideo, defaultsOf, hardCutNear, locate, moveEffect, nextEffectId, placeEffect, removeEffect, setEffectDuration,
   setEffectEdge, setEffectStart,
 } from "../lib/effectEdit";
 import { durationRange, trimRange } from "../lib/limits";
@@ -446,9 +446,8 @@ export function Workspace({ project, initial, catalog, incomplete, onSaved, onJo
         }
         if (payload.type === "cut") { apply((current) => hardCutNear(current, elementId, at, minimum()), undefined, true); return; }
         const type = payload.type;
-        const host = hostFor(plan, type, elementId, at);
         const wanted = defaults()[type];
-        const next = host ? addEffect(plan, host, type, { duration: wanted, offset: at - wanted / 2, minimum: minimum() }) : null;
+        const next = addEffect(plan, elementId, type, { duration: wanted, offset: at - wanted / 2, minimum: minimum() });
         if (!next) { notify(t("notice.noRoomEffect"), false); return; }
         const id = nextEffectId(plan);
         showEffect(apply(() => next, undefined, true), id);

@@ -160,7 +160,7 @@ export interface AiStatus {
 // --- the plan ---
 
 export type Origin = "planner" | "user";
-export type EffectType = "fade_in" | "fade_out" | "dissolve" | "dip";
+export type EffectType = "fade_in" | "fade_out" | "dip";
 export type ElementType = "photo" | "video";
 
 export interface Effect {
@@ -237,7 +237,7 @@ export interface ClipAudio {
 }
 
 export interface Plan {
-  schema_version: 4;
+  schema_version: 5;
   requested_duration: number | null;
   planned_duration: number | null;
   output: { width: number; height: number; fps: number };

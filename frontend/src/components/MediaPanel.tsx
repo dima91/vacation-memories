@@ -304,8 +304,8 @@ interface LibraryEntry {
   meta: string;
 }
 
-/** The order of section 11: the hard cut, the dissolve, from black, to black, and the dip. */
-const LIBRARY_ORDER: readonly LibraryKind[] = ["cut", "dissolve", "fade_in", "fade_out", "dip"];
+/** The order of section 11: the hard cut, from black, to black, and the dip. */
+const LIBRARY_ORDER: readonly LibraryKind[] = ["cut", "fade_in", "fade_out", "dip"];
 
 function TransitionsTab({ library, selection, actions, onSelect }: { library: Catalog["transitions"]; selection: Selection; actions: EditActions; onSelect: (s: Selection) => void }) {
   const { t, format } = useI18n();

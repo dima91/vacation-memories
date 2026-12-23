@@ -473,7 +473,7 @@ function EffectView({ effect, pps, selected, actions, onSelect }: EffectProps) {
 function EffectHandles({ effect, room, minimum, pps, actions }: { effect: Effect; room: { start: number; end: number }; minimum: number; pps: number; actions: EditActions }) {
   const { t, format } = useI18n();
   const end = effect.offset + effect.duration;
-  const startFixed = effect.type === "fade_in" || effect.type === "dissolve";
+  const startFixed = effect.type === "fade_in";
   const endFixed = effect.type === "fade_out";
   const at = (value: number) => format.seconds(value);
   return (

@@ -1,5 +1,5 @@
 // Before the tests: the editor answers, the project of the synthetic vacation exists and has a plan. The plan is made again
-// by the real job (analysis without AI, 30 seconds), and kept as the baseline every test starts from.
+// by the real job (analysis without AI, 45 seconds), and kept as the baseline every test starts from.
 import { request } from "@playwright/test";
 import { writeFileSync } from "node:fs";
 import { BASE_URL } from "./playwright.config";
@@ -34,7 +34,7 @@ export default async function globalSetup(): Promise<void> {
   }
   const { id: project } = await send("POST", "/projects", { folder: FOLDER }) as { id: string };
   await idle(project);
-  await send("PUT", `/projects/${project}/settings`, { duration: "0:30", ai: false });
+  await send("PUT", `/projects/${project}/settings`, { duration: "0:45", ai: false });
   await send("POST", `/projects/${project}/jobs`, { type: "plan", ai: false });
   const finished = await idle(project);
   if (finished?.state !== "done") throw new Error(`the analysis did not finish: ${JSON.stringify(finished)}`);

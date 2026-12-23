@@ -217,7 +217,6 @@ input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--accent);
 .library__swatch { width: 32px; height: 24px; }
 .library__swatch--fade_in, .swatch--fade_in { background: linear-gradient(90deg, #000, var(--blue)); }
 .library__swatch--fade_out, .swatch--fade_out { background: linear-gradient(90deg, var(--blue), #000); }
-.library__swatch--dissolve, .swatch--dissolve { background: linear-gradient(90deg, var(--blue), var(--accent)); }
 .library__swatch--dip, .swatch--dip { background: linear-gradient(90deg, var(--blue), #000, var(--blue)); }
 .swatch { height: 96px; margin: 12px 0; }
 

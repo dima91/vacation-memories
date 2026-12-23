@@ -3,7 +3,7 @@
 // inside them with the bounds the server sent, and the server checks again on every save (section 4).
 //
 // What an edit changes in the transitions is settled here only as far as it must for the plan to stay saveable: an
-// effect that no longer fits its clip is shortened or removed, the dissolve of a clip that has no clip before it goes.
+// effect that no longer fits its clip is shortened or removed. Effects never leave their clip (D16).
 // A clip carries its sound, which a trim or a merge fits to it (`soundEdit.ts`).
 import type { CatalogItem, Effect, EffectType, Exclusion, Plan, PlanElement } from "../api/types";
 import { STEP, snap } from "./drag";
@@ -155,42 +155,14 @@ function place(effect: Effect, length: number, taken: readonly Span[], minimum: 
 const sameSeconds = (a: number | undefined, b: number | undefined): boolean => a !== undefined && b !== undefined && Math.abs(a - b) < 1e-6;
 
 /**
- * After an edit of `previous` that gave `plan`: what the transitions need to stay valid and no more (a plan that is already
- * valid comes back as it is).
- * - a dissolve needs a clip before it and fits the free space of both clips; one the planner wrote whose clips changed
- *   becomes the user's (the planner's 25% limit belongs to the clips it chose);
- * - fades and dips stay inside their clip and do not overlap the dissolves or each other;
- * - an effect that is left shorter than the minimum is removed.
+ * After an edit: what the transitions need to stay valid and no more (a plan that is already valid comes back as it is).
+ * Fades and dips stay inside their clip and do not overlap each other; an effect that is left shorter than the minimum is removed.
  */
-export function settle(plan: Plan, previous: Plan, minimum: number = MIN_EFFECT_SECONDS): Plan {
-  const was = new Map(previous.elements.map((element, index) => [element.id, { duration: element.duration, before: previous.elements[index - 1] }]));
+export function settle(plan: Plan, minimum: number = MIN_EFFECT_SECONDS): Plan {
   const resolved = new Map<string, Effect | null>();
-  const dissolves: number[] = plan.elements.map(() => 0);
 
-  plan.elements.forEach((element, index) => {
-    const dissolve = element.effects.find((effect) => effect.type === "dissolve");
-    if (!dissolve) return;
-    const before = plan.elements[index - 1];
-    if (!before) { resolved.set(dissolve.id, null); return; }
-    const room = round6(Math.min(element.duration, before.duration - (dissolves[index - 1] ?? 0)));
-    const fits = dissolve.duration <= room + TOLERANCE;
-    const duration = fits ? dissolve.duration : room;
-    if (!fits && duration < minimum - TOLERANCE) { resolved.set(dissolve.id, null); return; }
-    const old = was.get(element.id);
-    const sameClips = old !== undefined && old.before?.id === before.id && sameSeconds(old.duration, element.duration)
-      && sameSeconds(old.before?.duration, before.duration);
-    const origin = dissolve.origin === "planner" && (!sameClips || !fits) ? "user" : dissolve.origin;
-    dissolves[index] = duration;
-    const unchanged = duration === dissolve.duration && origin === dissolve.origin && dissolve.offset === 0;
-    resolved.set(dissolve.id, unchanged ? dissolve : { ...dissolve, offset: 0, duration, origin });
-  });
-
-  plan.elements.forEach((element, index) => {
+  plan.elements.forEach((element) => {
     const taken: Span[] = [];
-    const own = dissolves[index] ?? 0;
-    if (own > 0) taken.push([0, own]);
-    const next = dissolves[index + 1] ?? 0;
-    if (next > 0) taken.push([Math.max(0, element.duration - next), element.duration]);
     for (const kind of ["fade_in", "fade_out", "dip"] as const satisfies readonly EffectType[]) {
       for (const effect of element.effects.filter((entry) => entry.type === kind)) {
         const placed = place(effect, element.duration, taken, minimum);
@@ -229,8 +201,8 @@ export function lostEffects(before: Plan, after: Plan): number {
 const SOUND_MIN_SECONDS = 0.5;
 
 /** The end of every edit: the transitions settled, and the destination times (the server's) dropped until it computes them again. */
-export function conclude(plan: Plan, previous: Plan, minimum: number): Plan {
-  const settled = settle(plan, previous, minimum);
+export function conclude(plan: Plan, _previous: Plan, minimum: number): Plan {
+  const settled = settle(plan, minimum);
   return { ...settled, elements: settled.elements.map(({ timestamp: _server, ...element }) => element) };
 }
 
@@ -273,19 +245,19 @@ export function mergeableWith(plan: Plan, id: string): PlanElement | null {
   return Math.abs(first.end - second.start) <= TOLERANCE ? second : null;
 }
 
-/** The transitions a merge takes off the seam: the fade out of the first, the fade in and the dissolve of the second. */
+/** The transitions a merge takes off the seam: the fade out of the first and the fade in of the second. */
 export function seamEffects(plan: Plan, id: string): number {
   const second = mergeableWith(plan, id);
   const first = plan.elements.find((element) => element.id === id);
   if (!first || !second) return 0;
   return first.effects.filter((effect) => effect.type === "fade_out").length
-    + second.effects.filter((effect) => effect.type === "fade_in" || effect.type === "dissolve").length;
+    + second.effects.filter((effect) => effect.type === "fade_in").length;
 }
 
 /**
  * Joins a moment to the next one when their edges touch: one clip, with the first's id, from the start of the first to the end of
  * the second. The two moments are gone for good: their stretch goes into `excluded`, so they are not listed again and the planner
- * does not pick them again (a clip of the plan may lie over an exclusion; the rules do not look at it). The seam is no longer an edge, so what sat on it goes: the fade out of the first, and the fade in and the dissolve of
+ * does not pick them again (a clip of the plan may lie over an exclusion; the rules do not look at it). The seam is no longer an edge, so what sat on it goes: the fade out of the first and the fade in of
  * the second. The rest stays, the second's transitions moved by the length of the first.
  */
 export function mergeElements(plan: Plan, id: string, minimum = MIN_EFFECT_SECONDS): Plan {
