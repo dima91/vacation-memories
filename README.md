@@ -914,13 +914,13 @@ The GitHub Actions workflow `.github/workflows/ci.yml` runs the same commands as
 
 | When | What runs |
 | --- | --- |
-| push to `main`, `develop`, `release/**`; every pull request; tags `v*` | build of `dev` and `ui-dev`, `pytest`, `npm run check` and `npm test` |
+| push to `main`, `develop`, `release/**`; every pull request; tags `v*` | build of the test images, then `scripts/test-all.sh --skip-docker`: `pytest`, `npm run check`, `npm test` and the browser tests (Playwright) |
 | pull requests; tags `v*` | also `scripts/test-docker.sh` |
 | tags `v*`, after both of the above pass | publishes the `runtime` image on Docker Hub (`publish-image` job) |
 | tags `v*`, after the image | builds the launcher and creates the GitHub release with it (`release` job) |
 
 On a tag `vX.Y.Z` the workflow also checks that `X.Y.Z` is the `__version__` of the package. The tests with the real
-model (`-m ollama`) do not run in CI: they are skipped there because no Ollama is reachable.
+model (`-m ollama`) do not run in CI: `scripts/test-all.sh` runs them only with `--with-ollama`, which needs the model in the Docker volume.
 
 **Releasing.** The `publish-image` job builds the `runtime` target and pushes `<IMAGE_NAME>:X.Y.Z`, plus
 `<IMAGE_NAME>:X.Y`, `:X`, `:latest` and `:sha-<commit>` unless the version is a pre-release (`X.Y.Z-rc1`). Both jobs call
