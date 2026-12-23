@@ -207,6 +207,20 @@ class TestEffectChecks:
     def one(self, *effects, duration=5.0):
         return plan_of(photo(duration, *effects))
 
+    def coloured(self, color):
+        return self.one(replace(effect("fade_in", 0.0, 1.0), color=color))
+
+    def test_a_colour_ffmpeg_does_not_know_is_a_violation_with_its_place(self):
+        [violation] = check_plan(self.coloured("Notacolour"), RULES, color_names={"navy", "white"})
+        assert violation.path == "elements[0].effects[0].color" and "'Notacolour'" in violation.message
+
+    def test_a_colour_name_is_compared_without_regard_to_case(self):
+        assert check_plan(self.coloured("NaVy"), RULES, color_names={"navy"}) == []
+
+    def test_a_hex_colour_always_passes_and_names_are_not_checked_without_the_list(self):
+        assert check_plan(self.coloured("#1a2b3c"), RULES, color_names={"navy"}) == []
+        assert check_plan(self.coloured("Notacolour"), RULES) == []
+
     @pytest.mark.parametrize("kind", ["fade_in", "fade_out", "dip"])
     def test_a_good_effect_passes(self, kind):
         offset = {"fade_in": 0.0, "fade_out": 4.0, "dip": 2.0}[kind]

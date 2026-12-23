@@ -22,7 +22,7 @@ Limits, with the decisions of section 16:
   it; a stretch of the user lasts at least `AUDIO_MIN_RANGE_SECONDS`.
 """
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 
 from vacation_memories.planning.edit_plan import (
@@ -297,11 +297,13 @@ def check_plan(
     *,
     media_durations: Mapping[str, float] | None = None,
     track_durations: Mapping[str, float] | None = None,
+    color_names: Collection[str] | None = None,
 ) -> list[Violation]:
     """Every rule the plan breaks, with its place; an empty list means the plan respects the limits.
 
     `media_durations` and `track_durations` (by source and by music file) are optional: a bound that
-    needs a length that is not known is not checked.
+    needs a length that is not known is not checked. `color_names` are the lowercase colour names FFmpeg
+    knows; without them a name is not checked (`#RRGGBB` always passes).
     """
     violations: list[Violation] = []
     elements = plan.elements
@@ -312,7 +314,7 @@ def check_plan(
             _check_photo(element, where, violations)
         else:
             _check_moment(elements, index, where, media_durations.get(element.source), violations)
-        _check_effects(element, where, rules, violations)
+        _check_effects(element, where, rules, color_names, violations)
         _check_sound(element, where, violations)
     if plan.music is not None:
         _check_music(plan, rules, track_durations or {}, violations)
@@ -355,10 +357,15 @@ def _check_moment(
             ))
 
 
-def _check_effects(element: PlanElement, where: str, rules: TransitionRules, violations: list[Violation]) -> None:
+def _check_effects(
+    element: PlanElement, where: str, rules: TransitionRules, color_names: Collection[str] | None,
+    violations: list[Violation],
+) -> None:
     length = element.duration
     for number, effect in enumerate(element.effects):
         here = f"{where}.effects[{number}]"
+        if color_names is not None and not effect.color.startswith("#") and effect.color.lower() not in color_names:
+            violations.append(Violation(f"{here}.color", f"{effect.color!r} is not a colour FFmpeg knows"))
         if effect.offset < -TOLERANCE or effect.end > length + TOLERANCE:
             violations.append(Violation(here, f"the {effect.type} does not fit in the clip, which lasts {length:g} s"))
             continue

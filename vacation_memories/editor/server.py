@@ -328,7 +328,8 @@ class EditorApp:
             except PlanError as error:
                 raise bad_request("invalid_plan", str(error), field=plan_error_field(str(error))) from None
             violations = check_plan(plan, self.rules, media_durations=self._media_durations(project),
-                                    track_durations=self._track_durations(plan))
+                                    track_durations=self._track_durations(plan),
+                                    color_names={color["name"].lower() for color in self._ffmpeg_colors()})
             if violations:
                 first = violations[0]
                 raise bad_request("invalid_plan", str(first), field=first.path,
@@ -342,6 +343,11 @@ class EditorApp:
 
     # --- catalog and media ---
 
+    def _ffmpeg_colors(self) -> list[dict]:
+        if self._colors is None:
+            self._colors = ffmpeg_colors(self.runner)
+        return self._colors
+
     def catalog(self, project: Project) -> dict:
         document = self._document(project)
         try:
@@ -352,9 +358,7 @@ class EditorApp:
         defaults = {FADE_IN: settings.fade_in_seconds, FADE_OUT: settings.fade_out_seconds,
                     DIP: self.rules.default_seconds}
         library = transition_library(defaults, self.rules.min_seconds)
-        if self._colors is None:
-            self._colors = ffmpeg_colors(self.runner)
-        catalog = build_catalog(document, plan, music_tracks(self.projects.music_root), library, self._colors)
+        catalog = build_catalog(document, plan, music_tracks(self.projects.music_root), library, self._ffmpeg_colors())
         catalog["revision"] = None if plan is None else revision_of(project.plan_path.read_bytes())
         return catalog
 

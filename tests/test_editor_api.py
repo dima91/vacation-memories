@@ -203,6 +203,31 @@ class TestSavingThePlan:
         _, _, after = editor.client.get(f"/api/projects/{trip}/plan")
         assert after["revision"] == current["revision"]  # nothing was written
 
+    def dip_of_colour(self, current, color):
+        effects = [{"id": "fx-colour", "type": "dip", "offset": 1.0, "duration": 0.5, "origin": "user",
+                    "color": color}]
+        return self.modified(current["plan"], duration=4.0, duration_origin="user", effects=effects)
+
+    def test_a_colour_ffmpeg_knows_is_saved_in_any_case_and_as_hex(self, editor, trip):
+        for color in ("navy", "Navy", "#1a2b3c"):
+            _, _, current = editor.client.get(f"/api/projects/{trip}/plan")
+            plan, photo = self.dip_of_colour(current, color)
+            status, _, saved = editor.client.put(f"/api/projects/{trip}/plan", plan,
+                                                 {"If-Match": current["revision"]})
+            assert status == 200, saved
+            element = next(item for item in saved["plan"]["elements"] if item["id"] == photo["id"])
+            assert element["effects"][0]["color"] == color
+
+    def test_a_colour_ffmpeg_does_not_know_is_refused_with_the_path_of_the_field(self, editor, trip):
+        _, _, current = editor.client.get(f"/api/projects/{trip}/plan")
+        plan, photo = self.dip_of_colour(current, "notacolour")
+        index = [element["id"] for element in plan["elements"]].index(photo["id"])
+        status, _, error = editor.client.put(f"/api/projects/{trip}/plan", plan, {"If-Match": current["revision"]})
+        assert status == 400 and error["error"]["code"] == "invalid_plan"
+        assert error["error"]["field"] == f"elements[{index}].effects[0].color"
+        _, _, after = editor.client.get(f"/api/projects/{trip}/plan")
+        assert after["revision"] == current["revision"]
+
     def test_the_sound_of_a_clip_is_saved_and_must_stay_inside_it(self, editor, trip):
         _, _, current = editor.client.get(f"/api/projects/{trip}/plan")
         plan = json.loads(json.dumps(current["plan"]))
