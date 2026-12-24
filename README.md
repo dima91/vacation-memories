@@ -514,7 +514,7 @@ To build it yourself instead, use `scripts/build.sh` (the same script the CI run
 `dev` profile of `compose.yaml`:
 
 ```sh
-scripts/build.sh yourname v0.3.0                  # image yourname/vacation-memories + dist/vacation-memories-0.3.0-linux-x86_64
+scripts/build.sh yourname v0.4.0                  # image yourname/vacation-memories + dist/vacation-memories-0.4.0-linux-x86_64
 docker login && scripts/build.sh yourname v0.3.0 --push   # also push every image tag
 scripts/build.sh yourname develop --skip-launcher        # only the image, tagged :develop
 scripts/build.sh --clean-by-ns yourname                  # remove the local yourname/vacation-memories:* tags (asks first)
@@ -774,7 +774,7 @@ The image carries its version in the label `org.opencontainers.image.version` an
 `doctor` prints it with the FFmpeg version. Set it at build time:
 
 ```sh
-APP_VERSION=0.3.0 docker compose build app      # or APP_VERSION in .env
+APP_VERSION=0.4.0 docker compose build app      # or APP_VERSION in .env
 docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.version"}}' vacation-memories:local
 ```
 
