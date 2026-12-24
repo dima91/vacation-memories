@@ -432,6 +432,8 @@ export const it = {
   "timeline.showAllMusic": "Mostra tutta la musica",
   "timeline.hideExtraMusic": "Mostra solo la musica del video",
   "timeline.merge": "Unisci i clip {first} e {second}",
+  "timeline.cutClip": "Taglia clip",
+  "timeline.cutClipHelp": "Attiva o disattiva il taglio: con le forbici attive, un clic su un momento video lo divide in due nel punto indicato (Esc per uscire)",
   "timeline.cutMusic": "Taglia la musica qui",
   "timeline.cutMusicHelp": "Divide in due la parte di musica sotto la posizione di riproduzione",
   "timeline.trackDrag": "Trascina per cambiare l'ordine: {file}",

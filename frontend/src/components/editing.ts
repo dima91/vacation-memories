@@ -17,6 +17,8 @@ export interface EditActions {
   move(id: string, slot: number): void;
   /** Joins a moment to the next one of the same video when their edges touch (a single step of the history). */
   merge(id: string): void;
+  /** Cuts a moment in two at a time of its video, in seconds (a single step of the history). */
+  cut(id: string, at: number): void;
   /** Takes a clip out of the timeline; it stays available in the Media panel. */
   remove(id: string): void;
   /** Hides a photo or deletes a moment that is in the timeline: the planner will not choose it again. */

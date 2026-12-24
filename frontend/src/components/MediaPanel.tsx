@@ -12,12 +12,13 @@ import { DRAG_TYPE, beginDrag, encodePayload, endDrag, type DragPayload } from "
 import { clock } from "../lib/format";
 import { trimRange } from "../lib/limits";
 import { countDeleted } from "../lib/musicEdit";
+import { mergeableWith } from "../lib/planEdit";
 import type { Selection } from "../lib/selection";
 import { sameSelection } from "../lib/selection";
 import { ColorPicker } from "./ColorPicker";
 import type { EditActions } from "./editing";
 import { Handle } from "./Handle";
-import { CheckIcon, ChevronDownIcon, ChevronRightIcon, CopyIcon, EyeIcon, EyeOffIcon, MusicIcon, PlusIcon } from "./icons";
+import { CheckIcon, ChevronDownIcon, ChevronRightIcon, CopyIcon, EyeIcon, EyeOffIcon, LinkIcon, MusicIcon, PlusIcon } from "./icons";
 
 export type MediaTab = "photos" | "videos" | "transitions" | "music";
 const TABS: readonly MediaTab[] = ["photos", "videos", "transitions", "music"];
@@ -296,6 +297,19 @@ function MomentBar({ video, document: doc, selection, actions, onSelect }: { vid
               onChange={(value) => actions.setEdge(moment.id, "end", value)} onCommit={actions.seal} />
           </span>
         );
+      })}
+      {actions.readOnly || !doc ? null : used.flatMap((moment) => {
+        // the same marker as on the timeline: two touching moments of this video that follow each other there
+        const index = doc.plan.elements.findIndex((entry) => entry.id === moment.id);
+        const end = doc.plan.elements[index]?.end;
+        if (end === undefined || !mergeableWith(doc.plan, moment.id)) return [];
+        const label = t("timeline.merge", { first: index + 1, second: index + 2 });
+        return [(
+          <button key={`seam-${moment.id}`} type="button" className="seam seam--bar" style={{ left: `${(end / length) * 100}%` }} title={label} aria-label={label}
+            onClick={() => actions.merge(moment.id)}>
+            <LinkIcon />
+          </button>
+        )];
       })}
     </div>
   );

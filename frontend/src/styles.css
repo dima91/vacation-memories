@@ -199,7 +199,7 @@ input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--accent);
 .video__thumb { grid-row: 1 / 3; width: 64px; height: 48px; object-fit: cover; border-radius: 4px; background: var(--panel2); }
 .video__title { font-family: var(--font-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .video__meta { color: var(--muted); }
-.momentbar { position: relative; height: 44px; margin: 4px 0 8px 52px; background: var(--panel2); border-radius: 6px; }
+.momentbar { position: relative; height: 44px; margin: 4px 0 22px 52px; background: var(--panel2); border-radius: 6px; }
 .moment { position: absolute; top: 6px; bottom: 6px; min-width: 8px; background: var(--ctl); border: 2px solid transparent; border-radius: 4px; cursor: pointer; padding: 0; }
 .moment--selected { background: var(--accent); }
 .moment--available { background: #8a6f3c; }
@@ -355,7 +355,10 @@ input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--accent);
 .handle--bar::after { top: 6px; bottom: 6px; }
 /* The join marker on the seam of two touching moments: in the strip under the clips, so it never covers a clip (the lane starts at 28 px, under the ruler). */
 .seam { position: absolute; top: 98px; z-index: 4; display: grid; place-items: center; width: 18px; height: 18px; margin-left: -9px; padding: 0; background: var(--panel2); border: 1px solid var(--ctl); border-radius: 50%; color: #fff; cursor: pointer; }
+.seam--bar { top: 46px; }
 .seam:hover, .seam:focus-visible { background: var(--accent); border-color: #fff; color: var(--onaccent); }
+.lane--clips.is-cutting .clip--video .clip__body { cursor: crosshair; }
+.cut-guide { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--accent); pointer-events: none; z-index: 5; }
 .insertion { position: absolute; top: 0; bottom: 0; width: 3px; margin-left: -1.5px; background: var(--accent); pointer-events: none; z-index: 3; }
 .clip__grab { width: 100%; height: 100%; }
 
