@@ -1,7 +1,7 @@
 // The editor's JSON API (section 9). Same origin: the browser sends the `Origin` and the `Host` the server checks.
 import type {
   AiStatus, ApiErrorBody, Catalog, FoldersResponse, JobInfo, OpenedProject, Plan, PlanDocument, ProjectState, Settings,
-  SettingsSaved, StatusResponse, Waveform,
+  ReportResponse, SettingsSaved, StatusResponse, Waveform,
 } from "./types";
 
 export class ApiFailure extends Error {
@@ -65,6 +65,8 @@ export const api = {
   /** Saves the whole plan. `revision` is the one read; `"*"` overwrites whatever is there (the server keeps a copy in plan_history). */
   savePlan: (id: string, plan: Plan, revision: string) => request<PlanDocument>("PUT", `${project(id)}/plan`, plan, { "If-Match": revision }),
   catalog: (id: string) => request<Catalog>("GET", `${project(id)}/catalog`),
+  /** What happened to every file of the analysis, and why (`present: false` before the first analysis). */
+  report: (id: string) => request<ReportResponse>("GET", `${project(id)}/report`),
   waveform: (id: string, track: string) => request<Waveform>("GET", `${project(id)}/waveform/${track}`),
   /** The peaks of the sound of a whole video (its opaque id); the error `no_sound` for a video without. */
   sound: (id: string, media: string) => request<Waveform>("GET", `${project(id)}/sound/${media}`),

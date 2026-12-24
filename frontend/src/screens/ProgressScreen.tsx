@@ -47,11 +47,13 @@ interface Props {
   projectId: string;
   onDone: () => void;
   onBack: () => void;
+  /** The analysis report: the first thing shown after a finished analysis, before the editor. */
+  onReport?: () => void;
   /** The job ended well, the plan is ready: the moment the preview starts by itself (section 6). */
   onPlanReady?: () => void;
 }
 
-export function ProgressScreen({ projectId, onDone, onBack, onPlanReady }: Props) {
+export function ProgressScreen({ projectId, onDone, onBack, onPlanReady, onReport }: Props) {
   const i18n = useI18n();
   const { t, format } = i18n;
   const [stopError, setStopError] = useState<unknown>(null);
@@ -101,7 +103,10 @@ export function ProgressScreen({ projectId, onDone, onBack, onPlanReady }: Props
           {job.state === "done" ? (
             <>
               <p className="notice notice--ok" role="status">{t("progress.done")}</p>
-              <div className="actions"><button type="button" className="btn btn--primary" onClick={onDone}>{t("progress.open")}</button></div>
+              <div className="actions">
+                {onReport && job.type === "plan" ? <button type="button" className="btn btn--primary" onClick={onReport}>{t("progress.report")}</button> : null}
+                <button type="button" className={onReport && job.type === "plan" ? "btn" : "btn btn--primary"} onClick={onDone}>{t("progress.open")}</button>
+              </div>
             </>
           ) : (
             <>

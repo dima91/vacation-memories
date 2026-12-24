@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { aiAvailable, catalog, folders, planDocument, projectNew, projectPlanned, statusDone, waveform } from "./fixtures";
+import { aiAvailable, catalog, folders, planDocument, projectNew, projectPlanned, report, statusDone, waveform } from "./fixtures";
 import * as shapes from "./shapes";
 
 test("the fixtures of the server match the API types", () => {
@@ -13,6 +13,7 @@ test("the fixtures of the server match the API types", () => {
   assert.equal(statusDone.job?.exit?.key, "done");
   assert.ok(waveform.peaks.length > 10);
   assert.equal(aiAvailable.available, true);
+  assert.ok(report.present && report.files.length > 5 && report.timing.recorded && report.recorded);
 });
 
 test("a key the type does not have, a missing key and a wrong kind are all reported", () => {

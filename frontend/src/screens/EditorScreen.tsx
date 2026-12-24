@@ -44,6 +44,7 @@ interface Props {
   onProjectChanged: () => void;
   onChangeFolder: () => void;
   onSettings: () => void;
+  onReport?: () => void;
 }
 
 const SAVE_DELAY_MS = 350;
@@ -61,7 +62,7 @@ interface Loaded {
   load: number;
 }
 
-export function EditorScreen({ project, onProjectChanged, onChangeFolder, onSettings }: Props) {
+export function EditorScreen({ project, onProjectChanged, onChangeFolder, onSettings, onReport }: Props) {
   const i18n = useI18n();
   const { t } = i18n;
   const [loaded, setLoaded] = useState<Loaded | null>(null);
@@ -97,11 +98,11 @@ export function EditorScreen({ project, onProjectChanged, onChangeFolder, onSett
 
   if (loaded) {
     return <Workspace key={loaded.load} project={project} initial={loaded.document} catalog={loaded.catalog} incomplete={incomplete}
-      onSaved={saved} onJobDone={onProjectChanged} onReload={reload} onChangeFolder={onChangeFolder} onSettings={onSettings} />;
+      onSaved={saved} onJobDone={onProjectChanged} onReload={reload} onChangeFolder={onChangeFolder} onSettings={onSettings} onReport={onReport} />;
   }
   return (
     <div className="editor">
-      <TopBar project={project} catalog={null} requested={null} working={false} onChangeFolder={onChangeFolder} onSettings={onSettings} />
+      <TopBar project={project} catalog={null} requested={null} working={false} onChangeFolder={onChangeFolder} onSettings={onSettings} onReport={onReport} />
       <main className="editor__main" id="content">
         {loading ? <Spinner label={t("editor.loading")} /> : null}
         {failed ? (
@@ -129,6 +130,7 @@ export interface WorkspaceProps {
   onReload: () => void;
   onChangeFolder: () => void;
   onSettings: () => void;
+  onReport?: () => void;
 }
 
 interface Notice {
@@ -139,7 +141,7 @@ interface Notice {
   version: number;
 }
 
-export function Workspace({ project, initial, catalog, incomplete, onSaved, onJobDone, onReload, onChangeFolder, onSettings }: WorkspaceProps) {
+export function Workspace({ project, initial, catalog, incomplete, onSaved, onJobDone, onReload, onChangeFolder, onSettings, onReport }: WorkspaceProps) {
   const i18n = useI18n();
   const { t, plural } = i18n;
   const [session, dispatch] = useReducer(sessionReducer, initial, startSession);
@@ -600,7 +602,7 @@ export function Workspace({ project, initial, catalog, incomplete, onSaved, onJo
         jobType={jobRunning ? project.job?.type : null} previewOutdated={project.preview.present && project.preview.outdated}
         exporting={{ reason: exportReason, onExport: () => setExporting(true) }}
         edit={{ canUndo: canUndoSession(session), canRedo: canRedoSession(session), onUndo: () => dispatch({ type: "undo" }), onRedo: () => dispatch({ type: "redo" }), save: state, readOnly }}
-        onChangeFolder={onChangeFolder} onSettings={onSettings} />
+        onChangeFolder={onChangeFolder} onSettings={onSettings} onReport={onReport} />
       <main className="editor__main" id="content">
         {project.busy ? <p className="banner banner--warn" role="status">{t("editor.busy")}</p> : null}
         {incomplete ? (
