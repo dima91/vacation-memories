@@ -412,3 +412,30 @@ class TestStop:
         assert outcome.coverage.failed == 0 and not outcome.coverage.aborted
         analyzer.close()
         assert fake_ollama.unload_requests == 0  # nothing to unload from a job that is stopping
+
+
+class TestOutcomes:
+    """What became of the frame of every candidate, for the report of the editor."""
+
+    def test_every_frame_has_the_outcome_it_got(self, fake_ollama, media, candidates):
+        clock = FakeClock()
+        fake_ollama.script.extend([Reply(status=500)] * 2)  # the best frame fails on both attempts
+        fake_ollama.on_chat = lambda body: (clock.advance(2.0), Reply(VALID_ANSWER))[1]
+        outcome = analyze_candidates(candidates, media, make_analyzer(fake_ollama), time_budget=10.0, clock=clock)
+        assert outcome.outcomes[BY_PRIORITY[0]] == "model_failed"
+        assert [outcome.outcomes[name] for name in BY_PRIORITY[1:6]] == ["analyzed"] * 5  # the warm-up and what is affordable
+        assert [outcome.outcomes[name] for name in BY_PRIORITY[6:]] == ["skipped_budget"] * 4
+        assert sorted(outcome.outcomes) == sorted(BY_PRIORITY)
+
+    def test_an_unreadable_file_is_a_frame_failure(self, fake_ollama, photos, candidates):
+        (photos / "p3.jpg").write_bytes(b"not an image")
+        files = {file.rel_path: file for file in scan_media(photos)}
+        outcome = analyze_candidates(candidates, files, make_analyzer(fake_ollama), frames=3)
+        assert outcome.outcomes["p3.jpg"] == "frame_failed"
+        assert {outcome.outcomes[name] for name in BY_PRIORITY[1:3]} == {"analyzed"}
+
+    def test_the_frames_left_after_an_outage_are_skipped_after_failures(self, fake_ollama, media, candidates):
+        fake_ollama.on_chat = lambda body: Reply(status=500)
+        outcome = analyze_candidates(candidates, media, make_analyzer(fake_ollama), frames=10)
+        counts = {name: list(outcome.outcomes.values()).count(name) for name in set(outcome.outcomes.values())}
+        assert counts == {"model_failed": MAX_CONSECUTIVE_FAILURES, "skipped_after_failures": 10 - MAX_CONSECUTIVE_FAILURES}

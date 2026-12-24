@@ -141,6 +141,7 @@ All under `/api`, JSON. `{p}` is the project id.
 | PUT | `/projects/{p}/settings` | Saves the settings; errors with the field |
 | GET | `/projects/{p}/plan` | Current plan, `revision` and `limits` (an object next to the plan, keyed by element and effect id) |
 | PUT | `/projects/{p}/plan` | Saves the whole plan. Requires `If-Match: <revision>`; returns the normalized plan, the limits and the warnings. Validation errors with message and field path. Atomic write. 409 with an outdated `revision` or during "Analysis and plan" |
+| GET | `/projects/{p}/report` | The report of the analysis, built from `candidates.json` (`editor/report.py`): `present`, `recorded` (false for a file older than version 3), `summary`, `timing`, `discards`, `duplicates`, `quality`, `ai`, `audio`, `dates`, `formats`, `problems` (each with `code`, `severity` error/warning/info, `count` and the files it names with the tool's message) and one row per file with its candidates, discard reasons and AI outcomes. `{present: false}` before the first analysis |
 | GET | `/projects/{p}/catalog` | From `candidates.json` and the plan: photos (groups by score, duplicates grouped, hidden, discarded), videos with their moments and `has_audio`, transition library, tracks of the music root, the colours of FFmpeg (`colors`: `name` and `hex`, D17) |
 | GET | `/projects/{p}/thumb/{media}` | Thumbnail (`ui/thumbs/`, cache) |
 | GET | `/projects/{p}/waveform/{track}` | Peaks of the waveform of a music track (`ui/waveforms/`, cache) |

@@ -161,6 +161,21 @@ class TestAnalysisAndPlanJob:
         assert [track["file"] for track in catalog["music"]["tracks"]] == ["album/tone.wav"]
 
 
+    def test_the_report_of_the_analysis_says_what_happened_to_every_file(self, editor, trip):
+        status, _, report = editor.client.get(f"/api/projects/{trip}/report")
+        assert status == 200 and report["present"] and report["recorded"]
+        assert report["summary"]["files"] == 11 and report["summary"]["photos"] == 10 and report["summary"]["videos"] == 1
+        assert report["timing"]["recorded"] and report["timing"]["total_seconds"] > 0
+        _, _, catalog = editor.client.get(f"/api/projects/{trip}/catalog")
+        assert {row["media"] for row in report["files"]} == {item["media"] for item in catalog["photos"]} | {
+            video["media"] for video in catalog["videos"]}
+
+    def test_a_project_not_analyzed_yet_has_no_report(self, editor):
+        project = editor.client.post("/api/projects", {"folder": "other"})[2]["id"]
+        status, _, report = editor.client.get(f"/api/projects/{project}/report")
+        assert (status, report) == (200, {"present": False})
+
+
 class TestSavingThePlan:
     def modified(self, plan, **changes):
         copy = json.loads(json.dumps(plan))

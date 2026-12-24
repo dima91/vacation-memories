@@ -12,6 +12,8 @@ from vacation_memories.analysis.runner import (
     run_analysis,
     write_candidates,
 )
+from vacation_memories.analysis import technical_analysis
+from vacation_memories.analysis.frame_sampler import SamplingError
 from vacation_memories.core.config import resolve_settings
 from vacation_memories.core.process import ShutdownController
 from vacation_memories.core.runtime_profile import DetectionEnv
@@ -42,7 +44,7 @@ def analyzed(tmp_path_factory):
 def test_it_is_written_atomically_in_the_workdir(analyzed):
     _, work, _, document = analyzed
     assert [p.name for p in work.glob("*candidates*")] == [CANDIDATES_NAME]  # no temporary file left behind
-    assert document["version"] == 2 and document["generated_at"]
+    assert document["version"] == 3 and document["generated_at"]
 
 
 def test_every_media_file_is_listed_with_the_size_and_mtime_it_had(analyzed):
@@ -172,3 +174,64 @@ def test_the_sound_of_the_clips_is_recorded(analyzed):
         assert isinstance(item["audio_interesting"], bool)
         assert item["audio_score"] is None or 0 <= item["audio_score"] <= 1
         assert item["type"] == "video" or item["audio_score"] is None
+
+
+def test_the_phases_are_timed_and_the_total_is_the_longest(analyzed):
+    _, _, analysis, document = analyzed
+    assert set(document["timings"]) == {"scanning", "metadata", "technical", "duplicates", "ai", "total"}
+    assert document["timings"] == analysis.timings
+    parts = sum(seconds for phase, seconds in document["timings"].items() if phase != "total")
+    assert document["timings"]["total"] == pytest.approx(parts, abs=0.05)
+    assert document["issues"] == []
+
+
+def test_every_file_says_its_format_and_whether_it_came_from_the_cache(analyzed):
+    _, _, _, document = analyzed
+    for entry in document["files"]:
+        assert entry["readable"] and entry["date_source"] in ("exif", "container", "mtime")
+        assert entry["width"] > 0 and entry["height"] > 0 and entry["cached"] is False
+        assert entry["rotation"] in (0, 90, 180, 270) and isinstance(entry["is_vfr"], bool)
+    assert document["cache"] == {"metadata_files": 0, "technical_files": 0}
+
+
+def test_every_candidate_has_its_quality_and_no_ai_status_without_ai(analyzed):
+    _, _, _, document = analyzed
+    for candidate in document["candidates"]:
+        assert set(candidate["quality"]) == {"sharpness", "exposure", "contrast", "black_fraction"}
+        assert candidate["ai_status"] is None
+
+
+def test_an_unreadable_file_comes_with_the_reason_in_the_issues(tmp_path):
+    media, work = tmp_path / "media", tmp_path / "work"
+    sm.populate_vacation(media, photos=2, videos=0, days=1)
+    (media / "broken.jpg").write_bytes(b"not a picture")
+    document = candidates_document(analyze(media, work))
+    assert [(issue["path"], issue["code"]) for issue in document["issues"]] == [("broken.jpg", "metadata_unreadable")]
+    assert document["issues"][0]["message"]
+
+
+def test_a_file_that_cannot_be_decoded_is_an_issue_and_has_no_candidates(tmp_path, monkeypatch):
+    media, work = tmp_path / "media", tmp_path / "work"
+    sm.populate_vacation(media, photos=3, videos=0, days=1)
+    original = technical_analysis.photo_analysis_frame
+
+    def fail_on_one(path):
+        if path.name == "IMG_0000.jpg":
+            raise SamplingError("cannot decode the frame")
+        return original(path)
+
+    monkeypatch.setattr(technical_analysis, "photo_analysis_frame", fail_on_one)
+    document = candidates_document(analyze(media, work))
+    assert [issue["code"] for issue in document["issues"]] == ["sampling_failed"]
+    skipped = document["issues"][0]["path"]
+    assert next(entry for entry in document["files"] if entry["path"] == skipped)["readable"] is True
+    assert all(candidate["source"] != skipped for candidate in document["candidates"])
+
+
+def test_a_second_run_reads_everything_from_the_cache_and_says_so(tmp_path):
+    media, work = tmp_path / "media", tmp_path / "work"
+    sm.populate_vacation(media, photos=3, videos=0, days=1)
+    analyze(media, work)
+    document = candidates_document(analyze(media, work))
+    assert document["cache"] == {"metadata_files": 3, "technical_files": 3}
+    assert all(entry["cached"] for entry in document["files"])
