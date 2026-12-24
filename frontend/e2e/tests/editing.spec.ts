@@ -322,6 +322,28 @@ test("the marker on the seam joins two touching moments of a video in one step, 
   await expect(page.getByRole("button", { name: `Unisci i clip ${index + 1} e ${index + 2}` })).toBeVisible();
 });
 
+test("the scissors cut a video clip where it is clicked, stay on for more cuts, and undo joins the halves", async ({ page, request }) => {
+  const { plan } = state();
+  const index = plan.elements.findIndex((element) => element.type === "video");
+  const video = plan.elements[index]!;
+  await openEditor(page);
+  await clipButtons(page).nth(index).click(); // not in the cut mode: it only selects
+  await expect(clips(page)).toHaveCount(plan.elements.length);
+  await page.getByRole("button", { name: "Taglia clip" }).click();
+  await clipButtons(page).nth(index).click();
+  await expect(clips(page)).toHaveCount(plan.elements.length + 1);
+  await expect.poll(async () => {
+    const [first, second] = (await server(request)).elements.slice(index, index + 2);
+    return [first?.start, first?.end === second?.start, second?.end];
+  }).toEqual([video.start, true, video.end]);
+  await expect(page.getByRole("button", { name: `Unisci i clip ${index + 1} e ${index + 2}` })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await clipButtons(page).nth(index).click({ position: { x: 10, y: 10 } });
+  await expect(clips(page)).toHaveCount(plan.elements.length + 1);
+  await page.getByRole("button", { name: "Annulla (Ctrl+Z)" }).click();
+  await expect(clips(page)).toHaveCount(plan.elements.length);
+});
+
 test("the Detail button joins the selected moment with the next one, and is off where they do not touch", async ({ page, request }) => {
   const { index, video, count } = await splitFirstVideo(request);
   await openEditor(page);
