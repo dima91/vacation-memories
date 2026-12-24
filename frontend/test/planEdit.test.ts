@@ -5,7 +5,7 @@ import { withPlan } from "../src/lib/catalog";
 import { trimRange } from "../src/lib/limits";
 import {
   addElements, covers, defaultPhotoSeconds, elementFromCandidate, excludeCandidate, excludeElement, isExcluded, lostEffects, mergeableWith, mergeElements, moveElement, seamEffects,
-  newMoment, nextUserId, removeElement, restoreCandidate, setMomentEdge, setPhotoDuration, settle,
+  newMoment, nextUserId, removeElement, restoreCandidate, setMomentEdge, setPhotoDuration, settle, splitElement,
 } from "../src/lib/planEdit";
 import { catalog, clone, planDocument } from "./fixtures";
 import { violations } from "./rules";
@@ -308,6 +308,50 @@ test("three moments in a row join in two steps", () => {
   const plan = timeline(moment("a", 0, 4), moment("b", 4, 8), moment("c", 8, 12));
   const joined = mergeElements(mergeElements(plan, "a"), "a");
   assert.deepEqual(joined.elements.map((element) => [element.id, element.start, element.end, element.duration]), [["a", 0, 12, 12]]);
+});
+
+// --- cutting a moment in two --------------------------------------------------------------------------------------------
+
+test("a cut makes two touching moments of the same video, in place, and the video lasts as long", () => {
+  const plan = timeline(moment("a", 0, 10), moment("z", 20, 22));
+  const cut = splitElement(plan, "a", 4, 1);
+  assert.deepEqual(cut.elements.map((element) => [element.id, element.start, element.end, element.duration, element.origin]),
+    [["a", 0, 4, 4, "user"], ["user-1", 4, 10, 6, "user"], ["z", 20, 22, 2, "planner"]]);
+  assert.deepEqual(violations(cut), []);
+  assert.equal(cut.excluded.length, 0, "the stretch is still wanted");
+  assert.notEqual(mergeableWith(cut, "a"), null, "the seam marker can join them again");
+  assert.deepEqual(mergeElements(cut, "a").elements.map((element) => [element.start, element.end]), [[0, 10], [20, 22]]);
+});
+
+test("a cut leaves the first fade in and the dips with their half, and moves the fade out to the second", () => {
+  const plan = timeline(moment("a", 0, 10, [effect("in", "fade_in", 0, 1), effect("dipA", "dip", 1, 0.5), effect("dipB", "dip", 6, 0.5), effect("out", "fade_out", 9, 1)]));
+  const [first, second] = splitElement(plan, "a", 4, 1).elements;
+  assert.deepEqual(first!.effects.map((entry) => [entry.id, entry.offset]), [["in", 0], ["dipA", 1]]);
+  assert.deepEqual(second!.effects.map((entry) => [entry.id, entry.offset]), [["dipB", 2], ["out", 5]]);
+  assert.deepEqual(violations(splitElement(plan, "a", 4, 1)), []);
+});
+
+test("a cut is refused too close to an edge, on a photo, and for an unknown clip", () => {
+  const plan = timeline(moment("a", 0, 10));
+  assert.equal(splitElement(plan, "a", 0.5, 1), plan);
+  assert.equal(splitElement(plan, "a", 9.5, 1), plan);
+  assert.notEqual(splitElement(plan, "a", 1, 1), plan);
+  const photo: PlanElement = { id: "p", origin: "planner", source: "trip/a.mp4", type: "photo", duration: 3, effects: [] };
+  const photos = timeline(photo);
+  assert.equal(splitElement(photos, "p", 1.5, 1), photos);
+  assert.equal(splitElement(plan, "nope", 5, 1), plan);
+});
+
+test("the sound is cut in two with no fade at the cut, and a piece that is too short is dropped", () => {
+  const heard = { start: 0, end: 10, volume: 1, fade_in: 1, fade_out: 1, origin: "planner" as const };
+  const plan = timeline({ ...moment("a", 0, 10), audio: heard });
+  const [first, second] = splitElement(plan, "a", 4, 1).elements;
+  assert.deepEqual([first!.audio?.start, first!.audio?.end, first!.audio?.fade_in, first!.audio?.fade_out], [0, 4, 1, 0]);
+  assert.deepEqual([second!.audio?.start, second!.audio?.end, second!.audio?.fade_in, second!.audio?.fade_out], [4, 10, 0, 1]);
+  const short = timeline({ ...moment("a", 0, 10), audio: { ...heard, start: 3.8, end: 10 } });
+  const halves = splitElement(short, "a", 4, 1, 0.2, 0.5).elements;
+  assert.equal("audio" in halves[0]!, false, "0.2 s of sound is under the minimum");
+  assert.equal(halves[1]!.audio?.start, 4);
 });
 
 test("a deleted moment is not listed at all, and a merge leaves the video one moment, the two it came from gone", () => {

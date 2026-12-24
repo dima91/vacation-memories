@@ -285,6 +285,38 @@ export function mergeElements(plan: Plan, id: string, minimum = MIN_EFFECT_SECON
   return withExclusion(conclude({ ...plan, elements }, plan, minimum), exclusionOf(first.source, first.start, second.end));
 }
 
+/**
+ * Cuts a moment in two at `at` (seconds of its video): the inverse of a merge. The first half keeps the id, the second is a new
+ * moment of the user right after it. Each half must last at least `minLength`, or the plan comes back as it is. The fade in and the
+ * dips stay with the half that holds them, the fade out goes to the second; the stretch of sound is cut in two, with no fade at the cut.
+ */
+export function splitElement(
+  plan: Plan, id: string, at: number, minLength: number, minimum = MIN_EFFECT_SECONDS, soundMinimum = SOUND_MIN_SECONDS,
+): Plan {
+  const index = plan.elements.findIndex((element) => element.id === id);
+  const element = plan.elements[index];
+  if (!element || element.type !== "video" || element.start === undefined || element.end === undefined) return plan;
+  const cut = round6(snap(at));
+  const firstLength = round6(cut - element.start);
+  const secondLength = round6(element.end - cut);
+  if (firstLength < minLength - TOLERANCE || secondLength < minLength - TOLERANCE) return plan;
+
+  const stays = (effect: Effect): boolean => effect.type === "fade_in" || (effect.type === "dip" && effect.offset < firstLength);
+  const audio = element.audio;
+  const first: PlanElement = {
+    ...element, origin: "user", end: cut, duration: firstLength, effects: element.effects.filter(stays),
+    ...(audio && audio.end > cut ? { audio: { ...audio, fade_out: 0, origin: "user" as const } } : {}),
+  };
+  const second: PlanElement = {
+    ...element, id: nextUserId(plan), origin: "user", start: cut, duration: secondLength,
+    effects: element.effects.filter((effect) => !stays(effect)).map((effect) => ({ ...effect, offset: Math.max(0, round6(effect.offset - firstLength)) })),
+    ...(audio && audio.start < cut ? { audio: { ...audio, fade_in: 0, origin: "user" as const } } : {}),
+  };
+  const halves = [fitSound(element, first, soundMinimum), fitSound(element, second, soundMinimum)];
+  const elements = plan.elements.flatMap((entry, position) => (position === index ? halves : [entry]));
+  return conclude({ ...plan, elements }, plan, minimum);
+}
+
 /** A photo hidden or a moment deleted: it leaves the timeline and the planner will not choose it again. */
 export function excludeElement(plan: Plan, id: string, minimum = MIN_EFFECT_SECONDS): Plan {
   const element = plan.elements.find((entry) => entry.id === id);
