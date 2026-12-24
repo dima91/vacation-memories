@@ -372,3 +372,67 @@ export interface Waveform {
 export interface ApiErrorBody {
   error: { code: string; message: string; field?: string; [detail: string]: unknown };
 }
+
+// --- the report of the analysis (`GET /projects/{p}/report`, section 9 of UI-SPEC.md) ---
+
+export type ProblemSeverity = "error" | "warning" | "info";
+
+export interface ReportProblemFile {
+  path: string;
+  media: string;
+  message: string | null; // what the tool said, or the reasons a file was left out
+}
+
+export interface ReportProblem {
+  code: string;
+  severity: ProblemSeverity;
+  count: number;
+  files: ReportProblemFile[]; // the first ones: `count` says how many there are
+}
+
+export interface ReportFile {
+  path: string;
+  media: string;
+  type: "photo" | "video";
+  readable: boolean;
+  size: number | null;
+  duration: number | null;
+  has_audio: boolean | null;
+  width: number | null;
+  height: number | null;
+  fps: number | null;
+  date_source: string | null;
+  cached: boolean | null;
+  candidates: number;
+  eligible: number;
+  discarded: Record<string, number>; // reason -> candidates
+  ai: Record<string, number>; // outcome of the AI frame -> candidates
+  technical_mean: number | null;
+  technical_min: number | null;
+  issue: { path: string; code: string; message: string } | null;
+}
+
+export interface AnalysisReport {
+  present: true;
+  recorded: boolean; // false: the analysis is older than the report, which then lacks times, reasons and AI outcomes
+  generated_at: string | null;
+  summary: {
+    files: number; photos: number; videos: number; readable: number; unreadable: number; without_candidates: number;
+    size_bytes: number; video_seconds: number; candidates: number; eligible: number; discarded: number;
+  };
+  timing: {
+    recorded: boolean; total_seconds: number | null; phases: { phase: string; seconds: number }[];
+    files_from_cache: number | null; files_analyzed_now: number | null; metadata_from_cache: number | null;
+  };
+  discards: { reason: string; count: number }[];
+  duplicates: { groups: number; largest: number };
+  quality: { histogram: number[]; worst: { path: string; media: string; technical_mean: number }[] };
+  ai: { used: boolean; coverage: AiCoverage | null; outcomes: Record<string, number> | null };
+  audio: { analyzed: boolean; interesting: number; videos_without_audio: number };
+  dates: { first: string | null; last: string | null; days: number; per_day: { day: string; candidates: number; eligible: number }[]; from_mtime: number };
+  formats: { low_resolution: number; variable_frame_rate: number; rotated: number };
+  problems: ReportProblem[];
+  files: ReportFile[];
+}
+
+export type ReportResponse = AnalysisReport | { present: false };

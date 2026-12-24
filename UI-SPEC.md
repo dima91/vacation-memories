@@ -17,9 +17,12 @@ It is not a generic video editor: it works only on what the plan can express and
 1. **Start.** The launcher (step U8, D15): a double click opens a Google Chrome `--app` window that asks the folders on the first start, starts the containers and shows the editor; closing the window stops them. Or `docker compose up -d editor nginx`, then the browser at `http://127.0.0.1:8080`.
 2. **Input folder.** The folders under the media root (`MEDIA_DIR`, mounted at `/media`), with the number of photos and videos and the state of their project: not analyzed, analysis incomplete, analyzed, plan edited, video rendered. Choosing a folder opens its project, or creates it (section 5). Subfolders are included, as in the scanner.
 3. **Settings and analysis**, only when the analysis is missing or incomplete (new or changed files, interrupted job). The settings screen (section 7), then "Analyze": a job with progress (section 6) that ends with the plan already generated. If the analysis is complete, the flow goes straight to step 4. The settings stay reachable from the top bar.
+   When the job ends, the progress screen leads to the **analysis report** (below) before the editor: "View the analysis report" is the main button, "Open the editor" the other one. The report stays reachable from the top bar (the list button, only when an analysis exists).
 4. **Review.** The timeline with the selected moments; the Media panel with every candidate, selected, not selected and discarded; the preview of the whole video, rendered in low resolution by a job that starts by itself after every new plan (it can be stopped).
 5. **Editing** (optional). Sections 10–13.
 6. **Rendering.** "Export video" starts the final render (section 6). At the end the editor shows where the file is (path relative to `WORK_DIR`) and offers it for download.
+
+**The analysis report** (`GET /projects/{p}/report`, section 9) tells whether a clip or a photo was analyzed badly. Order of the screen: summary cards (files, candidates, time, problems); **problems**, always first, each with what happened, what it means, what to do and, in a collapsible list, the files it names with the tool's message (paths relative to the project, never absolute); time per phase and cache use; discards by reason and duplicate groups; histogram of the technical score; AI coverage (analyzed, cached, failed, skipped by budget or after failures, never offered); audio; capture dates (range, days, files dated by `mtime`); formats (low resolution, variable frame rate, rotated); and a table of every file with its thumbnail, candidates and outcome, with the filter "only files with problems" and 100 rows per page. The texts of the explanations are catalog entries keyed by the problem `code`; an unknown code shows the raw message. A project analyzed before `candidates.json` version 3 shows what it has and says that the rest was not recorded.
 
 Going back: a change of the settings that alters the plan (duration, structure) regenerates it, after a confirmation, with a backup of the previous plan and the exclusions carried over (section 5). Resolution and aspect change only the rendering, as in `SPEC.md`, and do not regenerate the plan.
 
@@ -141,6 +144,7 @@ All under `/api`, JSON. `{p}` is the project id.
 | PUT | `/projects/{p}/settings` | Saves the settings; errors with the field |
 | GET | `/projects/{p}/plan` | Current plan, `revision` and `limits` (an object next to the plan, keyed by element and effect id) |
 | PUT | `/projects/{p}/plan` | Saves the whole plan. Requires `If-Match: <revision>`; returns the normalized plan, the limits and the warnings. Validation errors with message and field path. Atomic write. 409 with an outdated `revision` or during "Analysis and plan" |
+| GET | `/projects/{p}/report` | The report of the analysis, built from `candidates.json` (`editor/report.py`): `present`, `recorded` (false for a file older than version 3), `summary`, `timing`, `discards`, `duplicates`, `quality`, `ai`, `audio`, `dates`, `formats`, `problems` (each with `code`, `severity` error/warning/info, `count` and the files it names with the tool's message) and one row per file with its candidates, discard reasons and AI outcomes. `{present: false}` before the first analysis |
 | GET | `/projects/{p}/catalog` | From `candidates.json` and the plan: photos (groups by score, duplicates grouped, hidden, discarded), videos with their moments and `has_audio`, transition library, tracks of the music root, the colours of FFmpeg (`colors`: `name` and `hex`, D17) |
 | GET | `/projects/{p}/thumb/{media}` | Thumbnail (`ui/thumbs/`, cache) |
 | GET | `/projects/{p}/waveform/{track}` | Peaks of the waveform of a music track (`ui/waveforms/`, cache) |
@@ -166,7 +170,7 @@ Rules:
 **Editor**: reference window 1440×900. It adapts to the browser width (useful minimum 1100 px); the Detail panel can be collapsed to 56 px.
 
 ```
-┌ Bar: logo · project (folder, change) · job state · Undo/Redo · Duration 5:00 · Settings · Export video ┐
+┌ Bar: logo · project (folder, change) · job state · Undo/Redo · Duration 5:00 · Report · Settings · Export video ┐
 ├────────────────────────────────────────────────┬────────────────────┤
 │ MEDIA   [Photos] [Videos] [Transitions] [Music] │ DETAIL (400 px)     │
 │ (content of the tab, scrolls vertically)        │ (changes with the   │

@@ -142,7 +142,7 @@ input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--accent);
 .editor__panels { display: grid; grid-template-columns: minmax(0, 1fr) var(--detail); flex: 1; min-height: 0; }
 .editor__panels:has(.detail.is-collapsed) { grid-template-columns: minmax(0, 1fr) var(--detail-collapsed); }
 
-.topbar { display: flex; align-items: center; gap: 24px; padding: 0 24px; border-bottom: 1px solid var(--line); }
+.topbar { display: flex; align-items: center; gap: 16px; padding: 0 24px; border-bottom: 1px solid var(--line); }
 .brand { display: flex; align-items: center; gap: 12px; color: var(--accent); }
 .brand__name { font-family: var(--font-title); font-weight: 700; font-size: 22px; color: var(--text); white-space: nowrap; }
 .topbar__project { display: flex; align-items: center; gap: 10px; min-width: 0; color: var(--muted); }
@@ -393,3 +393,49 @@ input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--accent);
 .dialog .field { margin-top: 16px; margin-bottom: 0; }
 .dialog .field__error:empty { display: none; }
 a.btn { display: inline-flex; align-items: center; text-decoration: none; }
+
+/* --- the report of the analysis --- */
+
+.report { max-width: 1040px; }
+.report section { margin-top: 36px; }
+.report h2 { font-family: var(--font-title); font-size: 22px; font-weight: 600; margin-bottom: 12px; }
+.report h3 { font-size: var(--fs-lead); font-weight: 600; margin: 16px 0 8px; }
+.report__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 24px; flex-wrap: wrap; }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
+.card { padding: 14px 16px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
+.card--warn { border-color: var(--accent); }
+.card dt { color: var(--muted); font-size: var(--fs-small); }
+.card dd { margin-top: 4px; font-family: var(--font-title); font-size: 20px; font-weight: 600; }
+.problems { display: grid; gap: 12px; }
+.problem { padding: 14px 16px; background: var(--panel); border: 1px solid var(--line); border-left-width: 4px; border-radius: 6px; }
+.problem--error { border-left-color: var(--danger); }
+.problem--warning { border-left-color: var(--accent); }
+.problem--info { border-left-color: var(--blue); }
+.problem h3 { display: flex; align-items: center; gap: 10px; margin: 0 0 8px; }
+.problem__severity { padding: 1px 8px; border: 1px solid var(--ctl); border-radius: 999px; font-size: var(--fs-small); font-weight: 500; color: var(--muted); }
+.problem__count { margin-left: auto; font-family: var(--font-mono); color: var(--muted); }
+.problem p { margin-top: 6px; }
+.problem details { margin-top: 10px; }
+.problem summary { cursor: pointer; min-height: var(--control); display: flex; align-items: center; color: var(--accent); }
+.problem__files { display: grid; gap: 6px; margin: 8px 0; }
+.problem__files li { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.problem__message { color: var(--muted); font-size: var(--fs-small); }
+.report-thumb { width: 56px; height: 42px; object-fit: cover; background: var(--panel2); border-radius: 4px; flex: none; }
+.report-thumb--none { display: inline-block; }
+.mono { font-family: var(--font-mono); overflow-wrap: anywhere; }
+.num { font-variant-numeric: tabular-nums; }
+.plain { display: grid; gap: 4px; }
+.report-facts { display: grid; gap: 6px; margin: 8px 0; }
+.report-facts div { display: flex; gap: 16px; }
+.report-facts dt { min-width: 180px; color: var(--muted); }
+.table-wrap { overflow-x: auto; margin-top: 12px; }
+.table { width: 100%; border-collapse: collapse; }
+.table th, .table td { padding: 8px 10px; text-align: left; vertical-align: middle; border-bottom: 1px solid var(--line); }
+.table thead th { color: var(--muted); font-size: var(--fs-small); font-weight: 500; }
+.table tbody th { font-weight: 400; }
+.table__total th, .table__total td { font-weight: 600; }
+.table__bar { width: 45%; }
+.meter { display: block; height: 8px; min-width: 2px; background: var(--accent); border-radius: 999px; }
+.table--files tr.is-problem td { background: rgba(237, 180, 88, 0.07); }
+.bars { display: flex; align-items: flex-end; gap: 4px; height: 96px; padding: 0 2px; border-bottom: 1px solid var(--ctl); }
+.bars__bar { flex: 1; min-height: 2px; background: var(--blue); border-radius: 3px 3px 0 0; }

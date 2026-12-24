@@ -37,6 +37,7 @@ from vacation_memories.editor.errors import ApiError, bad_request, conflict, not
 from vacation_memories.editor.ids import is_opaque_id, opaque_id
 from vacation_memories.editor.jobs import JobManager
 from vacation_memories.editor.projects import DEFAULT_NAME, Project, Projects, revision_of, valid_video_name
+from vacation_memories.editor.report import build_report
 from vacation_memories.planning.edit_plan import (
     DIP,
     FADE_IN,
@@ -361,6 +362,9 @@ class EditorApp:
         catalog = build_catalog(document, plan, music_tracks(self.projects.music_root), library, self._ffmpeg_colors())
         catalog["revision"] = None if plan is None else revision_of(project.plan_path.read_bytes())
         return catalog
+
+    def report(self, project: Project) -> dict:
+        return build_report(self._document(project), project.analysis())
 
     def thumb(self, project: Project, media_id: str, at: str | None) -> FileResponse:
         document = self._document(project)
@@ -727,6 +731,10 @@ class EditorHandler(BaseHTTPRequestHandler):
     @route("GET", r"/projects/(?P<p>[^/]+)/catalog")
     def catalog(self, p):
         return self.app.catalog(self._project(p))
+
+    @route("GET", r"/projects/(?P<p>[^/]+)/report")
+    def report(self, p):
+        return self.app.report(self._project(p))
 
     @route("GET", r"/projects/(?P<p>[^/]+)/thumb/(?P<media>[^/]+)")
     def thumb(self, p, media):

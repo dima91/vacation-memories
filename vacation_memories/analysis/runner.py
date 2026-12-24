@@ -9,14 +9,24 @@ answers are not cached yet.
 import json
 import logging
 import math
+import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from functools import cached_property
 from pathlib import Path
 
 from vacation_memories.ai.ollama_client import OllamaClient
-from vacation_memories.ai.vision_analyzer import AiCoverage, VisionAnalyzer, analyze_candidates, prioritize
+from vacation_memories.ai.vision_analyzer import (
+    AI_CACHED,
+    AI_NOT_OFFERED,
+    AI_UNAVAILABLE,
+    AiCoverage,
+    VisionAnalyzer,
+    analyze_candidates,
+    prioritize,
+)
 from vacation_memories.ai.vision_schema import VisionResult
+from vacation_memories.analysis.analysis_log import AnalysisLog
 from vacation_memories.analysis.audio_classifier import AudioClassifier, AudioModelError
 from vacation_memories.analysis.cache_manager import CacheManager
 from vacation_memories.analysis.duplicate_detector import DuplicateResult, HashBackend, find_duplicates
@@ -47,7 +57,7 @@ logger = logging.getLogger(__name__)
 
 RUNTIME_PROFILE_NAME = "runtime_profile.json"
 CANDIDATES_NAME = "candidates.json"
-CANDIDATES_VERSION = 2
+CANDIDATES_VERSION = 3  # 3: timings, issues, per-file format and cache use, per-candidate AI outcome
 
 
 class RequirementsError(Exception):
@@ -82,6 +92,9 @@ class Analysis:
     files: list[MediaFile] = field(default_factory=list)  # every media file found, readable or not
     audio_analyzed: bool = False  # the sound of the clips was scored
     audio_interesting: set[str] = field(default_factory=set)  # ids of the segments whose sound is worth keeping
+    timings: dict[str, float] = field(default_factory=dict)  # seconds per stage, and the total
+    log: AnalysisLog = field(default_factory=AnalysisLog)  # files skipped and what came from the cache
+    ai_outcomes: dict[str, str] = field(default_factory=dict)  # candidate id -> what became of its frame
 
     @cached_property
     def duplicates_of_everything(self) -> DuplicateResult:
@@ -111,20 +124,31 @@ def run_analysis(
 ) -> Analysis:
     """Analyze the folder of `request` with the selection configuration and AI options of `settings`."""
     config = settings.selection
+    log, timings = AnalysisLog(), {}
+    began = lap = time.monotonic()
+
+    def lapped(stage: str) -> None:
+        nonlocal lap
+        now = time.monotonic()
+        timings[stage], lap = round(now - lap, 3), now
+
     progress.phase("scanning", 0)
     files = scan_media(request.input)
+    lapped("scanning")
     backend = HashBackend()
     with CacheManager(request.workdir) as cache:
         progress.phase("reading metadata", len(files))
         loaded = load_metadata(files, cache, request.assume_tz, check=controller.check,
-                               progress=progress.advance, runner=ToolRunner(controller))
+                               progress=progress.advance, runner=ToolRunner(controller), log=log)
         metadata = {media.rel_path: info for media, info in loaded}
         readable = [media for media, _ in loaded]
+        lapped("metadata")
 
         progress.phase("technical analysis", len(readable))
         audio = _audio_classifier(request)
         candidates = analyze_media(readable, backend, audio=audio, runner=ToolRunner(controller), cache=cache,
-                                   check=controller.check, progress=progress.advance)
+                                   check=controller.check, progress=progress.advance, log=log)
+        lapped("technical")
         audio_interesting = interesting_audio(candidates, config)
         passed, discarded = technical_filter(candidates, config)
         duplicates = find_duplicates([candidate.duplicate_item() for candidate in passed], backend)
@@ -137,7 +161,10 @@ def run_analysis(
             "%d left", len(files), len(candidates), len(candidates) - len(passed),
             len(passed) - len(survivors), len(survivors),
         )
-        ai_results, coverage = _ai_phase(request, settings, survivors, readable, cache, controller, progress, env)
+        lapped("duplicates")
+        ai_results, coverage, ai_outcomes = _ai_phase(request, settings, survivors, readable, cache, controller, progress,
+                                                      env)
+        lapped("ai")
 
     ranking = rank_candidates(survivors, metadata, duplicates, ai_results, config, ai_used=bool(ai_results))
     ranking.discarded = discarded
@@ -149,8 +176,9 @@ def run_analysis(
         "duplicates": len(passed) - len(survivors),
         "eligible": len(survivors),
     }
+    timings["total"] = round(time.monotonic() - began, 3)
     return Analysis(ranking, coverage, counts, metadata, candidates, ai_results, duplicates, files,
-                    audio is not None, audio_interesting)
+                    audio is not None, audio_interesting, timings, log, ai_outcomes)
 
 
 def _audio_classifier(request: AnalysisRequest) -> AudioClassifier | None:
@@ -196,6 +224,11 @@ def candidates_document(analysis: Analysis) -> dict:
             "path": media.rel_path.as_posix(), "type": media.kind, "size": media.size, "mtime_ns": media.mtime_ns,
             "readable": info is not None, "duration": None if info is None else info.duration,
             "has_audio": info is not None and info.has_audio,
+            "date_source": None if info is None else info.date_source,
+            "width": None if info is None else info.width, "height": None if info is None else info.height,
+            "fps": None if info is None else info.fps, "is_vfr": info is not None and info.is_vfr,
+            "rotation": 0 if info is None else info.rotation,
+            "cached": media.rel_path.as_posix() in analysis.log.technical_cached,
         })
 
     candidates = []
@@ -221,6 +254,10 @@ def candidates_document(analysis: Analysis) -> dict:
             "narrative_value": None if ai is None else ai.narrative_value,
             "audio_score": None if candidate.audio_score is None else round(candidate.audio_score, 4),
             "audio_interesting": candidate.id in analysis.audio_interesting,
+            "quality": {"sharpness": round(candidate.quality.sharpness, 4), "exposure": round(candidate.quality.exposure, 4),
+                        "contrast": round(candidate.quality.contrast, 4),
+                        "black_fraction": round(candidate.quality.black_fraction, 4)},
+            "ai_status": _ai_status(analysis, candidate.id, eligible=item is not None),
             "description": None if ai is None else ai.description,
             "captured_at": captured.isoformat(timespec="milliseconds"),
             "day": captured.date().isoformat(),
@@ -231,6 +268,9 @@ def candidates_document(analysis: Analysis) -> dict:
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "counts": analysis.counts,
         "audio": {"analyzed": analysis.audio_analyzed},
+        "timings": analysis.timings,
+        "cache": {"metadata_files": len(analysis.log.metadata_cached), "technical_files": len(analysis.log.technical_cached)},
+        "issues": [issue.to_dict() for issue in analysis.log.issues],
         "ai": {"used": analysis.ranking.ai_used,
                "coverage": None if analysis.coverage is None else analysis.coverage.to_dict()},
         "files": files,
@@ -238,10 +278,17 @@ def candidates_document(analysis: Analysis) -> dict:
     }
 
 
+def _ai_status(analysis: Analysis, candidate_id: str, *, eligible: bool) -> str | None:
+    """What became of the frame of a candidate in the AI phase; `None` when the phase did not apply to it."""
+    if analysis.coverage is None or not eligible:
+        return None
+    return analysis.ai_outcomes.get(candidate_id, AI_NOT_OFFERED)
+
+
 def _ai_phase(request, settings, survivors, readable, cache, controller, progress, env):
     if request.no_ai:
         logger.info("AI analysis skipped (--no-ai)")
-        return {}, None
+        return {}, None, {}
     client = OllamaClient(settings.ollama_url, request.model, timeout=settings.ai_timeout)
     analyzer = VisionAnalyzer(client, model=request.model, resolution=request.ai_resolution, cache=cache,
                               unload_model=settings.ai_unload_model)
@@ -264,7 +311,7 @@ def _ai_phase(request, settings, survivors, readable, cache, controller, progres
         logger.info("AI analysis: all %d frame(s) already in the cache, Ollama is not contacted", len(cached))
         coverage = AiCoverage(model=request.model, mode="cache", limit=len(selected), candidates=len(survivors),
                               selected=len(selected), analyzed=len(cached), from_cache=len(cached))
-        return cached, coverage
+        return cached, coverage, dict.fromkeys(cached, AI_CACHED)
 
     ollama = detect_ollama(env, settings.ollama_url, request.model, logger.warning)
     _record_ollama(request.workdir, ollama.to_dict())
@@ -278,7 +325,8 @@ def _ai_phase(request, settings, survivors, readable, cache, controller, progres
         coverage = AiCoverage(model=request.model, mode="unavailable", limit=len(selected),
                               candidates=len(survivors), selected=len(selected), analyzed=len(cached),
                               from_cache=len(cached))
-        return cached, coverage
+        outcomes = dict.fromkeys((candidate.id for candidate in selected), AI_UNAVAILABLE)
+        return cached, coverage, {**outcomes, **dict.fromkeys(cached, AI_CACHED)}
 
     controller.on_shutdown(client.abort)
     progress.phase("AI analysis", len(selected))
@@ -294,7 +342,7 @@ def _ai_phase(request, settings, survivors, readable, cache, controller, progres
     record_model_placement(request.workdir / RUNTIME_PROFILE_NAME, outcome.coverage.placement)
     if settings.require_ai and selected and not outcome.results:
         raise RequirementsError("the vision model gave no usable answer, and --require-ai is set")
-    return outcome.results, outcome.coverage
+    return outcome.results, outcome.coverage, outcome.outcomes
 
 
 def _record_ollama(workdir: Path, info: dict) -> None:

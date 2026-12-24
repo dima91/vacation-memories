@@ -17,6 +17,7 @@ from pathlib import Path
 
 import numpy as np
 
+from vacation_memories.analysis.analysis_log import SAMPLING_FAILED, AnalysisLog
 from vacation_memories.analysis.audio_classifier import AUDIO_VERSION, AudioClassifier, decode_audio, span_score
 from vacation_memories.analysis.cache_manager import CacheManager
 from vacation_memories.analysis.duplicate_detector import DuplicateItem, SimilarityBackend
@@ -99,11 +100,13 @@ def analyze_media(
     cache: CacheManager | None = None,
     check: Callable[[], None] | None = None,
     progress: Callable[[], None] | None = None,
+    log: AnalysisLog | None = None,
 ) -> list[Candidate]:
     """Candidates of every readable file, in the order of `files`; unreadable files are logged and skipped.
 
     With an `audio` classifier the clips' sound is scored too (`runner` decodes it). `check` is called between files
-    and during long decodes, and may raise to stop the analysis; `progress` is called after every file.
+    and during long decodes, and may raise to stop the analysis; `progress` is called after every file. `log` keeps the
+    files that were skipped and those that came from the cache.
     """
     params = analysis_params(backend, sample_interval, max_segment_seconds, hash_frames, audio is not None)
     runner = runner or ToolRunner()
@@ -114,6 +117,8 @@ def analyze_media(
         cached = cache.get_technical(media, params) if cache else None
         if cached is not None:
             candidates.extend(Candidate.from_cache(media, item) for item in cached)
+            if log:
+                log.technical_cached.add(media.rel_path.as_posix())
         else:
             try:
                 if media.kind == "photo":
@@ -123,6 +128,8 @@ def analyze_media(
                                               audio, runner)
             except SamplingError as error:
                 logger.warning("skipping %s: %s", media.rel_path, error)
+                if log:
+                    log.issue(media, SAMPLING_FAILED, error)
                 found = None
             if found is not None:
                 if cache:

@@ -14,11 +14,12 @@ import { FolderList } from "../src/screens/FoldersScreen";
 import { RegenerateDialog, SettingsForm } from "../src/screens/SettingsScreen";
 import { Workspace } from "../src/screens/EditorScreen";
 import { ProgressScreen } from "../src/screens/ProgressScreen";
+import { ReportView } from "../src/screens/ReportScreen";
 import type { JobInfo, ProjectState, StatusResponse } from "../src/api/types";
 import { NO_SELECTION, type Selection } from "../src/lib/selection";
 import { editable, readOnly, rendering } from "./actions";
 import { accessibleName, all, parseHtml, type HtmlNode } from "./dom";
-import { aiAvailable, catalog, clone, folders, planDocument, projectNew, projectPlanned, projectRendered, waveform } from "./fixtures";
+import { aiAvailable, catalog, clone, folders, planDocument, projectNew, projectPlanned, projectRendered, report, waveform } from "./fixtures";
 
 const waveforms = new Map([["brano.wav", waveform]]);
 const sounds = new Map(catalog.videos.map((video) => [video.media, waveform] as const));
@@ -833,4 +834,43 @@ test("the preview of a clip has a new address after a saved change, or the brows
   assert.notEqual(address(louder), address(document));
   assert.equal(address(clone(document)), address(document), "the same clip, the same address");
   assert.equal(address(document, louder), address(document), "an edit still to save keeps the address");
+});
+
+
+/** The fixture report with a problem of every kind the interface explains, so every text is rendered. */
+function troubledReport() {
+  const broken = report.files[0]!;
+  const codes = ["metadata_unreadable", "sampling_failed", "no_candidates", "all_discarded", "all_duplicates", "ai_frame_failed", "ai_model_failed",
+    "ai_skipped_budget", "ai_skipped_after_failures", "ai_unavailable", "ai_not_offered", "ai_aborted", "date_from_mtime", "analysis_stale", "not_recorded"];
+  const severity = (code: string) => (code.includes("aborted") || code.includes("unreadable") || code === "sampling_failed" ? "error" : code === "not_recorded" || code === "ai_not_offered" || code === "all_duplicates" ? "info" : "warning");
+  return {
+    ...clone(report),
+    ai: { used: true, coverage: { model: "m", mode: "time_budget", limit: 60, candidates: 9, selected: 9, analyzed: 4, from_cache: 1, failed: 2, skipped_by_budget: 3, skipped_after_failures: 0, aborted: false, seconds_per_frame: 31.5, placement: "gpu" }, outcomes: { analyzed: 4, model_failed: 2, skipped_budget: 3 } },
+    problems: codes.map((code) => ({ code, severity: severity(code) as "error" | "warning" | "info", count: 2, files: [{ path: broken.path, media: broken.media, message: "ffprobe said no" }] })),
+    files: [{ ...broken, readable: false, issue: { path: broken.path, code: "metadata_unreadable", message: "ffprobe said no" }, candidates: 0, eligible: 0 }, ...report.files.slice(1)],
+  };
+}
+
+test("the report: sections have headings, the table has headers, every problem explains itself", () => {
+  const html = render(<ReportView projectId={projectPlanned.id} report={troubledReport()} onOpenEditor={noop} />);
+  const root = auditHtml(html, "report");
+  assert.equal(all(root, (node) => node.tag === "h1").length, 1);
+  assert.ok(all(root, (node) => node.tag === "h2").length >= 8);
+  assert.ok(all(root, (node) => node.tag === "th" && node.attrs.scope === "col").length >= 6);
+  assert.equal(all(root, (node) => node.tag === "li" && /problem--/.test(node.attrs.class ?? "")).length, 15);
+  assert.equal((html.match(/Cosa è successo/g) ?? []).length, 15);
+  assert.equal((html.match(/Cosa fare/g) ?? []).length, 15);
+  assert.doesNotMatch(html, /report\.problem\./, "every code has its texts");
+  assert.ok(all(root, (node) => node.attrs.role === "img").length >= 2, "the charts have a text for assistive technology");
+});
+
+test("a clean report says so, and an old one says what it does not know", () => {
+  const clean = render(<ReportView projectId="p" report={{ ...clone(report), problems: [] }} onOpenEditor={noop} />);
+  auditHtml(clean, "report (clean)");
+  assert.match(clean, /Nessun problema/);
+  const old = { ...clone(report), recorded: false, timing: { ...report.timing, recorded: false, total_seconds: null, phases: [] }, ai: { ...report.ai, outcomes: null } };
+  const html = render(<ReportView projectId="p" report={old} onOpenEditor={noop} />);
+  auditHtml(html, "report (old)");
+  assert.match(html, /I tempi non sono stati registrati/);
+  assert.match(html, /non registrato/);
 });

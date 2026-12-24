@@ -4,7 +4,7 @@ import type { Catalog, JobType, ProjectState } from "../api/types";
 import { useI18n, type MessageKey } from "../i18n";
 import { clock } from "../lib/format";
 import type { SaveState } from "../lib/session";
-import { CheckIcon, AlertIcon, FilmIcon, FolderIcon, GearIcon, RedoIcon, UndoIcon } from "./icons";
+import { CheckIcon, AlertIcon, FilmIcon, FolderIcon, GearIcon, ListIcon, RedoIcon, UndoIcon } from "./icons";
 
 export interface EditBar {
   canUndo: boolean;
@@ -33,9 +33,11 @@ interface Props {
   exporting?: ExportButton;
   onChangeFolder: () => void;
   onSettings: () => void;
+  /** Opens the report of the analysis. */
+  onReport?: () => void;
 }
 
-export function TopBar({ project, catalog, requested, working, jobType, previewOutdated, edit, exporting, onChangeFolder, onSettings }: Props) {
+export function TopBar({ project, catalog, requested, working, jobType, previewOutdated, edit, exporting, onChangeFolder, onSettings, onReport }: Props) {
   const { t } = useI18n();
   const analysis = project.analysis;
   const complete = analysis.present && analysis.complete;
@@ -68,6 +70,7 @@ export function TopBar({ project, catalog, requested, working, jobType, previewO
       ) : null}
       {previewOutdated ? <span className="chip chip--warn">{t("top.previewOutdated")}</span> : null}
       {requested ? <span className="chip" aria-label={t("top.duration")}>{t("top.duration")} <span className="num">{clock(requested)}</span></span> : null}
+      {onReport && analysis.present ? <button type="button" className="btn btn--icon" aria-label={t("top.report")} title={t("top.report")} onClick={onReport}><ListIcon /></button> : null}
       <button type="button" className="btn" onClick={onSettings}><GearIcon />{t("top.settings")}</button>
       {exporting ? (
         <button type="button" className="btn btn--primary" disabled={exporting.reason !== null}

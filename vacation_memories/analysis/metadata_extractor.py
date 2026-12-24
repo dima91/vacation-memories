@@ -20,6 +20,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from PIL import Image
 
+from vacation_memories.analysis.analysis_log import METADATA_UNREADABLE, AnalysisLog
 from vacation_memories.analysis.cache_manager import CacheManager
 from vacation_memories.analysis.media_probe import (
     ProbeError,
@@ -104,10 +105,12 @@ def load_metadata(
     check: Callable[[], None] | None = None,
     progress: Callable[[], None] | None = None,
     runner: ToolRunner | None = None,
+    log: AnalysisLog | None = None,
 ) -> list[tuple[MediaFile, MediaMetadata]]:
     """Metadata of every readable file, using the cache. Unusable files are logged and skipped.
 
-    `check` is called before every file and may raise to stop; `progress` after every file.
+    `check` is called before every file and may raise to stop; `progress` after every file. `log` keeps what was skipped
+    and what came from the cache.
     """
     _resolve_zone(assume_tz)
     params = metadata_params(assume_tz)
@@ -120,11 +123,15 @@ def load_metadata(
         cached = cache.get_metadata(media, params)
         if cached is not None:
             loaded.append((media, MediaMetadata.from_dict(cached)))
+            if log:
+                log.metadata_cached.add(media.rel_path.as_posix())
             continue
         try:
             metadata = extract_metadata(media, assume_tz, runner=runner)
         except MetadataError as error:
             logger.warning("skipping %s: %s", media.rel_path, error)
+            if log:
+                log.issue(media, METADATA_UNREADABLE, error)
             continue
         cache.put_metadata(media, params, metadata.to_dict())
         loaded.append((media, metadata))

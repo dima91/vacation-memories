@@ -3,7 +3,7 @@
 // have, or with a value of the wrong kind, fails the test. So the types, the shared fixtures
 // (`tests/fixtures/editor/`) and the server (checked by `tests/test_editor_fixtures.py`) stay in agreement.
 import type {
-  AiCoverage, AiStatus, AiUsage, AnalysisInfo, Catalog, ClipAudio, CatalogItem, CatalogVideo, Effect, EffectRoom, ElementLimits, ElementRefs,
+  AiCoverage, AiStatus, AnalysisReport, ReportFile, ReportProblem, ReportProblemFile, AiUsage, AnalysisInfo, Catalog, ClipAudio, CatalogItem, CatalogVideo, Effect, EffectRoom, ElementLimits, ElementRefs,
   ExitInfo, Exclusion, FfmpegColor, FolderEntry, FoldersResponse, JobInfo, LibraryTransition, Limits, MusicLibraryTrack, MusicPart, MusicPlan, MusicTrack,
   Plan, PlanDocument, PlanElement, PlanInfo, PlanLimits, PlanWarning, PreviewInfo, Progress, ProjectState, Score, Settings, StatusResponse,
   TrimLimits, Waveform,
@@ -143,6 +143,36 @@ const folder = obj<FolderEntry>({
 });
 export const folders = obj<FoldersResponse>({ folders: arr(folder) });
 export const aiStatus = obj<AiStatus>({ available: bool, reachable: bool, model: str, model_present: bool, reason: nullable(oneOf("ollama_unreachable", "model_missing")) });
+
+const reportProblemFile = obj<ReportProblemFile>({ path: str, media: str, message: nullable(str) });
+const reportProblem = obj<ReportProblem>({ code: str, severity: oneOf("error", "warning", "info"), count: num, files: arr(reportProblemFile) });
+const reportFile = obj<ReportFile>({
+  path: str, media: str, type: oneOf("photo", "video"), readable: bool, size: nullable(num), duration: nullable(num), has_audio: nullable(bool),
+  width: nullable(num), height: nullable(num), fps: nullable(num), date_source: nullable(str), cached: nullable(bool), candidates: num, eligible: num,
+  discarded: rec(num), ai: rec(num), technical_mean: nullable(num), technical_min: nullable(num),
+  issue: nullable(obj({ path: str, code: str, message: str })),
+});
+export const report = obj<AnalysisReport>({
+  present: oneOf(true as unknown as string), recorded: bool, generated_at: nullable(str),
+  summary: obj({
+    files: num, photos: num, videos: num, readable: num, unreadable: num, without_candidates: num, size_bytes: num, video_seconds: num,
+    candidates: num, eligible: num, discarded: num,
+  }),
+  timing: obj({
+    recorded: bool, total_seconds: nullable(num), phases: arr(obj({ phase: str, seconds: num })), files_from_cache: nullable(num),
+    files_analyzed_now: nullable(num), metadata_from_cache: nullable(num),
+  }),
+  discards: arr(obj({ reason: str, count: num })),
+  duplicates: obj({ groups: num, largest: num }),
+  quality: obj({ histogram: arr(num), worst: arr(obj({ path: str, media: str, technical_mean: num })) }),
+  ai: obj({ used: bool, coverage: nullable(coverage), outcomes: nullable(rec(num)) }),
+  audio: obj({ analyzed: bool, interesting: num, videos_without_audio: num }),
+  dates: obj({
+    first: nullable(str), last: nullable(str), days: num, per_day: arr(obj({ day: str, candidates: num, eligible: num })), from_mtime: num,
+  }),
+  formats: obj({ low_resolution: num, variable_frame_rate: num, rotated: num }),
+  problems: arr(reportProblem), files: arr(reportFile),
+});
 
 export function problemsOf(spec: Spec, value: unknown, name: string): string[] {
   return spec.check(value, name);
