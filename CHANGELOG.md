@@ -9,6 +9,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Added
 
+- Editor: the analysis report. After an analysis the progress screen leads to it, and the top bar reopens it later. It lists
+  the problems first, each with what happened, what it means and what to do (unreadable files and why, files with no
+  candidates, AI frames that failed or were skipped, dates taken from the file time, a stale analysis), then the time per
+  phase, the discards, the quality distribution, the AI coverage, the audio, the dates, the formats and a table of every file.
 - Analysis: `candidates.json` version 3 records the time of every phase, the files that were skipped with the reason (`issues`),
   how much came from the cache, the format and date source of every file, the quality measures of every candidate and what
   became of the AI frame of every eligible candidate. The editor serves it as `GET /projects/{p}/report`.
