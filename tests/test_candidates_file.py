@@ -207,7 +207,8 @@ def test_an_unreadable_file_comes_with_the_reason_in_the_issues(tmp_path):
     (media / "broken.jpg").write_bytes(b"not a picture")
     document = candidates_document(analyze(media, work))
     assert [(issue["path"], issue["code"]) for issue in document["issues"]] == [("broken.jpg", "metadata_unreadable")]
-    assert document["issues"][0]["message"]
+    message = document["issues"][0]["message"]
+    assert "broken.jpg" in message and str(media) not in message  # the file by its relative path, never the folder
 
 
 def test_a_file_that_cannot_be_decoded_is_an_issue_and_has_no_candidates(tmp_path, monkeypatch):

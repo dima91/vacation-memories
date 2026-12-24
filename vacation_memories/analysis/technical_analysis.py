@@ -129,7 +129,7 @@ def analyze_media(
             except SamplingError as error:
                 logger.warning("skipping %s: %s", media.rel_path, error)
                 if log:
-                    log.issue(media.rel_path, SAMPLING_FAILED, str(error))
+                    log.issue(media, SAMPLING_FAILED, error)
                 found = None
             if found is not None:
                 if cache:

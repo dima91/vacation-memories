@@ -5,7 +5,6 @@ can say which files were left out and why. Every stage appends to one `AnalysisL
 """
 
 from dataclasses import dataclass, field
-from pathlib import PurePath
 
 METADATA_UNREADABLE = "metadata_unreadable"  # the file gave no usable metadata: it is not analyzed at all
 SAMPLING_FAILED = "sampling_failed"  # the metadata is fine but the frames could not be decoded: no candidates
@@ -27,5 +26,6 @@ class AnalysisLog:
     metadata_cached: set[str] = field(default_factory=set)  # paths whose metadata was already in the cache
     technical_cached: set[str] = field(default_factory=set)  # paths whose candidates were already in the cache
 
-    def issue(self, path: PurePath, code: str, message: str) -> None:
-        self.issues.append(Issue(path.as_posix(), code, message))
+    def issue(self, media, code: str, error: Exception) -> None:
+        """Keep a failure of `media` (a `MediaFile`): the report names the file by its relative path, never the folder."""
+        self.issues.append(Issue(media.rel_path.as_posix(), code, str(error).replace(str(media.path), media.rel_path.as_posix())))

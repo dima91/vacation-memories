@@ -131,7 +131,7 @@ def load_metadata(
         except MetadataError as error:
             logger.warning("skipping %s: %s", media.rel_path, error)
             if log:
-                log.issue(media.rel_path, METADATA_UNREADABLE, str(error))
+                log.issue(media, METADATA_UNREADABLE, error)
             continue
         cache.put_metadata(media, params, metadata.to_dict())
         loaded.append((media, metadata))
