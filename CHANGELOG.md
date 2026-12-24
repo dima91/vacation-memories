@@ -7,8 +7,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-24
+
 ### Added
 
+- Launcher: the setup page has a folder browser to choose the media and work folders, with easier navigation.
+- Launcher: Ollama appears in the start grid, and the start waits for the model download.
+- `scripts/test-all.sh` runs every test (`--only <step>` runs one step).
 - Transitions through any colour of FFmpeg's list (`ffmpeg -colors`): a fade in, a fade out or a dip can fade through
   `white`, `navy`, `#RRGGBB`… instead of black. An effect has an optional `color`, left out of the plan when it is black,
   so existing plans do not change; the schema stays 5, and earlier versions refuse a coloured effect. The editor lists
@@ -29,6 +34,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - The `transition_max_fraction` setting is still accepted but ignored.
 - Editor: the "Hard cut" item is gone from the transitions library; a fade is removed with its button, the Delete key or
   Undo.
+- CI: the `tests` job runs `scripts/test-all.sh` split into parallel units.
+
+### Fixed
+
+- Editor: the preview video URL is versioned, so a new render is not hidden by the browser cache.
 
 ## [0.3.0] - 2026-12-21
 
