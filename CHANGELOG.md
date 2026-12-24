@@ -7,6 +7,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Added
+
+- Editor: a scissors button on the timeline turns on the cut mode; a click on a video clip cuts it in two at the pointer
+  (on the grid of a tenth of a second, each half at least the minimum moment length). The halves touch, so the seam
+  marker can join them again. The fade in and the dips stay with their half, the fade out goes to the second, and the
+  sound is cut in two with no fade at the cut. Esc or the button leaves the mode.
+
 ## [0.4.0] - 2026-12-24
 
 ### Added
