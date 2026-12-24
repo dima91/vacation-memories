@@ -356,6 +356,8 @@ input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--accent);
 /* The join marker on the seam of two touching moments: in the strip under the clips, so it never covers a clip (the lane starts at 28 px, under the ruler). */
 .seam { position: absolute; top: 98px; z-index: 4; display: grid; place-items: center; width: 18px; height: 18px; margin-left: -9px; padding: 0; background: var(--panel2); border: 1px solid var(--ctl); border-radius: 50%; color: #fff; cursor: pointer; }
 .seam:hover, .seam:focus-visible { background: var(--accent); border-color: #fff; color: var(--onaccent); }
+.lane--clips.is-cutting .clip--video .clip__body { cursor: crosshair; }
+.cut-guide { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--accent); pointer-events: none; z-index: 5; }
 .insertion { position: absolute; top: 0; bottom: 0; width: 3px; margin-left: -1.5px; background: var(--accent); pointer-events: none; z-index: 3; }
 .clip__grab { width: 100%; height: 100%; }
 

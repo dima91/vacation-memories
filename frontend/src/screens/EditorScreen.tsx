@@ -27,7 +27,7 @@ import {
 } from "../lib/musicEdit";
 import {
   addElements, excludeCandidate, excludeElement, lostEffects, mergeableWith, mergeElements, moveElement, newMoment, removeElement, restoreCandidate,
-  seamEffects, selectAddable, setMomentEdge, setPhotoDuration,
+  seamEffects, selectAddable, setMomentEdge, setPhotoDuration, splitElement,
 } from "../lib/planEdit";
 import { disableSound, enableSound, lostSound, setSoundEdge, setSoundFade, setSoundVolume } from "../lib/soundEdit";
 import { canRender, isRunning } from "../lib/render";
@@ -385,6 +385,18 @@ export function Workspace({ project, initial, catalog, incomplete, onSaved, onJo
         if (!apply((plan) => mergeElements(plan, id, minimum()), undefined, true)) return;
         setSelection({ kind: "element", id });
         if (dropped > 0) notify(plural("notice.mergeEffects", dropped), true);
+      },
+      cut: (id, at) => {
+        const element = latest.current.elements.find((entry) => entry.id === id);
+        const minLength = element ? trimRange(limits.current.elements[id], element)?.minLength : undefined;
+        if (minLength === undefined) return;
+        const before = latest.current;
+        const next = apply((plan) => splitElement(plan, id, at, minLength, minimum(), limits.current.audio.min_length), undefined, true);
+        if (!next) return;
+        const second = next.elements[next.elements.findIndex((entry) => entry.id === id) + 1];
+        if (second) setSelection({ kind: "element", id: second.id });
+        // `lostEffects` would count the fade out that moved to the second half, so only the sound is told
+        if (lostSound(before, next) > 0) notify(t("notice.soundRemoved"), true);
       },
       remove: (id) => {
         if (apply((plan) => removeElement(plan, id, minimum()))) {

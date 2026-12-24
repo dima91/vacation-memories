@@ -34,3 +34,4 @@ export const RedoIcon = () => <Icon><path d="m15 14 5-5-5-5" /><path d="M20 9H10
 export const EyeOffIcon = () => <Icon size={16}><path d="M3 3l18 18" /><path d="M10.6 6.2A10 10 0 0 1 12 6c6 0 9 6 9 6a15 15 0 0 1-3 3.7M6.6 7.6C4 9.3 3 12 3 12s3 6 9 6a9 9 0 0 0 3.2-.6" /></Icon>;
 export const EyeIcon = () => <Icon size={16}><path d="M3 12s3-6 9-6 9 6 9 6-3 6-9 6-9-6-9-6z" /><circle cx="12" cy="12" r="3" /></Icon>;
 export const TrashIcon = () => <Icon><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></Icon>;
+export const ScissorsIcon = () => <Icon><circle cx="6" cy="6" r="3" /><circle cx="6" cy="18" r="3" /><path d="M20 4 8.1 15.9M14.5 14.5 20 20M8.1 8.1 12 12" /></Icon>;
