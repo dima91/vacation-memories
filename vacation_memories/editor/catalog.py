@@ -10,7 +10,7 @@ from collections.abc import Iterable, Sequence
 from pathlib import Path
 
 from vacation_memories.editor.ids import opaque_id
-from vacation_memories.planning.edit_plan import DIP, DISSOLVE, FADE_IN, FADE_OUT, EditPlan
+from vacation_memories.planning.edit_plan import DIP, FADE_IN, FADE_OUT, EditPlan
 from vacation_memories.planning.edit_planner import EXCLUSION_OVERLAP_SECONDS
 
 AUDIO_EXTENSIONS = frozenset({".mp3", ".wav", ".m4a", ".flac", ".ogg", ".opus", ".aac"})
@@ -18,7 +18,7 @@ MAX_TRACKS = 2000
 
 SELECTED, EXCLUDED, DISCARDED, AVAILABLE = "selected", "excluded", "discarded", "available"
 # Where each effect can go (section 8): the interface needs it to offer them and to snap them to the clip.
-_POSITIONS = {FADE_IN: "start", FADE_OUT: "end", DISSOLVE: "start", DIP: "anywhere"}
+_POSITIONS = {FADE_IN: "start", FADE_OUT: "end", DIP: "anywhere"}
 
 
 def file_id(source: str) -> str:
@@ -52,14 +52,14 @@ def transition_library(defaults: dict[str, float], minimum: float) -> list[dict]
 
 
 def build_catalog(document: dict | None, plan: EditPlan | None, tracks: Iterable[dict],
-                  library: Sequence[dict]) -> dict:
-    """Photos, videos with their moments, the transition library and the tracks.
+                  library: Sequence[dict], colors: Sequence[dict] = ()) -> dict:
+    """Photos, videos with their moments, the transition library, the colours a fade may use and the tracks.
 
     `status` of every candidate: `selected` (in the plan), `excluded` (the user hid or deleted it),
     `discarded` (the analysis left it out, with its reason) or `available`.
     """
     catalog: dict = {"analysis": None, "photos": [], "videos": [], "transitions": list(library),
-                     "music": {"tracks": list(tracks)}}
+                     "colors": list(colors), "music": {"tracks": list(tracks)}}
     if document is None:
         return catalog
     in_plan = set() if plan is None else {element.id for element in plan.elements}

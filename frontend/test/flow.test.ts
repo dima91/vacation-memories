@@ -49,6 +49,7 @@ test("media are named by opaque ids in the URLs, never by file names", () => {
   assert.equal(urls.thumb("p-1", "0123456789abcdef", 3.5), "/api/projects/p-1/thumb/0123456789abcdef?t=3.5");
   assert.equal(urls.clip("p-1", "fedcba9876543210"), "/api/projects/p-1/clip/fedcba9876543210");
   assert.equal(urls.video("p-1", "memories_preview"), "/api/projects/p-1/video/memories_preview");
+  assert.equal(urls.video("p-1", "memories_preview", "2026-12-23T18:54:42+00:00"), "/api/projects/p-1/video/memories_preview?v=2026-12-23T18%3A54%3A42%2B00%3A00");
 });
 
 test("the notice about the AI says what is missing", () => {
@@ -81,9 +82,11 @@ function gesture(plan: Plan, steps: ((start: Plan) => Plan)[]) {
 }
 
 test("a trim dragged past the sound and back keeps the sound and the effects, and is one step", () => {
-  const moment = planDocument.plan.elements.find((element) => element.type === "video" && element.effects.length > 1)!;
-  const from = moment.start!;
-  const heard = enableSound(planDocument.plan, moment.id);
+  const found = planDocument.plan.elements.find((element) => element.type === "video" && element.effects.length > 0)!;
+  const moment = { ...found, start: Math.round(found.start! * 10) / 10, end: Math.round(found.start! * 10) / 10 + found.duration }; // on the grid of a tenth
+  const plan = { ...planDocument.plan, elements: planDocument.plan.elements.map((element) => (element.id === moment.id ? moment : element)) };
+  const from = moment.start;
+  const heard = enableSound(plan, moment.id);
   const trims = { start: { min: 0, max: moment.end! }, end: { min: 0, max: moment.end! }, minLength: 0.2 };
   const trim = (value: number) => (start: Plan) => setMomentEdge(start, moment.id, "start", value, trims, 0.2);
   const past = from + (moment.end! - from) - 0.3; // 0.3 s of sound are left, under the minimum

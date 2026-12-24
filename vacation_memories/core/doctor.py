@@ -23,7 +23,6 @@ REQUIRED_FFMPEG_ENCODERS = ("libx264", "aac")
 # Single source of truth for the filters the renderer uses; the Dockerfile build check repeats it
 # and a test keeps the two lists equal.
 REQUIRED_FFMPEG_FILTERS = (
-    "xfade",
     "zoompan",
     "fps",
     "scale",

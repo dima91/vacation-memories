@@ -67,7 +67,7 @@ def live_documents(root: Path) -> dict[str, object]:
         _, _, opened = client.post("/api/projects", {"folder": FOLDER})
         project = opened["id"]
         documents["project_new.json"] = client.get(f"/api/projects/{project}")[2]
-        assert client.put(f"/api/projects/{project}/settings", {"duration": "0:30"})[0] == 200
+        assert client.put(f"/api/projects/{project}/settings", {"duration": "0:45"})[0] == 200
         status, _, job = client.post(f"/api/projects/{project}/jobs", {"type": "plan", "ai": False})
         assert status == 202, job
         finished = wait_for_job(client, project)
@@ -79,6 +79,8 @@ def live_documents(root: Path) -> dict[str, object]:
         photo = next(element for element in plan["elements"] if element["type"] == "photo")
         photo.update(duration=4.5, duration_origin="user")
         clip = next(element for element in plan["elements"] if element["type"] == "video")
+        # one moment of video only: the editor tests add the other video themselves
+        plan["elements"] = [element for element in plan["elements"] if element["type"] == "photo" or element is clip]
         clip["effects"] = [*clip["effects"], {"id": "user-dip-1", "type": "dip", "offset": 1.0, "duration": 0.6,
                                               "origin": "user"}]
         hidden = next(item for item in client.get(f"/api/projects/{project}/catalog")[2]["photos"]
@@ -118,7 +120,8 @@ def assert_same_shape(live, stored, where=""):
         if where.endswith(OPAQUE):
             return
         if where.endswith(KEYED_BY_ID) and not where.endswith("plan.elements[].effects"):
-            assert bool(live) == bool(stored), where
+            # which clips carry effects depends on the plan: only the shape of an entry is compared
+            assert bool(live) == bool(stored) or where.endswith(".<id>.effects"), where
             if live and stored:
                 assert_same_shape(next(iter(live.values())), next(iter(stored.values())), f"{where}.<id>")
             return
@@ -165,7 +168,7 @@ def test_the_plan_fixture_is_a_valid_current_plan():
     from vacation_memories.planning.edit_plan import plan_from_dict
 
     plan = plan_from_dict(json.loads((FIXTURES / "plan_v4.json").read_text(encoding="utf-8")))
-    assert plan.schema_version == 4 and plan.music is not None and len(plan.excluded) == 1
+    assert plan.schema_version == 5 and plan.music is not None and len(plan.excluded) == 1
     assert any(effect.origin == "user" for element in plan.elements for effect in element.effects)
 
 

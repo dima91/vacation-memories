@@ -12,8 +12,22 @@
       "files": 18,
       "readable_files": 18
     },
-    "generated_at": "2026-11-29T16:28:27+00:00"
+    "generated_at": "2026-12-22T20:52:46+00:00"
   },
+  "colors": [
+    {
+      "hex": "#f0f8ff",
+      "name": "AliceBlue"
+    },
+    {
+      "hex": "#000000",
+      "name": "Black"
+    },
+    {
+      "hex": "#ffffff",
+      "name": "White"
+    }
+  ],
   "music": {
     "tracks": [
       {
@@ -422,7 +436,7 @@
       "status": "discarded"
     }
   ],
-  "revision": "e97bc0095e49738f",
+  "revision": "04dc168657525b5d",
   "transitions": [
     {
       "default_seconds": 1.0,
@@ -435,12 +449,6 @@
       "min_seconds": 0.2,
       "position": "end",
       "type": "fade_out"
-    },
-    {
-      "default_seconds": 0.8,
-      "min_seconds": 0.2,
-      "position": "start",
-      "type": "dissolve"
     },
     {
       "default_seconds": 0.8,

@@ -10,7 +10,7 @@ from tests.render_fakes import (
     video_element,
 )
 from vacation_memories.planning.edit_plan import DIP, FADE_IN, ClipAudio
-from vacation_memories.planning.transitions import TransitionRules, layout_timeline
+from vacation_memories.planning.transitions import layout_timeline
 from vacation_memories.rendering.clip_audio import (
     DUCK_RATE, Piece, build_clip_track, ducking_gain, plan_pieces,
 )
@@ -23,7 +23,7 @@ RATE = 1000  # one sample per millisecond: easy to count
 
 def layout_of(elements):
     frames = [round(element.duration * 10) for element in elements]
-    return layout_timeline(frames, [element.transition_in for element in elements], FPS, TransitionRules())
+    return layout_timeline(frames, FPS)
 
 
 def pieces_of(elements, *, fades=None, edge=0.0):
@@ -36,9 +36,9 @@ def clip(source, start, end, sound=None, **extra):
     return video_element(source, start, end, audio=sound, **extra)
 
 
-def two_clips(first=None, second=None, dissolve=0.0):
-    """a.mp4 0-2 s of its source, then b.mp4 5-7 s: on the timeline 0-2 and 2-4 (less the dissolve)."""
-    return [clip("a.mp4", 0, 2, first), clip("b.mp4", 5, 7, second, dissolve=dissolve)]
+def two_clips(first=None, second=None):
+    """a.mp4 0-2 s of its source, then b.mp4 5-7 s: on the timeline 0-2 and 2-4."""
+    return [clip("a.mp4", 0, 2, first), clip("b.mp4", 5, 7, second)]
 
 
 def at(pieces, source, seconds):
@@ -83,16 +83,13 @@ def test_where_a_fade_and_the_edge_meet_the_lower_of_the_two_wins():
     assert piece.gain[950] == pytest.approx(0.5, abs=0.01)  # the lower of 0.95 and 0.5, not their product
 
 
-def test_a_dissolve_crossfades_the_two_clips():
-    pieces = pieces_of(two_clips(ClipAudio(0, 2), ClipAudio(5, 7), dissolve=0.5))
-    assert len(pieces) == 2
-    out, in_ = at(pieces, "a.mp4", 1.75), at(pieces, "b.mp4", 1.75)
-    assert out == pytest.approx(0.5, abs=0.02) and in_ == pytest.approx(0.5, abs=0.02)
-    assert out + in_ == pytest.approx(1)
+def test_two_neighbour_clips_never_overlap():
+    pieces = pieces_of(two_clips(ClipAudio(0, 2), ClipAudio(5, 7)))
+    assert [(piece.start, piece.start + len(piece.gain)) for piece in pieces] == [(0, 2000), (2000, 4000)]
 
 
-def test_two_clips_across_a_dissolve_keep_their_own_volume():
-    elements = two_clips(ClipAudio(0, 2, volume=0.5), ClipAudio(5, 7), dissolve=0.5)
+def test_two_neighbour_clips_keep_their_own_volume():
+    elements = two_clips(ClipAudio(0, 2, volume=0.5), ClipAudio(5, 7))
     first, second = pieces_of(elements)
     assert first.volume == 0.5 and second.volume == 1.0
     assert at([first, second], "a.mp4", 1.0) == pytest.approx(0.5)
@@ -127,7 +124,7 @@ def test_a_stretch_beyond_its_clip_is_heard_only_on_it():
 def test_a_stretch_to_the_end_of_a_clip_reaches_the_end_of_what_is_shown():
     # 32 frames at 30 fps become 26 frames at 24 fps: the clip shown is longer than its extent.
     elements = [clip("a.mp4", 0, 32 / 30, ClipAudio(0, 32 / 30))]
-    layout = layout_timeline([26], [elements[0].transition_in], Fraction(24), TransitionRules())
+    layout = layout_timeline([26], Fraction(24))
     (piece,) = plan_pieces(elements, layout, [()], rate=RATE, edge=0.0)
     assert len(piece.gain) == round(26 * RATE / 24)
 

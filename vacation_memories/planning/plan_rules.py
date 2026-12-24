@@ -7,28 +7,26 @@ a hand-edited plan) cannot save what the rules forbid.
 
 Everything is on top of `transitions.layout_timeline`, the only layout and duration function: the
 duration of a plan is `plan_duration`, which is what the planner writes as `planned_duration` and
-what the renderer builds, with the dissolves overlapping their clips (decision D2).
+what the renderer builds: the sum of the clips, because no transition overlaps a clip (decision D16).
 
 Limits, with the decisions of section 16:
 - a photo lasts 1 to 30 s;
 - a video moment lasts at least 1 s, stays inside its video and does not overlap the other moments of
   the same video;
-- `fade_in`, `fade_out` and `dissolve` stay at the edges of their clip, `dip` is the only effect that
-  can sit in the middle (D1); an effect stays inside its clip, does not overlap the other effects of
-  the clip (the dissolve into the next clip counts, it covers the end of this one), and an effect of
-  the user lasts at least `rules.min_seconds` (0.2 s by default); a dissolve must fit in the free space
-  of both clips it joins. The dissolves of the planner keep the 25% limit of the specification (D3);
+- `fade_in` and `fade_out` stay at the edges of their clip, `dip` is the only effect that can sit in the
+  middle (D1); an effect stays inside its clip, does not overlap the other effects of the clip, and an
+  effect of the user lasts at least `rules.min_seconds` (0.2 s by default). Lengthening one never reaches
+  a neighbour clip (D16);
 - the music shift leaves at least a second of music in the video, and a part of a track lasts at least a second;
 - the sound of a clip stays inside its clip, at a volume of at most `AUDIO_MAX_VOLUME`, and its two fades fit in
   it; a stretch of the user lasts at least `AUDIO_MIN_RANGE_SECONDS`.
 """
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 
 from vacation_memories.planning.edit_plan import (
     DIP,
-    DISSOLVE,
     EFFECT_TYPES,
     FADE_IN,
     FADE_OUT,
@@ -42,7 +40,7 @@ from vacation_memories.planning.edit_plan import (
     PlanError,
     plan_layout,
 )
-from vacation_memories.planning.transitions import PLANNER, USER, TransitionRules
+from vacation_memories.planning.transitions import USER, TransitionRules
 
 PHOTO_MIN_SECONDS = 1.0
 PHOTO_MAX_SECONDS = 30.0
@@ -83,7 +81,7 @@ class TrimLimits:
 class EffectRoom:
     """The stretches of a clip (seconds from its start) where an effect of a type can sit.
 
-    `fade_in` and `dissolve` start at the clip's start and `fade_out` ends at its end, so for them the
+    `fade_in` starts at the clip's start and `fade_out` ends at its end, so for them the
     window is also the longest they can last; a `dip` can slide inside any window. Windows shorter than
     the minimum are not listed: no window means the effect cannot be added.
     """
@@ -159,9 +157,9 @@ class PlanLimits:
 # --- duration ---------------------------------------------------------------------------------------
 
 
-def plan_duration(plan: EditPlan, rules: TransitionRules) -> float:
-    """Seconds of the video: the clips minus the overlaps of the dissolves, from the shared layout."""
-    return round(plan_layout(plan, rules).duration, 6) if plan.elements else 0.0
+def plan_duration(plan: EditPlan) -> float:
+    """Seconds of the video: the clips one after the other, from the shared layout."""
+    return round(plan_layout(plan).duration, 6) if plan.elements else 0.0
 
 
 # --- photos and moments ---------------------------------------------------------------------------
@@ -188,23 +186,13 @@ def trim_limits(elements: Sequence[PlanElement], index: int, media_duration: flo
 def effect_room(
     elements: Sequence[PlanElement], index: int, kind: str, rules: TransitionRules, *, ignore: str | None = None
 ) -> EffectRoom:
-    """Where an effect of `kind` fits on clip `index`; `ignore` is the id of the effect being moved or resized.
-
-    For a dissolve, `index` is the incoming clip and the room is the free space of both clips.
-    """
+    """Where an effect of `kind` fits on clip `index`; `ignore` is the id of the effect being moved or resized."""
     element = elements[index]
-    taken = _taken(elements, index, ignore)
+    taken = _taken(element, ignore)
     if kind == FADE_IN:
         windows = [(0.0, min((start for start, _ in taken), default=element.duration))]
     elif kind == FADE_OUT:
         windows = [(max((end for _, end in taken), default=0.0), element.duration)]
-    elif kind == DISSOLVE:
-        windows = []
-        if index > 0:
-            head = min((start for start, _ in taken), default=element.duration)
-            previous = elements[index - 1]
-            tail = previous.duration - max((end for _, end in _taken(elements, index - 1, ignore)), default=0.0)
-            windows = [(0.0, min(head, tail))]
     elif kind == DIP:
         windows = _gaps(taken, element.duration)
     else:
@@ -214,15 +202,9 @@ def effect_room(
     return EffectRoom(kind, fitting)
 
 
-def _taken(elements: Sequence[PlanElement], index: int, ignore: str | None) -> list[Window]:
-    """The stretches of clip `index` that effects occupy, the dissolve into the next clip included."""
-    element = elements[index]
-    taken = [(effect.offset, effect.end) for effect in element.effects if effect.id != ignore]
-    if index + 1 < len(elements):
-        for effect in elements[index + 1].effects:
-            if effect.type == DISSOLVE and effect.id != ignore:
-                taken.append((max(0.0, element.duration - effect.duration), element.duration))
-    return sorted(taken)
+def _taken(element: PlanElement, ignore: str | None) -> list[Window]:
+    """The stretches of a clip that its effects occupy."""
+    return sorted((effect.offset, effect.end) for effect in element.effects if effect.id != ignore)
 
 
 def _gaps(taken: list[Window], length: float) -> list[Window]:
@@ -302,7 +284,7 @@ def plan_limits(
                      for effect in element.effects},
             available={kind: effect_room(elements, index, kind, rules) for kind in EFFECT_TYPES},
         )
-    music = None if plan.music is None else music_offset_limits(plan.music, plan_duration(plan, rules))
+    music = None if plan.music is None else music_offset_limits(plan.music, plan_duration(plan))
     return PlanLimits(result, rules.min_seconds, music)
 
 
@@ -315,11 +297,13 @@ def check_plan(
     *,
     media_durations: Mapping[str, float] | None = None,
     track_durations: Mapping[str, float] | None = None,
+    color_names: Collection[str] | None = None,
 ) -> list[Violation]:
     """Every rule the plan breaks, with its place; an empty list means the plan respects the limits.
 
     `media_durations` and `track_durations` (by source and by music file) are optional: a bound that
-    needs a length that is not known is not checked.
+    needs a length that is not known is not checked. `color_names` are the lowercase colour names FFmpeg
+    knows; without them a name is not checked (`#RRGGBB` always passes).
     """
     violations: list[Violation] = []
     elements = plan.elements
@@ -330,7 +314,7 @@ def check_plan(
             _check_photo(element, where, violations)
         else:
             _check_moment(elements, index, where, media_durations.get(element.source), violations)
-        _check_effects(elements, index, where, rules, violations)
+        _check_effects(element, where, rules, color_names, violations)
         _check_sound(element, where, violations)
     if plan.music is not None:
         _check_music(plan, rules, track_durations or {}, violations)
@@ -374,60 +358,34 @@ def _check_moment(
 
 
 def _check_effects(
-    elements: Sequence[PlanElement], index: int, where: str, rules: TransitionRules, violations: list[Violation]
+    element: PlanElement, where: str, rules: TransitionRules, color_names: Collection[str] | None,
+    violations: list[Violation],
 ) -> None:
-    element = elements[index]
     length = element.duration
     for number, effect in enumerate(element.effects):
         here = f"{where}.effects[{number}]"
+        if color_names is not None and not effect.color.startswith("#") and effect.color.lower() not in color_names:
+            violations.append(Violation(f"{here}.color", f"{effect.color!r} is not a colour FFmpeg knows"))
         if effect.offset < -TOLERANCE or effect.end > length + TOLERANCE:
             violations.append(Violation(here, f"the {effect.type} does not fit in the clip, which lasts {length:g} s"))
             continue
-        if effect.type in (FADE_IN, DISSOLVE) and abs(effect.offset) > TOLERANCE:
-            violations.append(Violation(here, f"a {effect.type} starts at the start of the clip (offset 0)"))
+        if effect.type == FADE_IN and abs(effect.offset) > TOLERANCE:
+            violations.append(Violation(here, "a fade_in starts at the start of the clip (offset 0)"))
         if effect.type == FADE_OUT and abs(effect.end - length) > TOLERANCE:
             violations.append(Violation(here, "a fade_out ends at the end of the clip"))
         if effect.origin == USER and effect.duration < rules.min_seconds - TOLERANCE:
             violations.append(Violation(here, f"an effect lasts at least {rules.min_seconds:g} s, got {effect.duration:g}"))
-        if effect.type == DISSOLVE:
-            _check_dissolve(elements, index, number, here, rules, violations)
-    _check_overlaps(elements, index, where, violations)
+    _check_overlaps(element, where, violations)
 
 
-def _check_dissolve(
-    elements: Sequence[PlanElement], index: int, number: int, here: str, rules: TransitionRules,
-    violations: list[Violation],
-) -> None:
-    effect = elements[index].effects[number]
-    if index == 0:
-        violations.append(Violation(here, "the first clip has no clip before it to dissolve from"))
-        return
-    previous = elements[index - 1]
-    if effect.duration > previous.duration + TOLERANCE:
-        violations.append(Violation(here, f"the dissolve does not fit in the previous clip, which lasts {previous.duration:g} s"))
-    elif effect.origin == PLANNER:
-        limit = rules.max_fraction * min(previous.duration, elements[index].duration)
-        if effect.duration > limit + TOLERANCE:
-            violations.append(Violation(
-                here, f"a dissolve of the planner lasts at most {rules.max_fraction:.0%} of the shorter clip ({limit:g} s)",
-            ))
-
-
-def _check_overlaps(elements: Sequence[PlanElement], index: int, where: str, violations: list[Violation]) -> None:
-    element = elements[index]
+def _check_overlaps(element: PlanElement, where: str, violations: list[Violation]) -> None:
     labelled = [(effect.offset, effect.end, f"{where}.effects[{number}]", f"{effect.type} effect {effect.id!r}")
                 for number, effect in enumerate(element.effects)]
-    if index + 1 < len(elements):
-        for effect in elements[index + 1].effects:
-            if effect.type == DISSOLVE:
-                start = max(0.0, element.duration - effect.duration)
-                labelled.append((start, element.duration, f"{where}", "dissolve into the next clip"))
     for first in range(len(labelled)):
         for second in range(first + 1, len(labelled)):
             a, b = labelled[first], labelled[second]
             if a[0] < b[1] - TOLERANCE and b[0] < a[1] - TOLERANCE:
-                path, other = (a[2], b[3]) if a[2] != where else (b[2], a[3])
-                violations.append(Violation(path, f"overlaps the {other}"))
+                violations.append(Violation(a[2], f"overlaps the {b[3]}"))
 
 
 def _check_music(
@@ -448,7 +406,7 @@ def _check_music(
                 violations.append(Violation(here, f"a part of the music lasts at least {MUSIC_MIN_PART_SECONDS:g} s"))
             if part.fade_in + part.fade_out > part.length + TOLERANCE:
                 violations.append(Violation(here, "the fade-in and the fade-out do not fit in the part"))
-    limits = music_offset_limits(music, plan_duration(plan, rules))
+    limits = music_offset_limits(music, plan_duration(plan))
     if not limits.minimum - TOLERANCE <= music.offset <= limits.maximum + TOLERANCE:
         violations.append(Violation(
             "music.offset",

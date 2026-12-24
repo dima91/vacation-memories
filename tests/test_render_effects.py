@@ -5,13 +5,7 @@ from fractions import Fraction
 import pytest
 
 from vacation_memories.planning.edit_plan import DIP, FADE_IN, FADE_OUT, VIDEO, Effect, PlanElement
-from vacation_memories.planning.transitions import (
-    DISSOLVE,
-    PLANNER,
-    USER,
-    TransitionRules,
-    layout_timeline,
-)
+from vacation_memories.planning.transitions import USER, TransitionRules, layout_timeline
 from vacation_memories.rendering.effects import music_fades, resolve_effects
 from vacation_memories.rendering.render_filters import ClipFade
 
@@ -29,7 +23,7 @@ def effect(kind: str, offset: float, duration: float, origin: str = USER, identi
 
 def resolve(*elements: PlanElement):
     frames = [round(element.duration * 30) for element in elements]
-    layout = layout_timeline(frames, [element.transition_in for element in elements], FPS, RULES)
+    layout = layout_timeline(frames, FPS)
     return resolve_effects(list(elements), layout, RULES), layout
 
 
@@ -64,26 +58,10 @@ def test_a_fade_out_that_does_not_end_at_the_clip_end_snaps_to_it():
     assert "end of the clip" in result.adjusted[0].reason
 
 
-def test_a_fade_out_on_a_clip_that_ends_in_a_dissolve_is_dropped():
-    dissolve = (effect(DISSOLVE, 0.0, 1.0, PLANNER, "d"),)
-    result, layout = resolve(clip(4.0, effect(FADE_OUT, 2.5, 1.5)), clip(4.0, *dissolve))
-    assert layout.placements[1].dissolve_frames == 30  # the last second of the clip is the dissolve's
-    assert result.fades[0] == ()
-    assert "overlaps" in result.adjusted[0].reason
-
-
 def test_a_fade_out_shrinks_to_the_room_a_long_fade_in_leaves():
     result, _ = resolve(clip(4.0, effect(FADE_IN, 0.0, 3.0), effect(FADE_OUT, 2.0, 2.0)))
     assert result.fades == [(ClipFade(FADE_IN, 0, 90), ClipFade(FADE_OUT, 90, 30))]
     assert result.adjusted[0].effective_duration == pytest.approx(1.0)
-
-
-def test_a_fade_in_on_a_clip_that_starts_with_a_dissolve_is_dropped():
-    dissolve = (effect(DISSOLVE, 0.0, 1.0, PLANNER, "d"),)
-    result, _ = resolve(clip(4.0), clip(4.0, effect(FADE_IN, 0.0, 1.0), *dissolve))
-    assert result.fades[1] == ()
-    [note] = result.adjusted
-    assert note.effective_duration is None and "overlaps" in note.reason
 
 
 def test_an_effect_below_the_minimum_is_dropped_with_a_note():
@@ -125,7 +103,14 @@ def test_the_notes_name_the_effect_and_what_it_asked_for():
 
 def test_applied_effects_are_listed_with_their_effective_extent():
     result, _ = resolve(clip(4.0, effect(FADE_IN, 0.0, 1.0, identifier="fx-1")))
-    assert result.applied == [{"id": "fx-1", "type": FADE_IN, "offset": 0.0, "duration": 1.0}]
+    assert result.applied == [{"id": "fx-1", "type": FADE_IN, "color": "black", "offset": 0.0, "duration": 1.0}]
+
+
+def test_the_colour_of_an_effect_reaches_the_fade_and_the_report():
+    result, _ = resolve(clip(4.0, Effect("fx-1", FADE_OUT, 3.0, 1.0, USER, "white"),
+                             Effect("fx-2", DIP, 1.0, 0.5, USER, "#102030")))
+    assert result.fades == [(ClipFade(DIP, 30, 15, "#102030"), ClipFade(FADE_OUT, 90, 30, "white"))]
+    assert [(item["id"], item["color"]) for item in result.applied] == [("fx-1", "white"), ("fx-2", "#102030")]
 
 
 class TestMusicFades:

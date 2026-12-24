@@ -1,8 +1,8 @@
 // What the panels can ask of the editor (sections 11 and 12 of UI-SPEC.md). `EditorScreen` implements it on the plan on
 // screen; the panels only call it, so they do not know how an edit is made, kept inside the limits or saved.
-import type { CatalogItem } from "../api/types";
+import type { CatalogItem, EffectType } from "../api/types";
 import type { DragPayload } from "../lib/dnd";
-import type { LibraryKind, Placement } from "../lib/effectEdit";
+import type { Placement } from "../lib/effectEdit";
 
 export interface EditActions {
   /** The plan cannot be changed now: the project is in use elsewhere, or the analysis is running. */
@@ -45,12 +45,14 @@ export interface EditActions {
   /** A transition of the library, or one of the timeline, dropped on a clip at a point of it (seconds from its start). */
   dropTransition(payload: Extract<DragPayload, { kind: "transition" | "effect" }>, elementId: string, at: number): void;
   /** The "Apply" button of a library transition: wherever it makes sense on the whole video. */
-  applyTransition(kind: LibraryKind): void;
+  applyTransition(kind: EffectType): void;
   removeEffect(id: string): void;
   /** One edge of an effect (the handles), as a time of its clip. */
   setEffectEdge(id: string, edge: "start" | "end", value: number): void;
   setEffectStart(id: string, value: number): void;
   setEffectDuration(id: string, value: number): void;
+  /** The colour a transition fades through: an FFmpeg name or `#RRGGBB`. */
+  setEffectColor(id: string, color: string): void;
 
   // --- music (U6) ---
   /** A track of the music root added to the video, whole, at a slot of the music lane (the end by default). */

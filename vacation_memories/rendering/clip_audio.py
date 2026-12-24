@@ -1,7 +1,7 @@
 """The original sound of the clips: the stretch each clip carries in its `audio` (section 8).
 
 A clip is heard from the matching point of its source, wherever the final layout has it, with the
-envelope of its picture (crossfaded across a dissolve, faded where the clip fades) and with its own
+envelope of its picture (faded where the clip fades) and with its own
 volume and fades. The segments stay silent: the sound is one separate track, mixed in the last pass,
 with a curve that lowers the music under it.
 """
@@ -85,7 +85,7 @@ def plan_pieces(
 
 
 def _picture_envelope(layout: Layout, index: int, fades: tuple[ClipFade, ...], sample) -> np.ndarray:
-    """How much of clip `index` is on screen, per sample: the dissolves at its edges and its fades."""
+    """How much of clip `index` is on screen, per sample: its fades."""
     placement = layout.placements[index]
     first = sample(placement.start_frame)
     envelope = np.ones(sample(placement.end_frame) - first)
@@ -93,11 +93,6 @@ def _picture_envelope(layout: Layout, index: int, fades: tuple[ClipFade, ...], s
     def at(frame: int) -> int:
         return sample(placement.start_frame + frame) - first
 
-    incoming = at(placement.dissolve_frames)
-    envelope[:incoming] *= _rising(incoming)
-    if index + 1 < len(layout.placements):
-        outgoing = at(placement.frames - layout.placements[index + 1].dissolve_frames)
-        envelope[outgoing:] *= 1 - _rising(len(envelope) - outgoing)
     # Like FFmpeg's `fade`: everything before a fade in, and after a fade out, is black.
     for fade in fades:
         start, end = at(fade.start), at(fade.start + fade.frames)

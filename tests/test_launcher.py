@@ -281,6 +281,47 @@ def test_first_start_pulls_then_starts_then_runs_ollama(layout, payload, tmp_pat
     assert "VM_IMAGE='example/vacation-memories:1.2.3'" in layout.env_file.read_text()
 
 
+def test_the_session_keeps_the_latest_state_of_each_service():
+    session = L.Session()
+    for line in (
+        "Network vacation-memories-app_backend  Creating",
+        "Container vacation-memories-app-editor-1  Creating",
+        "Container vacation-memories-app-editor-1  Created",
+        "Container vacation-memories-app-nginx-1  Created",
+        "Container vacation-memories-app-editor-1  Started",
+        "Container vacation-memories-app-editor-1  Waiting",
+        "Error response from daemon: boom",
+    ):
+        session.track(line)
+    assert session.snapshot()["services"] == [
+        {"name": "editor", "state": "Waiting", "done": False},
+        {"name": "nginx", "state": "Created", "done": True},
+    ]
+
+
+def test_the_session_counts_the_layers_of_a_pull():
+    session = L.Session()
+    for line in (
+        "Image example/vacation-memories:1.2.3  Pulling",
+        "aaaaaaaaaaaa Pulling fs layer",
+        "bbbbbbbbbbbb Pulling fs layer",
+        "aaaaaaaaaaaa Downloading  1.2MB/5MB",
+        "aaaaaaaaaaaa Pull complete",
+    ):
+        session.track(line)
+    state = session.snapshot()
+    assert state["layers"] == {"done": 1, "total": 2}
+    assert state["services"] == [{"name": "example/vacation-memories:1.2.3", "state": "Pulling", "done": False}]
+
+
+def test_the_services_are_cleared_when_the_start_is_retried(layout, payload, tmp_path, media):
+    launcher, _ = ready_launcher(layout, payload, tmp_path, media)
+    launcher.session.track("Container vacation-memories-app-editor-1  Started")
+    launcher.start()
+    finish(launcher)
+    assert launcher.session.snapshot()["services"] == []
+
+
 def test_next_start_skips_the_pull_when_the_image_is_present(layout, payload, tmp_path, media):
     launcher, popen = ready_launcher(layout, payload, tmp_path, media)
     assert not [verb for verb in popen.verbs() if verb[0] == "pull"]
@@ -319,8 +360,63 @@ def test_a_failed_up_still_stops_the_stack_on_close(layout, payload, tmp_path, m
 
 def test_an_ollama_failure_is_not_fatal(layout, payload, tmp_path, media):
     popen = FakePopen(lambda command: (1, ["no gpu"]) if "ollama-pull" in command else (0, []))
-    launcher, _ = ready_launcher(layout, payload, tmp_path, media, popen)
+    launcher, _ = make_launcher(layout, payload, tmp_path, popen)
+    shown = []
+    launcher._sleep = lambda seconds: shown.append(launcher.session.snapshot()["message"])
+    launcher.submit_setup(good_answers(tmp_path, media))
+    finish(launcher)
     assert launcher.session.snapshot()["phase"] == "ready"
+    assert any("Ollama did not start" in message and "no gpu" in message for message in shown)
+
+
+def test_ollama_is_shown_in_the_grid_after_the_editor(layout, payload, tmp_path, media):
+    def respond(command):
+        if "ollama-pull" in command:
+            return 0, ["Container vacation-memories-app-ollama-1  Started",
+                       "Container vacation-memories-app-ollama-pull-1  Started"]
+        return 0, ["Container vacation-memories-app-editor-1  Healthy"]
+    launcher, _ = ready_launcher(layout, payload, tmp_path, media, FakePopen(respond))
+    assert [service["name"] for service in launcher.session.snapshot()["services"]] == [
+        "editor", "ollama", "ollama-pull"]
+
+
+def test_the_model_download_is_shown_and_awaited(layout, payload, tmp_path, media):
+    def respond(command):
+        if command[:3] == ["docker", "logs", "--follow"]:
+            return 0, ["pulling manifest", "pulling 6e4c38e1172f:  45% ▕███   ▏ 1 GB/2 GB", "success"]
+        return (0, ["0"]) if command[:2] == ["docker", "wait"] else (0, [])
+    launcher, popen = ready_launcher(layout, payload, tmp_path, media, FakePopen(respond))
+    waits = [command for command in popen.commands if command[:2] == ["docker", "wait"]]
+    assert waits == [["docker", "wait", "vacation-memories-app-ollama-pull-1"]]
+    assert launcher.session.snapshot()["services"][-1] == {"name": "model", "state": "Downloaded", "done": True}
+    assert "pulling 6e4c38e1172f" not in " ".join(launcher.session.snapshot()["lines"])
+
+
+def test_a_failed_model_download_is_not_fatal(layout, payload, tmp_path, media):
+    def respond(command):
+        return (0, ["1"]) if command[:2] == ["docker", "wait"] else (0, [])
+    launcher, _ = make_launcher(layout, payload, tmp_path, FakePopen(respond))
+    shown = []
+    launcher._sleep = lambda seconds: shown.append(launcher.session.snapshot()["message"])
+    launcher.submit_setup(good_answers(tmp_path, media))
+    finish(launcher)
+    assert launcher.session.snapshot()["phase"] == "ready"
+    assert any("Ollama did not start" in message and "model" in message for message in shown)
+
+
+def test_model_progress_updates_one_grid_row():
+    session = L.Session()
+    session.track("pulling 6e4c38e1172f:  12% ▕█   ▏ 1 GB/8 GB")
+    session.track("pulling 6e4c38e1172f:  45% ▕███ ▏ 4 GB/8 GB")
+    assert session.snapshot()["services"] == [{"name": "model", "state": "Downloading 45%", "done": False}]
+
+
+def test_a_second_image_resets_the_layer_counter():
+    session = L.Session()
+    for line in ("Image a  Pulling", "aaaaaaaaaaaa Pull complete", "Image a  Pulled", "Image b  Pulling",
+                 "bbbbbbbbbbbb Pulling fs layer"):
+        session.track(line)
+    assert session.snapshot()["layers"] == {"done": 0, "total": 1}
 
 
 def test_the_models_volume_is_created_before_ollama_starts(layout, payload, tmp_path, media):
@@ -469,6 +565,29 @@ def test_the_state_needs_the_token(served):
     state = json.loads(body)
     assert status == 200 and state["phase"] == "setup" and state["editor_url"] == L.EDITOR_URL
     assert "media_dir" in state["answers"]
+
+
+def test_the_folder_browser_lists_only_visible_subfolders(served, tmp_path):
+    _, server, _ = served
+    tree = tmp_path / "tree"
+    for name in ("b", "A", ".hidden"):
+        (tree / name).mkdir(parents=True)
+    (tree / "file.txt").write_text("x")
+    assert request(server, "GET", "/api/dirs?path=" + str(tree))[0] == 403
+    status, _, body = request(server, "GET", "/api/dirs?path=" + str(tree), headers=token_header(server))
+    listing = json.loads(body)
+    assert status == 200
+    assert listing == {"path": str(tree.resolve()), "parent": str(tree.resolve().parent), "dirs": ["A", "b"]}
+    # a missing folder falls back to its nearest existing ancestor
+    assert L.list_dirs(str(tree / "gone" / "deeper"))["path"] == str(tree.resolve())
+    # an empty or relative path starts from the home folder
+    assert L.list_dirs("")["path"] == str(Path.home().resolve()) == L.list_dirs("relative/x")["path"]
+
+
+def test_the_page_has_a_browse_button_for_each_folder(served):
+    _, server, _ = served
+    _, _, body = request(server, "GET", "/")
+    assert body.count(b'class="secondary browse"') == 3
 
 
 def test_a_foreign_host_is_refused_for_every_request(served):

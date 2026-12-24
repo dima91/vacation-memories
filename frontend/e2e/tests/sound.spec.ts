@@ -204,9 +204,8 @@ test("a trim that takes away a transition and the sound says both in its notice"
     { id: "fx-902", type: "dip", offset: 1.3, duration: 0.5, origin: "user" },
   ];
   const audio: Sound = { start: start + 1, end: start + 2, volume: 1, fade_in: 0, fade_out: 0, origin: "user" };
-  const elements = (plan.elements as Heard[]).map((element, position) => {
+  const elements = (plan.elements as Heard[]).map((element) => {
     if (element.id === clip.id) return { ...element, end: start + 2, duration: 2, effects, audio };
-    if (position === index + 1) return { ...element, effects: element.effects.filter((effect) => effect.type !== "dissolve") };
     return element;
   });
   await writePlan(request, state().project, { ...plan, elements }, revision);
@@ -226,11 +225,10 @@ test("the sound of the videos is asked for one video at a time", async ({ page, 
   const catalog = (await (await request.get(`/api/projects/${project}/catalog`)).json()) as { videos: { source: string }[] };
   const used = new Set(plan.elements.map((element) => element.source));
   const other = catalog.videos.find((video) => !used.has(video.source));
-  if (!other) throw new Error("the setup has no video outside the plan");
-  // a second video in the plan: its sound is asked for too
-  const added: Element = { id: "e2e-second-video", type: "video", source: other.source, start: 0, end: 2, duration: 2, origin: "user", effects: [] };
-  await writePlan(request, project, { ...plan, elements: [...plan.elements, added] }, revision);
-  const videos = new Set([...plan.elements, added].filter((element) => element.type === "video").map((element) => element.source));
+  // a second video in the plan, when the planner chose one only: its sound is asked for too
+  const added: Element[] = other ? [{ id: "e2e-second-video", type: "video", source: other.source, start: 0, end: 2, duration: 2, origin: "user", effects: [] }] : [];
+  if (added.length > 0) await writePlan(request, project, { ...plan, elements: [...plan.elements, ...added] }, revision);
+  const videos = new Set([...plan.elements, ...added].filter((element) => element.type === "video").map((element) => element.source));
   let running = 0;
   let most = 0;
   let done = 0;

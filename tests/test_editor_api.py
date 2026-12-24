@@ -142,7 +142,7 @@ class TestAnalysisAndPlanJob:
     def test_the_plan_comes_with_its_revision_and_limits(self, editor, trip):
         status, _, body = editor.client.get(f"/api/projects/{trip}/plan")
         plan = body["plan"]
-        assert status == 200 and plan["schema_version"] == 4 and len(body["revision"]) == 16
+        assert status == 200 and plan["schema_version"] == 5 and len(body["revision"]) == 16
         assert set(body["limits"]["elements"]) == {element["id"] for element in plan["elements"]}
         assert body["duration"] == pytest.approx(plan["planned_duration"], abs=0.1)
 
@@ -155,7 +155,9 @@ class TestAnalysisAndPlanJob:
                      if moment["status"] == "selected"}
         assert selected == {element["id"] for element in plan["plan"]["elements"]}
         assert len(catalog["photos"]) == 10 and len(catalog["videos"]) == 1
-        assert {item["type"] for item in catalog["transitions"]} == {"fade_in", "fade_out", "dissolve", "dip"}
+        assert {item["type"] for item in catalog["transitions"]} == {"fade_in", "fade_out", "dip"}
+        names = {color["name"].lower(): color["hex"] for color in catalog["colors"]}
+        assert names["black"] == "#000000" and names["white"] == "#ffffff" and len(names) > 2
         assert [track["file"] for track in catalog["music"]["tracks"]] == ["album/tone.wav"]
 
 
@@ -201,6 +203,31 @@ class TestSavingThePlan:
         _, _, after = editor.client.get(f"/api/projects/{trip}/plan")
         assert after["revision"] == current["revision"]  # nothing was written
 
+    def dip_of_colour(self, current, color):
+        effects = [{"id": "fx-colour", "type": "dip", "offset": 1.0, "duration": 0.5, "origin": "user",
+                    "color": color}]
+        return self.modified(current["plan"], duration=4.0, duration_origin="user", effects=effects)
+
+    def test_a_colour_ffmpeg_knows_is_saved_in_any_case_and_as_hex(self, editor, trip):
+        for color in ("navy", "Navy", "#1a2b3c"):
+            _, _, current = editor.client.get(f"/api/projects/{trip}/plan")
+            plan, photo = self.dip_of_colour(current, color)
+            status, _, saved = editor.client.put(f"/api/projects/{trip}/plan", plan,
+                                                 {"If-Match": current["revision"]})
+            assert status == 200, saved
+            element = next(item for item in saved["plan"]["elements"] if item["id"] == photo["id"])
+            assert element["effects"][0]["color"] == color
+
+    def test_a_colour_ffmpeg_does_not_know_is_refused_with_the_path_of_the_field(self, editor, trip):
+        _, _, current = editor.client.get(f"/api/projects/{trip}/plan")
+        plan, photo = self.dip_of_colour(current, "notacolour")
+        index = [element["id"] for element in plan["elements"]].index(photo["id"])
+        status, _, error = editor.client.put(f"/api/projects/{trip}/plan", plan, {"If-Match": current["revision"]})
+        assert status == 400 and error["error"]["code"] == "invalid_plan"
+        assert error["error"]["field"] == f"elements[{index}].effects[0].color"
+        _, _, after = editor.client.get(f"/api/projects/{trip}/plan")
+        assert after["revision"] == current["revision"]
+
     def test_the_sound_of_a_clip_is_saved_and_must_stay_inside_it(self, editor, trip):
         _, _, current = editor.client.get(f"/api/projects/{trip}/plan")
         plan = json.loads(json.dumps(current["plan"]))
@@ -208,7 +235,7 @@ class TestSavingThePlan:
         clip = {"id": "user-1", "origin": "user", "source": catalog["videos"][0]["source"], "type": "video",
                 "start": 0.0, "end": 2.0, "duration": 2.0, "effects": [],
                 "audio": {"start": 0.0, "end": 2.0, "volume": 0.5, "fade_in": 0.2, "fade_out": 0.3, "origin": "user"}}
-        index = len(plan["elements"])  # at the end: a short clip in the middle would shrink the planner's dissolves
+        index = len(plan["elements"])
         plan["elements"].append(clip)
         status, _, saved = editor.client.put(f"/api/projects/{trip}/plan", plan, {"If-Match": current["revision"]})
         assert status == 200, saved
@@ -251,13 +278,15 @@ class TestPlansOfTheCli:
         path = work / "projects" / project / "edit_plan.json"
         path.write_text(json.dumps(plan))
         status, _, body = editor.client.get(f"/api/projects/{project}/plan")
-        assert status == 200 and body["plan"]["schema_version"] == 4
-        # the dissolve is stored in the incoming clip, and the global fade to black is an effect of the last one
-        assert [effect["type"] for effect in body["plan"]["elements"][1]["effects"]] == ["dissolve", "fade_out"]
-        assert body["duration"] == pytest.approx(7.5, abs=0.1)
+        assert status == 200 and body["plan"]["schema_version"] == 5
+        # the dissolve becomes a fade out of the first clip and a fade in of the second; the video grows by it
+        elements = body["plan"]["elements"]
+        assert sorted(effect["type"] for effect in elements[0]["effects"]) == ["fade_in", "fade_out"]
+        assert sorted(effect["type"] for effect in elements[1]["effects"]) == ["fade_in", "fade_out"]
+        assert body["duration"] == pytest.approx(8.0, abs=0.1)
         status, _, saved = editor.client.put(f"/api/projects/{project}/plan", body["plan"],
                                              {"If-Match": body["revision"]})
-        assert status == 200 and json.loads(path.read_text())["schema_version"] == 4
+        assert status == 200 and json.loads(path.read_text())["schema_version"] == 5
 
     def test_a_plan_on_disk_that_is_not_valid_says_so(self, editor, world):
         _, work, _ = world

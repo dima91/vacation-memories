@@ -1,4 +1,4 @@
-"""`edit_plan.json`: the hand-editable plan the renderer works from (schema 4, section 8 of `UI-SPEC.md`).
+"""`edit_plan.json`: the hand-editable plan the renderer works from (schema 5, section 8 of `UI-SPEC.md`).
 
 Times of a clip (`start`, `end`) are seconds from its first frame, that is relative to the stream
 as FFprobe exposes it (a container whose first timestamp is not zero does not shift them).
@@ -7,17 +7,19 @@ as FFprobe exposes it (a container whose first timestamp is not zero does not sh
 Every element carries what the planner knows (scores, moment type, category, section, description,
 reason, and the capture date with its source and, for the `mtime` fallback, the assumed time zone),
 a stable `id`, its `origin` (`planner` or `user`) and its `effects` (`fade_in`, `fade_out`,
-`dissolve`, `dip`). At plan level, `excluded` lists the moments the user deleted, which the planner
+`dip`): every effect stays inside its clip, so clips never overlap. At plan level, `excluded` lists the moments the user deleted, which the planner
 does not choose again, and `music` the tracks with their parts and the `offset`. A video element may have
 `audio`, the stretch of its own sound that is heard (seconds of its source; no `audio`: the clip is silent). The renderer needs
-only `source`, `type`, the extent and the dissolve of each element (`PlanElement.transition_in`): a
-transition written by hand is not trusted, the renderer reduces it to the limits of section 8.
+only `source`, `type`, the extent and the effects of each element: an effect written by hand is not
+trusted, the renderer reduces it to the free space of its clip.
 Unknown keys are rejected, so a typo in a hand-edited plan is an error and not a silent no-op.
 
-A schema 1 plan is migrated when it is read (`transition_in` becomes a `dissolve` effect, the global
-fades become the effects of the first and last element) and is written as schema 4 at the next save. A
-schema 2 plan has no sound, so it is read as it is. In a schema 3 plan the sound was a list of ranges of
-the timeline: each one is laid on the clips under it and becomes their `audio`.
+A plan of an older schema is migrated when it is read and is written as schema 5 at the next save. In
+schema 1 `transition_in` was a dissolve and the global fades were not effects; a schema 2 plan has no sound;
+in a schema 3 plan the sound was a list of ranges of the timeline, each laid on the clips under it to
+become their `audio`. Up to schema 4 a `dissolve` effect cross-faded a clip with the one before it; a
+dissolve of `d` seconds becomes a `fade_out` at the end of the previous clip and a `fade_in` at the start
+of the clip, `d / 2` each, so the video gets longer by the length of the dissolves.
 Whatever is a limit of the editor lives in `plan_rules`, never in the plan.
 """
 
@@ -26,7 +28,7 @@ import json
 import logging
 import math
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from fractions import Fraction
 from pathlib import Path, PurePosixPath
@@ -34,34 +36,39 @@ from pathlib import Path, PurePosixPath
 from vacation_memories.core.atomic import atomic_write_bytes, atomic_write_json
 from vacation_memories.core.config import DEFAULT_FADE_IN_SECONDS, DEFAULT_FADE_OUT_SECONDS, ConfigError
 from vacation_memories.planning.transitions import (
-    CUT,
-    DISSOLVE,
-    MIN_DISSOLVE_SECONDS,
+    MIN_TRANSITION_SECONDS,
     ORIGINS,
     PLANNER,
-    TRANSITION_TYPES,
     USER,
     Layout,
-    TransitionRequest,
-    TransitionRules,
+    Placement,
     layout_timeline,
     seconds_to_frames,
 )
 
 logger = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 LEGACY_SCHEMA_VERSION = 1
 NO_AUDIO_SCHEMA_VERSION = 2  # the last one without any sound of the clips
 RANGES_SCHEMA_VERSION = 3  # the last one with the sound as ranges of the timeline
-SUPPORTED_VERSIONS = (LEGACY_SCHEMA_VERSION, NO_AUDIO_SCHEMA_VERSION, RANGES_SCHEMA_VERSION, SCHEMA_VERSION)
+DISSOLVE_SCHEMA_VERSION = 4  # the last one with the cross-dissolve
+SUPPORTED_VERSIONS = (
+    LEGACY_SCHEMA_VERSION, NO_AUDIO_SCHEMA_VERSION, RANGES_SCHEMA_VERSION, DISSOLVE_SCHEMA_VERSION, SCHEMA_VERSION,
+)
 MIN_SOUND_SECONDS = 0.5  # a shorter stretch is not heard as a sound of its own
 PHOTO = "photo"
 VIDEO = "video"
 FADE_IN = "fade_in"  # from black, at the start of a clip
 FADE_OUT = "fade_out"  # to black, at the end of a clip
 DIP = "dip"  # to black and back, anywhere in a clip
-EFFECT_TYPES = (FADE_IN, FADE_OUT, DISSOLVE, DIP)
+EFFECT_TYPES = (FADE_IN, FADE_OUT, DIP)
+DEFAULT_COLOR = "black"  # what a fade goes to or comes from; not written to the plan
+# An FFmpeg colour name or `#RRGGBB`. The text goes into a filter graph, so nothing else may pass.
+_COLOR_PATTERN = re.compile(r"[A-Za-z]+|#[0-9A-Fa-f]{6}")
+DISSOLVE = "dissolve"  # read from a plan of schema 4 or older and migrated, never written
+LEGACY_TRANSITIONS = ("cut", DISSOLVE)  # the `transition_in` types of schema 1
+LEGACY_MAX_DISSOLVE_FRACTION = 0.25  # of the shorter clip, for a dissolve of the planner
 EXCLUDED_BY_USER = "user"
 HISTORY_DIR = "plan_history"
 HISTORY_KEEP = 10
@@ -107,8 +114,8 @@ class OutputSpec:
 class Effect:
     """A transition on a clip: `offset` seconds from the start of the clip, lasting `duration`.
 
-    A dissolve is stored once, in the incoming clip with `offset: 0` (it also covers the end of the
-    previous clip); `fade_in` and `fade_out` stay at the edges of the clip, `dip` can be anywhere.
+    `fade_in` and `fade_out` stay at the edges of the clip, `dip` can be anywhere; none leaves the clip.
+    The picture fades to or from `color` (black unless the plan says otherwise).
     """
 
     id: str
@@ -116,14 +123,18 @@ class Effect:
     offset: float
     duration: float
     origin: str = PLANNER
+    color: str = DEFAULT_COLOR  # the colour the picture fades to or from (an FFmpeg name or `#RRGGBB`)
 
     @property
     def end(self) -> float:
         return self.offset + self.duration
 
     def to_dict(self) -> dict:
-        return {"id": self.id, "type": self.type, "offset": self.offset, "duration": self.duration,
+        data = {"id": self.id, "type": self.type, "offset": self.offset, "duration": self.duration,
                 "origin": self.origin}
+        if self.color != DEFAULT_COLOR:
+            data["color"] = self.color
+        return data
 
 
 @dataclass(frozen=True)
@@ -241,14 +252,6 @@ class PlanElement:
             object.__setattr__(self, "duration_origin", PLANNER)
         object.__setattr__(self, "effects", tuple(self.effects))
 
-    @property
-    def transition_in(self) -> TransitionRequest:
-        """What the renderer and the layout read: the dissolve into this clip, if it has one."""
-        for effect in self.effects:
-            if effect.type == DISSOLVE:
-                return TransitionRequest(DISSOLVE, effect.duration, effect.origin)
-        return TransitionRequest()
-
     def to_dict(self) -> dict:
         data: dict = {"id": self.id, "origin": self.origin, "source": self.source, "type": self.kind}
         if self.kind == VIDEO:
@@ -347,11 +350,16 @@ def plan_from_dict(data: object, *, fades: EdgeFades | None = None) -> EditPlan:
     elements = [_element(item, f"elements[{index}]", output, version) for index, item in enumerate(elements_data)]
     ranges = _v3_ranges(data.get("audio")) if version == RANGES_SCHEMA_VERSION else ()
     if legacy:
-        elements = _migrate(elements, fades or EdgeFades())
+        elements = _migrate(elements)
     else:
         _check_unique_ids(elements)
     if ranges:
         elements = _migrate_sound(elements, ranges, output)
+    dissolves = sum(1 for element in elements for effect in element.effects if effect.type == DISSOLVE)
+    if dissolves:
+        elements = _migrate_dissolves(elements)
+    if legacy:
+        elements = add_edge_fades(elements, fades or EdgeFades())
 
     runtime = data.get("runtime")
     if runtime is not None and not isinstance(runtime, dict):
@@ -359,7 +367,7 @@ def plan_from_dict(data: object, *, fades: EdgeFades | None = None) -> EditPlan:
     assumed_tz = data.get("assumed_tz")
     if assumed_tz is not None and not isinstance(assumed_tz, str):
         raise PlanError("'assumed_tz' must be a string")
-    return EditPlan(
+    plan = EditPlan(
         output=output,
         elements=elements,
         requested_duration=_optional_number(data, "requested_duration", "the plan", minimum=0),
@@ -369,69 +377,67 @@ def plan_from_dict(data: object, *, fades: EdgeFades | None = None) -> EditPlan:
         excluded=() if legacy else _exclusions(data.get("excluded")),
         music=None if legacy else _music(data.get("music")),
     )
+    return finalize_timeline(plan)[0] if dissolves else plan  # the clips no longer overlap: new timestamps and length
 
 
 # --- layout and effects ---------------------------------------------------------------------------
 
 
-def finalize_timeline(plan: EditPlan, rules: TransitionRules | None = None) -> tuple[EditPlan, Layout]:
-    """Apply the transition limits and fill in the destination timestamps and `planned_duration`.
+def finalize_timeline(plan: EditPlan) -> tuple[EditPlan, Layout]:
+    """Fill in the destination timestamps and `planned_duration`.
 
-    The dissolve effects take the effective length the layout gives them (a dissolve turned into a
-    cut disappears). This is what the planner calls before saving; the renderer calls the same layout
-    function.
+    This is what the planner calls before saving; the renderer calls the same layout function.
     """
-    rules = rules or TransitionRules()
-    layout = plan_layout(plan, rules)
-    elements = []
-    for element, placement in zip(plan.elements, layout.placements):
-        effects = []
-        for effect in element.effects:
-            if effect.type != DISSOLVE:
-                effects.append(effect)
-            elif placement.dissolve_frames:
-                effects.append(Effect(effect.id, DISSOLVE, 0.0, layout.seconds(placement.dissolve_frames), effect.origin))
-        elements.append(_replace(element, effects=tuple(effects), timestamp=layout.seconds(placement.start_frame)))
+    layout = plan_layout(plan)
+    elements = [
+        _replace(element, timestamp=layout.seconds(placement.start_frame))
+        for element, placement in zip(plan.elements, layout.placements)
+    ]
     planned = round(layout.duration, 6) if elements else 0.0
     return _replace_plan(plan, elements=elements, planned_duration=planned), layout
 
 
-def plan_layout(plan: EditPlan, rules: TransitionRules) -> Layout:
+def plan_layout(plan: EditPlan) -> Layout:
     fps = plan.output.frame_rate
-    frames = [max(1, seconds_to_frames(element.duration, fps)) for element in plan.elements]
-    return layout_timeline(frames, [element.transition_in for element in plan.elements], fps, rules)
+    return layout_timeline([max(1, seconds_to_frames(element.duration, fps)) for element in plan.elements], fps)
 
 
 def add_edge_fades(
-    elements: list[PlanElement], fades: EdgeFades, *, min_seconds: float = MIN_DISSOLVE_SECONDS
+    elements: list[PlanElement], fades: EdgeFades, *, min_seconds: float = MIN_TRANSITION_SECONDS
 ) -> list[PlanElement]:
     """The fade from black as an effect of the first element, the fade to black as one of the last.
 
-    A fade stays inside its clip and does not overlap the other effects of it (including the dissolve
-    into the next clip), so it is shortened to the free space, and left out below `min_seconds`.
-    An element that already has the effect is left alone.
+    A fade stays inside its clip and does not overlap the other effects of it, so it is shortened to
+    the free space, and left out below `min_seconds`. An element that already has the effect is left alone.
     """
     elements = list(elements)
     if not elements:
         return elements
     for index, kind, wanted in ((0, FADE_IN, fades.fade_in), (len(elements) - 1, FADE_OUT, fades.fade_out)):
-        element = elements[index]
-        if wanted <= 0 or any(effect.type == kind for effect in element.effects):
-            continue
-        following = elements[index + 1] if index + 1 < len(elements) else None
-        duration = round(min(wanted, _edge_room(element, kind, following)), 6)
-        if duration < min_seconds - _EPSILON:
-            continue
-        offset = 0.0 if kind == FADE_IN else round(element.duration - duration, 6)
-        effect = Effect(_next_effect_id(elements), kind, offset, duration, PLANNER)
-        elements[index] = _replace(element, effects=(*element.effects, effect))
+        elements = add_fade(elements, index, kind, wanted, min_seconds=min_seconds)
     return elements
 
 
-def _edge_room(element: PlanElement, kind: str, following: PlanElement | None) -> float:
+def add_fade(
+    elements: list[PlanElement], index: int, kind: str, wanted: float, *, min_seconds: float = MIN_TRANSITION_SECONDS
+) -> list[PlanElement]:
+    """A `fade_in` at the start or a `fade_out` at the end of element `index`, shortened to its free space.
+
+    Nothing is added when `wanted` is zero, the element already has one, or less than `min_seconds` is free.
+    """
+    element = elements[index]
+    if wanted <= 0 or any(effect.type == kind for effect in element.effects):
+        return elements
+    duration = round(min(wanted, _edge_room(element, kind)), 6)
+    if duration < min_seconds - _EPSILON:
+        return elements
+    offset = 0.0 if kind == FADE_IN else round(element.duration - duration, 6)
+    effect = Effect(_next_effect_id(elements), kind, offset, duration, PLANNER)
+    return [*elements[:index], _replace(element, effects=(*element.effects, effect)), *elements[index + 1:]]
+
+
+def _edge_room(element: PlanElement, kind: str) -> float:
     taken = [(effect.offset, effect.end) for effect in element.effects]
-    if following is not None and following.transition_in.type == DISSOLVE:
-        taken.append((element.duration - following.transition_in.duration, element.duration))
     if kind == FADE_IN:
         return min((start for start, _ in taken), default=element.duration)
     return element.duration - max((end for _, end in taken), default=0.0)
@@ -534,8 +540,8 @@ def _prune(folder: Path, plan_path: Path, keep: int = HISTORY_KEEP) -> None:
 # --- migration from schema 1 -----------------------------------------------------------------------
 
 
-def _migrate(elements: list[PlanElement], fades: EdgeFades) -> list[PlanElement]:
-    """Schema 1 to 2: stable ids, `transition_in` as a dissolve effect, the global fades as effects.
+def _migrate(elements: list[PlanElement]) -> list[PlanElement]:
+    """Schema 1 to 2: stable ids and `transition_in` as a dissolve effect (the global fades are added later).
 
     The dissolve into the first element is dropped: there is nothing before it, and the layout
     ignored it as well. Ids come from the source and the extent, made unique when a clip appears twice.
@@ -552,14 +558,35 @@ def _migrate(elements: list[PlanElement], fades: EdgeFades) -> list[PlanElement]
             counter += 1
             effects.append(_replace_effect_id(element.effects[0], f"fx-{counter}"))
         migrated.append(_replace(element, id=identifier, effects=tuple(effects)))
-    return add_edge_fades(migrated, fades)
+    return migrated
 
 
 def _replace_effect_id(effect: Effect, identifier: str) -> Effect:
-    return Effect(identifier, effect.type, effect.offset, effect.duration, effect.origin)
+    return replace(effect, id=identifier)
 
 
 # --- migration from schema 3 -----------------------------------------------------------------------
+
+
+def _legacy_layout(elements: list[PlanElement], fps: Fraction) -> Layout:
+    """Where the clips were when a dissolve overlapped them (up to schema 4), with the limits of the planner.
+
+    shortcut: the limits are the default ones, not the configured ones; a different dissolve limit moves a
+    migrated stretch of sound by a few frames. Pass the rules here if a user reports it.
+    """
+    placements, start, previous = [], 0, 0
+    for index, element in enumerate(elements):
+        frames = max(1, seconds_to_frames(element.duration, fps))
+        dissolve = next((effect for effect in element.effects if effect.type == DISSOLVE), None)
+        if index and dissolve:
+            shorter = float(min(previous, frames) / fps)
+            limit = shorter if dissolve.origin == USER else LEGACY_MAX_DISSOLVE_FRACTION * shorter
+            overlap = math.floor(min(dissolve.duration, limit) * fps + _EPSILON)
+            start -= overlap if overlap / fps >= MIN_TRANSITION_SECONDS - _EPSILON else 0
+        placements.append(Placement(index, start, frames))
+        start += frames
+        previous = frames
+    return Layout(fps, placements)
 
 
 @functools.lru_cache(maxsize=256)
@@ -577,12 +604,10 @@ def _migrate_sound(
     stretch is dropped when the planner wrote it, and lengthened inside its clip when the user did, unless it is
     only the spill of a range into a dissolve: the neighbor clip carries that range.
 
-    shortcut: the layout uses the default transition rules, not the configured ones; a different dissolve
-    limit moves a migrated stretch by a few frames. Pass the rules here if a user reports it.
     """
     if not elements:
         return elements
-    layout = plan_layout(EditPlan(output, elements), TransitionRules())
+    layout = _legacy_layout(elements, output.frame_rate)
     frame = float(1 / layout.fps)
     migrated = []
     for index, (element, placement) in enumerate(zip(elements, layout.placements)):
@@ -617,6 +642,34 @@ def _migrate_sound(
                        "is lengthened to it")
         sound = ClipAudio(round(low, 6), round(high, 6), max(item[2] for item in under), origin=origin)
         migrated.append(_replace(element, audio=sound))
+    return migrated
+
+
+# --- migration from schema 4 -----------------------------------------------------------------------
+
+
+def _migrate_dissolves(elements: list[PlanElement]) -> list[PlanElement]:
+    """Schema 4 to 5: a dissolve into a clip becomes a fade out of the clip before and a fade in of this one.
+
+    Each fade lasts half the dissolve, shortened to the free space of its clip and left out below the minimum;
+    the effects keep the `origin` of the dissolve. The clips stop overlapping, so the video gets longer.
+    """
+    migrated = [_replace(element, effects=tuple(e for e in element.effects if e.type != DISSOLVE))
+                for element in elements]
+    for index, element in enumerate(elements):
+        dissolve = next((effect for effect in element.effects if effect.type == DISSOLVE), None)
+        if dissolve is None or index == 0:
+            continue
+        for position, kind in ((index - 1, FADE_OUT), (index, FADE_IN)):
+            host = migrated[position]
+            duration = round(min(dissolve.duration / 2, _edge_room(host, kind)), 6)
+            if duration < MIN_TRANSITION_SECONDS - _EPSILON:
+                continue
+            offset = 0.0 if kind == FADE_IN else round(host.duration - duration, 6)
+            effect = Effect(_next_effect_id(migrated), kind, offset, duration, dissolve.origin)
+            migrated[position] = _replace(host, effects=(*host.effects, effect))
+    _warn_once("the plan has cross-dissolves, which no longer exist: each became a fade out and a fade in, and "
+               "the video is longer by their length")
     return migrated
 
 
@@ -677,22 +730,29 @@ def _origin(value: object, where: str, key: str = "origin") -> str:
     return value
 
 
-def _transition(data: object, where: str) -> TransitionRequest:
+def _legacy_dissolve(data: object, where: str) -> float:
+    """The `transition_in` of a schema 1 element: the seconds of its dissolve, 0 for a cut."""
     if data is None:
-        return TransitionRequest()
+        return 0.0
     if not isinstance(data, dict):
         raise PlanError(f"{where}: 'transition_in' must be an object with type and duration")
     _reject_unknown(data, {"type", "duration"}, f"{where}: 'transition_in'")
-    kind = data.get("type", CUT)
-    if kind not in TRANSITION_TYPES:
-        raise PlanError(f"{where}: 'transition_in.type' must be one of {', '.join(TRANSITION_TYPES)}, got {kind!r}")
+    kind = data.get("type", "cut")
+    if kind not in LEGACY_TRANSITIONS:
+        raise PlanError(f"{where}: 'transition_in.type' must be one of {', '.join(LEGACY_TRANSITIONS)}, got {kind!r}")
     duration = _number(data.get("duration", 0), f"{where}: 'transition_in.duration'", minimum=0)
     if kind == DISSOLVE and duration <= 0:
         raise PlanError(f"{where}: a dissolve needs a 'transition_in.duration' greater than 0")
-    return TransitionRequest(kind, 0.0 if kind == CUT else duration)
+    return 0.0 if kind == "cut" else duration
 
 
-def _effects(data: object, where: str) -> tuple[Effect, ...]:
+def _color(value: object, where: str) -> str:
+    if not isinstance(value, str) or not _COLOR_PATTERN.fullmatch(value):
+        raise PlanError(f"{where}: 'color' must be a colour name or #RRGGBB, got {value!r}")
+    return value
+
+
+def _effects(data: object, where: str, version: int) -> tuple[Effect, ...]:
     if data is None:
         return ()
     if not isinstance(data, list):
@@ -702,17 +762,20 @@ def _effects(data: object, where: str) -> tuple[Effect, ...]:
         here = f"{where}: effects[{number}]"
         if not isinstance(item, dict):
             raise PlanError(f"{here} must be an object")
-        _reject_unknown(item, {"id", "type", "offset", "duration", "origin"}, here)
+        _reject_unknown(item, {"id", "type", "offset", "duration", "origin", "color"}, here)
         identifier = item.get("id")
         if not isinstance(identifier, str) or not identifier:
             raise PlanError(f"{here}: 'id' must be a non-empty string")
-        if item.get("type") not in EFFECT_TYPES:
-            raise PlanError(f"{here}: 'type' must be one of {', '.join(EFFECT_TYPES)}, got {item.get('type')!r}")
+        allowed = EFFECT_TYPES if version == SCHEMA_VERSION else (*EFFECT_TYPES, DISSOLVE)
+        if item.get("type") not in allowed:
+            hint = " (the cross-dissolve ended with schema 4)" if item.get("type") == DISSOLVE else ""
+            raise PlanError(f"{here}: 'type' must be one of {', '.join(allowed)}, got {item.get('type')!r}{hint}")
         effects.append(Effect(
             identifier, item["type"],
             _number(item.get("offset", 0), f"{here}: 'offset'", minimum=0),
             _number(item.get("duration"), f"{here}: 'duration'", minimum=0, exclusive=True),
             _origin(item.get("origin", PLANNER), here),
+            _color(item.get("color", DEFAULT_COLOR), here),
         ))
     if sum(1 for effect in effects if effect.type == DISSOLVE) > 1:
         raise PlanError(f"{where}: a clip has at most one dissolve (the one into it)")
@@ -724,7 +787,7 @@ def _element(data: object, where: str, output: OutputSpec, version: int) -> Plan
         raise PlanError(f"{where} must be an object")
     legacy = version == LEGACY_SCHEMA_VERSION
     keys = _LEGACY_ELEMENT_KEYS if legacy else _ELEMENT_KEYS
-    _reject_unknown(data, keys | {"audio"} if version == SCHEMA_VERSION else keys, where)
+    _reject_unknown(data, keys | {"audio"} if version >= DISSOLVE_SCHEMA_VERSION else keys, where)
     kind = data.get("type")
     if kind not in (PHOTO, VIDEO):
         raise PlanError(f"{where}: 'type' must be 'photo' or 'video', got {kind!r}")
@@ -762,9 +825,9 @@ def _element(data: object, where: str, output: OutputSpec, version: int) -> Plan
 
     extra: dict = {}
     if legacy:
-        transition = _transition(data.get("transition_in"), where)
-        if transition.type == DISSOLVE:
-            extra["effects"] = (Effect("", DISSOLVE, 0.0, transition.duration, PLANNER),)
+        dissolve = _legacy_dissolve(data.get("transition_in"), where)
+        if dissolve:
+            extra["effects"] = (Effect("", DISSOLVE, 0.0, dissolve, PLANNER),)
     else:
         identifier = data.get("id")
         if identifier is not None and (not isinstance(identifier, str) or not identifier):
@@ -773,7 +836,7 @@ def _element(data: object, where: str, output: OutputSpec, version: int) -> Plan
         extra["origin"] = _origin(data.get("origin", PLANNER), where)
         if kind == PHOTO and data.get("duration_origin") is not None:
             extra["duration_origin"] = _origin(data["duration_origin"], where, "duration_origin")
-        extra["effects"] = _effects(data.get("effects"), where)
+        extra["effects"] = _effects(data.get("effects"), where, version)
         extra["audio"] = _clip_audio(data.get("audio"), kind, where)
     return PlanElement(
         source=_source(data.get("source"), where),

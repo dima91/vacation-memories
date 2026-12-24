@@ -111,7 +111,7 @@ class TestDoctorCommand:
         assert "[FAIL] ffmpeg-encoders" in capsys.readouterr().out
 
     def test_missing_filter_exits_4(self, tmp_path):
-        env = make_env(tmp_path / "sys", filters=[f for f in FULL_FILTERS if f != "xfade"])
+        env = make_env(tmp_path / "sys", filters=[f for f in FULL_FILTERS if f != "zoompan"])
         assert run(tmp_path, "doctor", "--no-ai", "--workdir", str(tmp_path / "work"), env=env) == exit_codes.REQUIREMENTS
 
     def test_require_ai_without_ollama_exits_4_but_no_ai_does_not(self, tmp_path):

@@ -90,25 +90,17 @@ export interface ClipRect {
   width: number;
 }
 
-/**
- * Where a clip starts when the server has not said (an edit dropped its `timestamp`): where the previous one ends, less the dissolve
- * that overlaps them (`layout_timeline`).
- */
+/** Where a clip starts when the server has not said (an edit dropped its `timestamp`): where the previous one ends. */
 function startAfter(element: PlanElement, cursor: number): number {
-  return element.timestamp ?? afterPrevious(element, cursor);
+  return element.timestamp ?? cursor;
 }
 
-function afterPrevious(element: PlanElement, cursor: number): number {
-  const dissolve = element.effects.find((effect) => effect.type === "dissolve")?.duration ?? 0;
-  return Math.max(0, cursor - dissolve);
-}
-
-/** Where every clip starts from the lengths and the dissolves alone, never the server's frames: the same seconds before and after an edit. */
+/** Where every clip starts from the lengths alone, never the server's frames: the same seconds before and after an edit. */
 export function computedStarts(elements: readonly PlanElement[]): number[] {
   let cursor = 0;
   return elements.map((element) => {
-    const start = afterPrevious(element, cursor);
-    cursor = start + element.duration;
+    const start = cursor;
+    cursor += element.duration;
     return start;
   });
 }
@@ -126,7 +118,7 @@ export function clipRects(elements: readonly PlanElement[], view: View): ClipRec
   return rects;
 }
 
-/** The clip that is playing at a time (the later one in a dissolve, where two overlap). */
+/** The clip that is playing at a time. */
 export function clipAt(elements: readonly PlanElement[], time: number): PlanElement | null {
   let found: PlanElement | null = null;
   let cursor = 0;

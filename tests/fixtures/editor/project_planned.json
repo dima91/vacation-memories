@@ -11,7 +11,7 @@
       "removed": 0,
       "total": 18
     },
-    "generated_at": "2026-11-29T09:21:29+00:00",
+    "generated_at": "2026-12-22T20:52:46+00:00",
     "present": true
   },
   "busy": false,
@@ -25,11 +25,11 @@
       "key": "done",
       "message": "the job finished"
     },
-    "finished_at": "2026-11-29T09:21:30+00:00",
-    "id": "158554fb801e",
+    "finished_at": "2026-12-22T20:52:47+00:00",
+    "id": "81828045b7bb",
     "name": null,
     "plan_revision": null,
-    "started_at": "2026-11-29T09:21:27+00:00",
+    "started_at": "2026-12-22T20:52:44+00:00",
     "state": "done",
     "type": "plan"
   },
@@ -37,7 +37,7 @@
     "edited": true,
     "error": null,
     "present": true,
-    "revision": "e97bc0095e49738f",
+    "revision": "04dc168657525b5d",
     "valid": true
   },
   "preview": {
@@ -54,7 +54,7 @@
     "assume_tz": null,
     "audio_analysis": true,
     "auto_preview": true,
-    "duration": "0:30",
+    "duration": "0:45",
     "hwaccel": "none",
     "jobs": "auto",
     "music": [],

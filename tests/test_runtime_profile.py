@@ -152,7 +152,7 @@ class TestFFmpeg:
         assert ffmpeg.ffmpeg_version == "5.1.6-0+deb12u1"
         assert ffmpeg.ffprobe_version == "5.1.6-0+deb12u1"
         assert {"libx264", "aac"} <= ffmpeg.encoders
-        assert {"xfade", "zscale"} <= ffmpeg.filters
+        assert {"zoompan", "zscale"} <= ffmpeg.filters
         assert ffmpeg.hwaccels == ("vaapi", "qsv")
         assert ffmpeg.hw_encoders == ("h264_qsv", "h264_vaapi")
 

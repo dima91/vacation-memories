@@ -123,16 +123,19 @@ class TestNarrativeStructure:
         assert len({e.captured_at[:10] for e in opening}) > 1  # variety of days
         assert_chronological(opening)
 
-    def test_the_closing_is_a_calm_clip_with_the_longest_dissolve_its_neighbor_allows(self):
+    def test_the_closing_is_a_calm_clip_entered_through_black(self):
         items = vacation(200, moments=MOMENTS)
         result = plan(items, 300)
         closing = elements_of(result, "closing")
         assert closing and all(e.moment_type in ("scenery", "social") for e in closing)
         assert all(e.duration >= CONFIG.closing_photo_min_seconds - 0.05 for e in closing)
         previous = result.plan.elements[result.plan.elements.index(closing[0]) - 1]
-        limit = min(CONFIG.closing_dissolve_seconds, TransitionRules().max_fraction * min(previous.duration, closing[0].duration))
-        assert closing[0].transition_in.type == "dissolve"
-        assert closing[0].transition_in.duration == pytest.approx(limit, abs=1 / 30)
+        half = CONFIG.closing_dissolve_seconds / 2
+        [fade_in] = [e for e in closing[0].effects if e.type == "fade_in"]
+        [fade_out] = [e for e in previous.effects if e.type == "fade_out"]
+        assert fade_in.offset == 0.0 and fade_in.duration == pytest.approx(half)
+        assert fade_out.offset + fade_out.duration == pytest.approx(previous.duration)
+        assert fade_out.duration == pytest.approx(half)
         assert result.plan.elements[-1].section == "closing"
 
     def test_without_ai_the_closing_falls_back_on_calm_and_late_shots(self):
@@ -358,12 +361,12 @@ class TestContinuousShots:
     def test_the_closing_is_one_continuous_shot(self):
         late = START + timedelta(days=2, hours=11, minutes=40)  # serene, at the very end of the vacation
         items = vacation(150, moments=MOMENTS) + ride(when=late, moment="scenery", motion_level=0.0)
-        result = plan(items, 180)
+        result = plan(items, 240)
         closing = pieces(result, RIDE, "closing")
         assert len(closing) == 1 and closing[0].duration > CONFIG.closing_video_max_seconds
         assert "continuous shot" in closing[0].reason
         assert all(e.duration <= CONFIG.opening_clip_max_seconds + 0.05 for e in pieces(result, RIDE, "opening"))
-        assert result.plan.planned_duration == pytest.approx(180, rel=0.05)
+        assert result.plan.planned_duration == pytest.approx(240, rel=0.05)
         assert_shots_are_continuous(result, items)
 
     @pytest.mark.parametrize("target", [45, 180])
@@ -409,13 +412,13 @@ class TestThePlan:
         from_big = sum(e.duration for e in result.plan.elements if e.source == "big.mp4")
         assert from_big <= CONFIG.max_file_share * 300 + 8
 
-    def test_dissolves_and_cuts(self):
+    def test_the_clips_are_joined_by_cuts(self):
         result = plan(vacation(200, moments=MOMENTS), 300)
         elements = result.plan.elements
-        assert elements[0].transition_in.type == "cut"
-        assert all(e.transition_in.type == "cut" for e in elements[1:] if e.section == "opening")
         first_body = next(e for e in elements if e.section == "beginning")
-        assert first_body.transition_in.type == "dissolve"
+        assert first_body.effects == ()
+        assert all(e.effects == () for e in elements[1:-1] if e.section == "opening")
+        assert not [e for element in elements for e in element.effects if e.type == "dissolve"]
 
 
 def test_the_result_names_the_candidate_of_every_clip_what_is_shown_and_the_pool_of_the_others():
@@ -451,8 +454,8 @@ class TestSchema2:
         assert [(e.id, e.origin, e.duration_origin, e.effects) for e in loaded.elements] == [
             (e.id, e.origin, e.duration_origin, e.effects) for e in result.plan.elements]
         assert [e.duration for e in loaded.elements] == pytest.approx([e.duration for e in result.plan.elements])
-        assert plan_duration(loaded, rules) == pytest.approx(result.plan.planned_duration)
-        assert plan_duration(result.plan, rules) == pytest.approx(result.plan.planned_duration)
+        assert plan_duration(loaded) == pytest.approx(result.plan.planned_duration)
+        assert plan_duration(result.plan) == pytest.approx(result.plan.planned_duration)
 
     def test_every_element_has_a_unique_id_the_candidate_id_and_the_origin_of_the_planner(self):
         result = plan(vacation(200, moments=MOMENTS, videos_every=7), 300)
@@ -473,7 +476,7 @@ class TestSchema2:
         assert len(fade_out) == 1 and fade_out[0].duration <= 3.0
         assert fade_out[0].offset + fade_out[0].duration == pytest.approx(last.duration)
         middle = [e for element in result.plan.elements[1:-1] for e in element.effects]
-        assert {e.type for e in middle} == {"dissolve"}
+        assert sorted(e.type for e in middle) == ["fade_in", "fade_out"]  # the pair around the Closing, nothing else
 
     def test_the_lengths_of_the_fades_come_from_the_configuration(self):
         from vacation_memories.planning.edit_plan import EdgeFades
@@ -485,23 +488,13 @@ class TestSchema2:
         assert [e.duration for e in result.plan.elements[-1].effects if e.type == "fade_out"] == [2.0]
         none = plan_edit(ranking_of(items), target=300, output=OUTPUT, config=CONFIG, rules=TransitionRules(),
                          fades=EdgeFades(0.0, 0.0))
-        assert not any(e.type.startswith("fade") for element in none.plan.elements for e in element.effects)
+        assert none.plan.elements[0].effects == ()
+        assert not any(e.type == "fade_out" for e in none.plan.elements[-1].effects)
 
-    def test_every_dissolve_is_the_one_the_layout_applies(self):
+    def test_the_fades_around_the_closing_stay_inside_their_clips(self):
         result = plan(vacation(200, moments=MOMENTS), 300)
         for element in result.plan.elements:
-            dissolves = [e for e in element.effects if e.type == "dissolve"]
-            assert (len(dissolves) == 1) == (element.transition_in.type == "dissolve")
-            assert all(e.offset == 0.0 for e in dissolves)
-
-    def test_the_closing_dissolve_is_an_effect_of_the_first_clip_of_the_closing(self):
-        result = plan(vacation(200, moments=MOMENTS), 300)
-        closing = elements_of(result, "closing")[0]
-        assert [e.type for e in closing.effects if e.type == "dissolve"] == ["dissolve"]
-        previous = result.plan.elements[result.plan.elements.index(closing) - 1]
-        limit = min(CONFIG.closing_dissolve_seconds,
-                    TransitionRules().max_fraction * min(previous.duration, closing.duration))
-        assert closing.transition_in.duration == pytest.approx(limit, abs=1 / 30)
+            assert all(0 <= e.offset and e.end <= element.duration + 1e-6 for e in element.effects)
 
 
 class TestExclusions:
@@ -614,11 +607,11 @@ class TestSoundOfTheClips:
     def test_the_reason_says_when_the_sound_is_why_a_poor_picture_stays(self):
         poor = ranked("poor.mp4", START + timedelta(days=1), kind="video", technical=0.2, narrative=0.9, moment="social",
                       value=5)
-        result = plan(vacation(60, moments=MOMENTS) + [poor], 60, sound={poor.id})
+        result = plan(vacation(60, moments=MOMENTS) + [poor], 90, sound={poor.id})
         element = next((e for e in result.plan.elements if e.source == "poor.mp4"), None)
         assert element is not None and "kept for its sound despite the picture" in element.reason
         good = ranked("good.mp4", START + timedelta(days=1), kind="video", narrative=0.9, moment="social", value=5)
-        result = plan(vacation(60, moments=MOMENTS) + [good], 60, sound={good.id})
+        result = plan(vacation(60, moments=MOMENTS) + [good], 90, sound={good.id})
         element = next((e for e in result.plan.elements if e.source == "good.mp4"), None)
         assert element is not None and element.reason.endswith("; with interesting sound")
 

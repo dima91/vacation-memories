@@ -3,10 +3,11 @@
 // transition, a library transition, a track or a part of the music (U6). Without a selection it summarizes the whole video.
 import { useEffect, useId, useRef, useState, type MutableRefObject, type ReactNode } from "react";
 import { urls } from "../api/client";
-import type { Catalog, CatalogItem, CatalogVideo, JobInfo, Plan, PlanDocument, PlanElement, Progress, ProjectState, Score, StatusResponse, Waveform } from "../api/types";
+import type { Catalog, CatalogItem, CatalogVideo, EffectType, JobInfo, Plan, PlanDocument, PlanElement, Progress, ProjectState, Score, StatusResponse, Waveform } from "../api/types";
 import { exitText, useI18n, type MessageKey, type Translator } from "../i18n";
 import { discardKey, similarTo } from "../lib/catalog";
-import { PLACEMENTS, boundsOf, placeEffect, defaultsOf, type LibraryKind, type Placement } from "../lib/effectEdit";
+import { fxStyle, hexOf } from "../lib/colors";
+import { DEFAULT_COLOR, PLACEMENTS, boundsOf, placeEffect, defaultsOf, type Placement } from "../lib/effectEdit";
 import { clock } from "../lib/format";
 import { useSettled } from "../lib/useSettled";
 import { durationRange, effectBounds, largestWindow, trimRange } from "../lib/limits";
@@ -16,6 +17,7 @@ import { mergeableWith } from "../lib/planEdit";
 import type { Selection } from "../lib/selection";
 import { isRunning, latestJob, outcomeOf, partialOf, renderUsesOlderPlan } from "../lib/render";
 import { clamp, clipAt, clipStart, soundPeaks } from "../lib/timeline";
+import { ColorPicker } from "./ColorPicker";
 import type { EditActions } from "./editing";
 import { ChevronLeftIcon, ChevronRightIcon, CloseIcon } from "./icons";
 import { fileName } from "./MediaPanel";
@@ -287,7 +289,7 @@ function EditSection({ props, element }: { props: DetailProps; element: PlanElem
 }
 
 const PLACEMENT_KEY: Record<Placement, MessageKey> = {
-  fade_in_start: "placement.fade_in_start", dissolve_start: "placement.dissolve_start", dissolve_end: "placement.dissolve_end",
+  fade_in_start: "placement.fade_in_start",
   fade_out_end: "placement.fade_out_end", dip_here: "placement.dip_here",
 };
 
@@ -438,16 +440,16 @@ function VideoActions({ props, video }: { props: DetailProps; video: CatalogVide
   );
 }
 
-function LibraryDetail({ props, type }: { props: DetailProps; type: LibraryKind }) {
+function LibraryDetail({ props, type }: { props: DetailProps; type: EffectType }) {
   const { t, format } = useI18n();
-  const item = type === "cut" ? undefined : props.catalog.transitions.find((entry) => entry.type === type);
+  const item = props.catalog.transitions.find((entry) => entry.type === type);
   const { actions } = props;
   return (
     <>
       <Head kind={t("detail.kind.transition")} title={t(`transition.${type}` as MessageKey)} subtitle={t("detail.library")} />
       <div className={`swatch swatch--${type}`} aria-hidden="true" />
       <Section title={t("detail.info")}>
-        <Facts rows={type === "cut" ? [[t("detail.field.where"), t("transitions.where.cut")]] : [
+        <Facts rows={[
           [t("detail.field.defaultDuration"), item ? format.seconds(item.default_seconds) : null],
           [t("detail.field.minDuration"), item ? format.seconds(item.min_seconds) : null],
           [t("detail.field.where"), item ? t(`transitions.where.${item.position}` as MessageKey) : null],
@@ -478,17 +480,19 @@ function EffectDetail({ props, elementId, id }: { props: DetailProps; elementId:
   const minimum = doc.limits.min_effect_seconds;
   const window = boundsOf(doc.plan, effect.id, minimum);
   const isDip = effect.type === "dip";
+  const color = effect.color ?? DEFAULT_COLOR;
   const longest = window ? (effect.type === "fade_out" ? element.duration - window.start : window.end - effect.offset) : effect.duration;
   return (
     <>
       <Head kind={t("detail.kind.transition")} title={t(`transition.${effect.type}` as MessageKey)}
         subtitle={`${fileName(element.source)} · ${t("detail.field.position", { n: positionOf(doc, element.id) })}`} />
-      <div className={`swatch swatch--${effect.type}`} aria-hidden="true" />
+      <div className={`swatch swatch--${effect.type}`} style={fxStyle(hexOf(props.catalog.colors, color))} aria-hidden="true" />
       <Section title={t("detail.info")}>
         <Facts rows={[
           [t("detail.field.clip"), <button key="clip" type="button" className="link" onClick={() => props.onSelect({ kind: "element", id: element.id })}>{fileName(element.source)}</button>],
           [t("detail.field.startsAt"), t("detail.field.startsAtValue", { time: format.seconds(effect.offset) })],
           [t("detail.field.duration"), format.seconds(effect.duration)],
+          [t("detail.field.color"), color],
           [t("detail.field.available"), bounds ? format.seconds(bounds.max - bounds.min) : format.seconds(largestWindow(room))],
           [t("detail.field.minDuration"), format.seconds(minimum)],
           [t("detail.field.origin"), t(`detail.origin.${effect.origin}` as MessageKey)],
@@ -506,6 +510,11 @@ function EffectDetail({ props, elementId, id }: { props: DetailProps; elementId:
             <button type="button" className="btn" onClick={() => actions.removeEffect(effect.id)}>{t("effect.remove")}</button>
           </Buttons>
           <p className="help">{t("effect.help.remove")}</p>
+        </Section>
+      )}
+      {actions.readOnly ? null : (
+        <Section title={t("effect.color")}>
+          <ColorPicker colors={props.catalog.colors} value={color} label={t("effect.color")} onPick={(name) => actions.setEffectColor(effect.id, name)} />
         </Section>
       )}
       <Help text={t(`transition.help.${effect.type}` as MessageKey)} />
@@ -687,7 +696,7 @@ function SummaryDetail({ props }: { props: DetailProps }) {
       <Head kind={t("detail.kind.timeline")} title={t("summary.title")} />
       {preview.present && preview.name ? (
         <>
-          <Player key={preview.modified ?? preview.name} src={urls.video(props.projectId, preview.name)} time={props.playhead}
+          <Player key={preview.modified ?? preview.name} src={urls.video(props.projectId, preview.name, preview.modified)} time={props.playhead}
             seekVersion={props.seekVersion} offset={0} label={t("summary.preview")} playerRef={props.playerRef} onTime={props.onTime} />
           <p className={`note${preview.outdated ? " note--warn" : ""}`}>{preview.outdated ? t("summary.previewOutdated") : t("summary.previewCurrent")}</p>
         </>

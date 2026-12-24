@@ -6,11 +6,12 @@
 // Between the clips and the music, the sound of each video: what is heard, and the handles of its edges.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type PointerEvent } from "react";
 import { urls } from "../api/client";
-import type { Catalog, CatalogVideo, Effect, EffectType, PlanDocument, PlanElement, Waveform } from "../api/types";
+import type { Catalog, CatalogVideo, Effect, FfmpegColor, EffectType, PlanDocument, PlanElement, Waveform } from "../api/types";
 import { useI18n, type MessageKey } from "../i18n";
 import { DRAG_TYPE, beginDrag, currentDrag, decodePayload, encodePayload, endDrag, isMusicDrag, isTransitionDrag, type DragPayload } from "../lib/dnd";
 import { insertionSlot, isNoopSlot, slotX, valueFromDrag, valueFromKey } from "../lib/drag";
-import { boundsOf } from "../lib/effectEdit";
+import { fxStyle, hexOf } from "../lib/colors";
+import { DEFAULT_COLOR, boundsOf } from "../lib/effectEdit";
 import { clock } from "../lib/format";
 import { durationRange } from "../lib/limits";
 import { offsetBounds, trackExtents } from "../lib/musicEdit";
@@ -272,7 +273,7 @@ export function Timeline({ projectId, document: doc, catalog, sounds, waveforms,
                 return <ClipView key={element.id} projectId={projectId} document={doc} element={element} position={index + 1}
                   left={rect.x} width={rect.width} pps={pps} selected={selectedElement === element.id}
                   chosen={selection.kind === "element" && selection.id === element.id} actions={actions}
-                  selectedEffect={selection.kind === "effect" && selection.element === element.id ? selection.id : null}
+                  selectedEffect={selection.kind === "effect" && selection.element === element.id ? selection.id : null} colors={catalog.colors}
                   onSelect={onSelect} onDragEnd={() => setMark(null)} />;
               })}
               {mark !== null ? <div className="insertion" style={{ left: slotX(rects, mark) }} aria-hidden="true" /> : null}
@@ -348,12 +349,13 @@ interface ClipProps {
   /** The clip itself is the selection (not one of its transitions): its duration handles show. */
   chosen: boolean;
   selectedEffect: string | null;
+  colors: readonly FfmpegColor[];
   actions: EditActions;
   onSelect: (selection: Selection) => void;
   onDragEnd: () => void;
 }
 
-function ClipView({ projectId, document: doc, element, position, left, width, pps, selected, chosen, selectedEffect, actions, onSelect, onDragEnd }: ClipProps) {
+function ClipView({ projectId, document: doc, element, position, left, width, pps, selected, chosen, selectedEffect, colors, actions, onSelect, onDragEnd }: ClipProps) {
   const { t, format } = useI18n();
   const [over, setOver] = useState(false);
   const missing = doc.warnings.some((warning) => warning.code === "media_missing" && warning.element === element.id);
@@ -410,7 +412,7 @@ function ClipView({ projectId, document: doc, element, position, left, width, pp
         </>
       ) : null}
       {element.effects.map((effect) => (
-        <EffectView key={effect.id} effect={effect} pps={pps} selected={selectedEffect === effect.id} actions={actions} onSelect={() => onSelect({ kind: "effect", element: element.id, id: effect.id })} />
+        <EffectView key={effect.id} effect={effect} colors={colors} pps={pps} selected={selectedEffect === effect.id} actions={actions} onSelect={() => onSelect({ kind: "effect", element: element.id, id: effect.id })} />
       ))}
       {handles && room ? <EffectHandles effect={handles} room={room} minimum={minimum} pps={pps} actions={actions} /> : null}
     </div>
@@ -419,6 +421,7 @@ function ClipView({ projectId, document: doc, element, position, left, width, pp
 
 interface EffectProps {
   effect: Effect;
+  colors: readonly FfmpegColor[];
   pps: number;
   selected: boolean;
   actions: EditActions;
@@ -426,9 +429,10 @@ interface EffectProps {
 }
 
 /** A transition on its clip: it is selected with a click, dragged onto a clip, and moved or resized with the arrows. */
-function EffectView({ effect, pps, selected, actions, onSelect }: EffectProps) {
+function EffectView({ effect, colors, pps, selected, actions, onSelect }: EffectProps) {
   const { t, format } = useI18n();
-  const name = t(`transition.${effect.type}` as MessageKey);
+  const color = effect.color ?? DEFAULT_COLOR;
+  const name = `${t(`transition.${effect.type}` as MessageKey)} (${color})`;
   const arrows = (event: KeyboardEvent<HTMLButtonElement>) => {
     if (actions.readOnly || event.ctrlKey || event.metaKey || event.altKey) return;
     const direction = event.key === "ArrowRight" || event.key === "ArrowUp" ? 1 : event.key === "ArrowLeft" || event.key === "ArrowDown" ? -1 : 0;
@@ -447,20 +451,8 @@ function EffectView({ effect, pps, selected, actions, onSelect }: EffectProps) {
         event.dataTransfer.setData(DRAG_TYPE, encodePayload({ kind: "effect", id: effect.id }));
         beginDrag({ kind: "effect", id: effect.id });
       }}
-      onDragEnd={() => endDrag()}
-      onDragOver={(event) => {
-        const drag = currentDrag();
-        if (drag?.kind === "transition" && drag.type === "cut" && !actions.readOnly) { event.preventDefault(); event.dataTransfer.dropEffect = "copy"; }
-      }}
-      onDrop={(event) => {
-        const drag = currentDrag();
-        if (drag?.kind !== "transition" || drag.type !== "cut" || actions.readOnly) return;
-        event.preventDefault();
-        event.stopPropagation();
-        endDrag();
-        actions.removeEffect(effect.id);
-      }}>
-      <button type="button" className={`clip__fx clip__fx--${effect.type}${selected ? " is-selected" : ""}`} aria-pressed={selected}
+      onDragEnd={() => endDrag()}>
+      <button type="button" className={`clip__fx clip__fx--${effect.type}${selected ? " is-selected" : ""}`} aria-pressed={selected} style={fxStyle(hexOf(colors, color))}
         aria-label={t("clip.effect", { effect: name, duration: format.seconds(effect.duration) })} title={`${name} · ${format.seconds(effect.duration)}`}
         onClick={onSelect} onKeyDown={arrows} onKeyUp={(event) => { if (event.key.startsWith("Arrow")) actions.seal(); }} onBlur={actions.seal}>
         <span aria-hidden="true">{t(`transition.short.${effect.type as EffectType}` as MessageKey)}</span>
@@ -473,7 +465,7 @@ function EffectView({ effect, pps, selected, actions, onSelect }: EffectProps) {
 function EffectHandles({ effect, room, minimum, pps, actions }: { effect: Effect; room: { start: number; end: number }; minimum: number; pps: number; actions: EditActions }) {
   const { t, format } = useI18n();
   const end = effect.offset + effect.duration;
-  const startFixed = effect.type === "fade_in" || effect.type === "dissolve";
+  const startFixed = effect.type === "fade_in";
   const endFixed = effect.type === "fade_out";
   const at = (value: number) => format.seconds(value);
   return (
