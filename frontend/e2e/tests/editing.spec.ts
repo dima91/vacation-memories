@@ -344,6 +344,19 @@ test("the scissors cut a video clip where it is clicked, stay on for more cuts, 
   await expect(clips(page)).toHaveCount(plan.elements.length);
 });
 
+test("the marker on the bar of a video joins two touching moments like the one on the timeline", async ({ page, request }) => {
+  const { index, video, count } = await splitFirstVideo(request);
+  await openEditor(page);
+  await page.getByRole("tab", { name: /^Video/ }).click();
+  const toggle = page.getByRole("button", { name: `Mostra o nascondi i momenti di ${basename(video.source)}` });
+  if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
+  const marker = page.getByRole("group", { name: /^Momenti del video/ }).getByRole("button", { name: `Unisci i clip ${index + 1} e ${index + 2}` });
+  await marker.click();
+  await expect(clips(page)).toHaveCount(count - 1);
+  await expect.poll(async () => (await server(request)).elements[index]?.end).toBe(video.end);
+  await expect(marker).toHaveCount(0);
+});
+
 test("the Detail button joins the selected moment with the next one, and is off where they do not touch", async ({ page, request }) => {
   const { index, video, count } = await splitFirstVideo(request);
   await openEditor(page);
