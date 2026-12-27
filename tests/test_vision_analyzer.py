@@ -458,3 +458,23 @@ class TestOutcomes:
         outcome = analyze_candidates(candidates, media, make_analyzer(fake_ollama), frames=10)
         counts = {name: list(outcome.outcomes.values()).count(name) for name in set(outcome.outcomes.values())}
         assert counts == {"model_failed": MAX_CONSECUTIVE_FAILURES, "skipped_after_failures": 10 - MAX_CONSECUTIVE_FAILURES}
+
+
+class TestOrderAfterFailures:
+    def test_the_frames_that_failed_least_go_first_so_every_frame_gets_its_turn(self, fake_ollama, media, candidates,
+                                                                                tmp_path):
+        fake_ollama.on_chat = lambda body: Reply(status=500)
+        failed = []
+        for _run in range(4):
+            with CacheManager(tmp_path / "work") as cache:
+                outcome = analyze_candidates(candidates, media, make_analyzer(fake_ollama, cache), frames=10)
+            failed.append({name for name, what in outcome.outcomes.items() if what == "model_failed"})
+        assert failed == [set(BY_PRIORITY[:3]), set(BY_PRIORITY[3:6]), set(BY_PRIORITY[6:9]),
+                          {BY_PRIORITY[9], *BY_PRIORITY[:2]}]
+
+    def test_the_failures_do_not_change_which_frames_are_selected(self, fake_ollama, media, candidates, tmp_path):
+        with CacheManager(tmp_path / "work") as cache:
+            fake_ollama.script.extend([Reply(status=500)] * 2)
+            analyze_candidates(candidates, media, make_analyzer(fake_ollama, cache), frames=4)
+            again = analyze_candidates(candidates, media, make_analyzer(fake_ollama, cache), frames=4)
+        assert set(again.results) == set(BY_PRIORITY[:4])

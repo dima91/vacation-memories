@@ -111,6 +111,14 @@ class VisionAnalyzer:
         if self.cache:
             self.cache.put_vision(media, timestamp, self.params, result.to_dict())
 
+    def failures(self, media: MediaFile, timestamp: float | None) -> int:
+        """How many earlier runs failed on this frame."""
+        return self.cache.vision_failures(media, timestamp, self.params) if self.cache else 0
+
+    def store_failure(self, media: MediaFile, timestamp: float | None) -> None:
+        if self.cache:
+            self.cache.add_vision_failure(media, timestamp, self.params)
+
     def close(self) -> None:
         """At the end of the job: free the model's memory (unless configured otherwise)."""
         if not self.unload_model or self.client.aborted:
@@ -240,6 +248,9 @@ def analyze_candidates(
         else:
             run.accept(target, cached, from_cache=True)
 
+    # The frames that failed least go first, or the same ones could stop the phase at every run and the others never
+    # get their turn. The sort is stable: equal counts keep the priority order.
+    to_compute.sort(key=lambda target: analyzer.failures(target.media, target.timestamp))
     if to_compute:
         logger.info("AI analysis: %d frame(s) to analyze, %d already in the cache", len(to_compute), coverage.from_cache)
         _compute(run, to_compute, warmup_frames, max_concurrency, probe_placement, stop or (lambda: False))
@@ -300,6 +311,7 @@ class _Run:
                         "the remaining frames keep only their non-semantic scores",
                         self.consecutive_failures,
                     )
+            self.analyzer.store_failure(done.target.media, done.target.timestamp)
             self.count_failure(done.target.candidate_id, done.failure)
 
     def skip(self, targets: list[_Target], *, after_failures: bool) -> None:
