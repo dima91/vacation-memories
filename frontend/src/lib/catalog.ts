@@ -104,7 +104,7 @@ export function withPlan(catalog: Catalog, plan: Plan): Catalog {
     ...catalog,
     photos: catalog.photos.map(update),
     videos: catalog.videos.map((video) => {
-      // A deleted moment (or one absorbed by a merge) is gone for the user: it stays in `excluded` only so the planner never picks it again.
+      // A deleted moment is gone for the user: it stays in `excluded` only so the planner never picks it again.
       const found = video.moments.map(update).filter((item) => item.status !== "excluded");
       const known = new Set(found.map((item) => item.id));
       const made = plan.elements.filter((element) => element.type === "video" && element.source === video.source && !known.has(element.id))
