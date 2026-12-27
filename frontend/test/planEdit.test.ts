@@ -58,6 +58,14 @@ test("adding something hidden brings it back", () => {
   assert.equal(plan.excluded.length, 0);
 });
 
+test("a clip over a deleted part leaves the deletion as it is", () => {
+  const deleted = excludeRange(timeline(), "trip/a.mp4", { start: 0, end: 30 }, null);
+  const added = addElements(deleted, [moment("a", 2, 8)]);
+  assert.deepEqual(ids(added), ["a"]);
+  assert.deepEqual(added.excluded, deleted.excluded);
+  assert.deepEqual(removeElement(added, "a").excluded, deleted.excluded, "without the clip the part is deleted again");
+});
+
 test("removing takes the clip out and leaves a plan that is still valid", () => {
   for (const element of base.elements) {
     const plan = removeElement(base, element.id);

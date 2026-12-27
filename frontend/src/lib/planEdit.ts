@@ -208,14 +208,17 @@ export function conclude(plan: Plan, _previous: Plan, minimum: number): Plan {
 
 // --- the edits -------------------------------------------------------------------------------------------------------
 
-/** Adds elements at a slot (0 to n, before the clip there; the end by default). Adding a hidden one brings it back. */
+/**
+ * Adds elements at a slot (0 to n, before the clip there; the end by default). Adding a hidden photo brings it back; a deleted part
+ * of a video stays deleted under the new clip, which is shown anyway.
+ */
 export function addElements(plan: Plan, additions: readonly PlanElement[], slot: number | null = null, minimum = MIN_EFFECT_SECONDS): Plan {
   const known = new Set(plan.elements.map((element) => element.id));
   const fresh = additions.filter((element, index) => !known.has(element.id) && additions.findIndex((other) => other.id === element.id) === index);
   if (fresh.length === 0) return plan;
   const at = slot === null ? plan.elements.length : clamp(slot, 0, plan.elements.length);
   const elements = [...plan.elements.slice(0, at), ...fresh, ...plan.elements.slice(at)];
-  const excluded = plan.excluded.filter((entry) => !fresh.some((element) => covers(entry, element.source, element.start, element.end)));
+  const excluded = plan.excluded.filter((entry) => entry.start !== null || !fresh.some((element) => covers(entry, element.source, element.start, element.end)));
   return conclude({ ...plan, elements, excluded }, plan, minimum);
 }
 
