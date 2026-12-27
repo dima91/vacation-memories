@@ -171,6 +171,7 @@ docker compose run --rm --no-deps -T app --no-ai --duration 90s
 | `--preview` | quick trial: short side 540 px, 24 fps, fast encoder; writes `<name>_preview.mp4` |
 | `--no-ai`, `--require-ai` | without the vision model; or stop (code 4) if it is not available |
 | `--model`, `--ai-frames`, `--ai-time-budget` | vision model, a fixed number of analyzed frames, or the seconds the AI may take (default 3000) |
+| `--ai-timeout` | seconds the vision model may take for one frame (default 120), with one retry |
 | `--ollama-url`, `--allow-remote-ollama` | address of Ollama; one that is not on this machine is refused unless allowed |
 | `--assume-tz` | time zone of the files without a date in their metadata, e.g. `Europe/Rome` (`ASSUME_TZ` in `.env`) |
 | `--jobs`, `--hwaccel`, `--nice` | parallel FFmpeg processes (`auto` or a number), hardware encoder (default `none`), lower priority (0-19) |
@@ -387,6 +388,12 @@ other web page open in your browser can use it.
   reordering or a removal from the timeline, or turning the sound of a clip off, is not, by itself, recognized as an edit:
   for what must not come back use
   "Nascondi" or "Elimina".
+- **Problems of the analysis.** When something failed that a new run may solve (a file that could not be read, an AI frame
+  that timed out or was left out of the time budget), the report button of the top bar shows a warning, and its tooltip
+  says what and how many. The report explains each problem and what to do, and "Rigenera il piano…" there tries again what
+  failed: the answers of the AI already obtained stay in the cache. If the model does not answer in time, first raise
+  "Tempo massimo per fotogramma" in the advanced settings. A file that is really damaged keeps the warning on until it is
+  replaced or taken out of the folder.
 - **Editing the transitions.** A transition of the library (Transizioni tab: "Da colore", "A colore",
   "Passaggio per un colore") is dragged onto a clip of the timeline; without a drag, the buttons of a selected
   clip put it at its start or end ("Da colore all'inizio", "A colore alla
@@ -1003,10 +1010,11 @@ but it can make the AI phase slow or incomplete.
    per frame. The AI time budget adapts to the speed measured at the start of each run.
 
 On a CPU a single frame can take longer than the default request timeout of 120 s. For one run, raise it with
-the environment variable (or `ai_timeout` in the configuration file):
+`--ai-timeout` (or set `ai_timeout` in the configuration file, or the time for one frame in the advanced settings of the
+editor):
 
 ```sh
-docker compose run --rm -T -e VACATION_MEMORIES_AI_TIMEOUT=600 app bench vision --count 2
+docker compose run --rm -T app bench vision --count 2 --ai-timeout 600
 ```
 
 To go back to the GPU, comment out `OLLAMA_VULKAN=0` again (or restore the override in `COMPOSE_FILE`) and run

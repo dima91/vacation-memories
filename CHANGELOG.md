@@ -16,6 +16,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - Analysis: `candidates.json` version 3 records the time of every phase, the files that were skipped with the reason (`issues`),
   how much came from the cache, the format and date source of every file, the quality measures of every candidate and what
   became of the AI frame of every eligible candidate. The editor serves it as `GET /projects/{p}/report`.
+- Editor: the report button of the top bar warns when the analysis has problems that a new run may solve, with the reasons
+  in its tooltip, and the report offers to regenerate the plan. It says when the last run got no new answer from the model.
+- Analysis: a frame the vision model did not answer in time (`model_timeout`) is told apart from one without a usable
+  answer, and the report says what to do. `--ai-timeout`, and "Tempo massimo per fotogramma" in the advanced settings of
+  the editor, set the seconds allowed for one frame.
 - Editor: a scissors button on the timeline turns on the cut mode; a click on a video clip cuts it in two at the pointer
   (on the grid of a tenth of a second, each half at least the minimum moment length). The halves touch, so the seam
   marker can join them again. The fade in and the dips stay with their half, the fade out goes to the second, and the
