@@ -21,6 +21,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
   marker can join them again. The fade in and the dips stay with their half, the fade out goes to the second, and the
   sound is cut in two with no fade at the cut. Esc or the button leaves the mode.
 - Editor: the marker that joins two touching moments also appears on the bar of the video in the Videos tab.
+- Editor: the Delete key deletes the dashed or grey part selected on the bar of a video, like "Elimina il momento". On a
+  clip it still only takes it out of the timeline.
 
 ### Changed
 

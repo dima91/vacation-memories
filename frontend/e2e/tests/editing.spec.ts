@@ -256,6 +256,20 @@ test("deleting a dashed part takes its clip and leaves the moment next to it alo
   expect(excluded[0]!.end).toBeGreaterThan(11);
 });
 
+test("the Delete key deletes the selected dashed part, and undo brings it back", async ({ page, request }) => {
+  const { video, others } = await writeClips(request, []);
+  await openEditor(page);
+  const moment = (await openBar(page, video.source)).getByRole("button", { name: /^Momento da .*, disponibile$/ });
+  await moment.click();
+  await page.keyboard.press("Delete");
+  await expect(moment).toHaveCount(0);
+  await expect.poll(async () => (await server(request)).excluded.map((entry) => entry.source)).toEqual([video.source]);
+  expect(ids((await server(request)).elements)).toEqual(ids(others));
+  await page.keyboard.press("Control+z");
+  await expect(moment).toHaveCount(1);
+  await expect.poll(async () => (await server(request)).excluded).toEqual([]);
+});
+
 test("the moments of a video are added with its button, by dragging the video and by dragging a moment", async ({ page, request }) => {
   const { video, others } = await writeClips(request, []);
   await openEditor(page);

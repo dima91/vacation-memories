@@ -590,6 +590,7 @@ export function Workspace({ project, initial, catalog, incomplete, onSaved, onJo
           else if (selection.kind === "effect") { event.preventDefault(); actions.removeEffect(selection.id); }
           else if (selection.kind === "part") { event.preventDefault(); actions.removePart(selection.track, selection.part); }
           else if (selection.kind === "sound") { event.preventDefault(); actions.disableSound(selection.element); }
+          else if (selection.kind === "moment") { event.preventDefault(); actions.hideStretch(selection.media, selection.at); }
           break;
         case "earlier":
           if (selection.kind === "element" && element > 0) { event.preventDefault(); actions.move(selection.id, element - 1); }
