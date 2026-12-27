@@ -366,11 +366,17 @@ other web page open in your browser can use it.
 - **Editing the clips.** Photos and moments go into the timeline by dragging them from the Media panel (or with "Aggiungi
   alla timeline", "Aggiungi tutte" for a group and "Aggiungi i momenti" for a video); a clip is reordered by dragging it
   (or with the "Sposta prima" and "Sposta dopo" buttons, or Alt and the arrows). A photo lasts 1 to 30 seconds: drag the
-  two handles of the selected photo, use the slider of the Detail panel or the arrow keys (0.1 s, Shift 1 s). A moment is
-  trimmed from the two handles on its bar in the Videos tab or from the sliders of the Detail panel, and a click on a free
-  point of the bar adds a moment of about six seconds. "Nascondi" (a photo) and "Elimina" (a moment) take an item out of
-  the timeline and tell the planner not to choose it again; "Ripristina" brings it back. Every limit comes from the
-  server, which checks the plan again on every save.
+  two handles of the selected photo, use the slider of the Detail panel or the arrow keys (0.1 s, Shift 1 s). "Nascondi"
+  (a photo) and "Elimina" (a moment) take an item out of the timeline and tell the planner not to choose it again;
+  "Ripristina" brings a photo back, a deleted moment only returns with Undo. Every limit comes from the server, which
+  checks the plan again on every save.
+- **Moments and clips.** The bar of a video in the Videos tab shows its moments (dashed: what passed the analysis), the
+  clips in the timeline (solid, at most one in each moment) and the discarded parts (grey); on a long video it scrolls.
+  A click on a dashed part shows its preview, and "Aggiungi qui alla timeline" adds about six seconds around the point
+  clicked; dragging a moment, or "Aggiungi i momenti", adds about six seconds of its best part, and a grey part goes in
+  whole. A clip is trimmed from its two handles on the bar or from the sliders of the Detail panel, and a click on an
+  empty point of the bar adds a clip of about six seconds. "Rimuovi dalla timeline" takes out only the clip, "Elimina il
+  momento" the whole moment.
 - **Undo and saving.** Undo and redo (the top bar, Ctrl+Z, Ctrl+Shift+Z or Ctrl+Y) cover the last 60 changes; a drag or a
   slider is one step. The plan is saved after every change, with the revision that was read: if it changed elsewhere (for
   example by a command-line run) the editor offers to reload the version on disk or to overwrite it, keeping the
@@ -416,9 +422,9 @@ other web page open in your browser can use it.
   "Anteprima non aggiornata" (top bar and summary) and "Aggiorna l'anteprima" makes it again. It is not real time, and a plan
   saved while it renders leaves it marked as outdated. The preview of a single clip, in the Detail panel, plays the clip's
   sound with its volume and fades (no music: hear the mix in the preview of the whole video) and follows the trim, the
-  duration and the sound (a moment after the last change) and has a retry button if FFmpeg could not make it. A moment that is
-  not in the timeline, and a whole video of the Media panel, play in the same way (the first request for a long video waits
-  for FFmpeg); playing them does not move the playhead. A photo outside the timeline shows its thumbnail.
+  duration and the sound (a moment after the last change) and has a retry button if FFmpeg could not make it. A moment of a
+  video bar, and a whole video of the Media panel, play in the same way (the first request for a long one waits for
+  FFmpeg); playing them does not move the playhead. A photo outside the timeline shows its thumbnail.
 - **Export.** "Esporta video" in the top bar asks for a file name (no extension: `memories` by default, the same as the
   last export, with a warning if it would replace a file), then shows the progress with a stop button. When it ends the
   dialog says where the file is (the path from `WORK_DIR`, for example `projects/<name>-<hash>/memories.mp4`) and offers it

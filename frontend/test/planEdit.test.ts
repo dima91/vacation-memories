@@ -3,8 +3,9 @@ import { test } from "node:test";
 import type { Effect, Plan, PlanElement } from "../src/api/types";
 import { withPlan } from "../src/lib/catalog";
 import { trimRange } from "../src/lib/limits";
+import { stretchesOf } from "../src/lib/stretches";
 import {
-  addElements, covers, defaultPhotoSeconds, elementFromCandidate, excludeCandidate, excludeElement, isExcluded, lostEffects, mergeableWith, mergeElements, moveElement, seamEffects,
+  addElements, covers, defaultPhotoSeconds, elementFromCandidate, excludeCandidate, excludeElement, excludeRange, isExcluded, lostEffects, mergeableWith, mergeElements, moveElement, seamEffects,
   newMoment, nextUserId, removeElement, restoreCandidate, setMomentEdge, setPhotoDuration, settle, splitElement,
 } from "../src/lib/planEdit";
 import { catalog, clone, planDocument } from "./fixtures";
@@ -55,6 +56,14 @@ test("adding something hidden brings it back", () => {
   assert.ok(isExcluded(base.excluded, hidden.source));
   const plan = addElements(base, [elementFromCandidate(hidden, base)]);
   assert.equal(plan.excluded.length, 0);
+});
+
+test("a clip over a deleted part leaves the deletion as it is", () => {
+  const deleted = excludeRange(timeline(), "trip/a.mp4", { start: 0, end: 30 }, null);
+  const added = addElements(deleted, [moment("a", 2, 8)]);
+  assert.deepEqual(ids(added), ["a"]);
+  assert.deepEqual(added.excluded, deleted.excluded);
+  assert.deepEqual(removeElement(added, "a").excluded, deleted.excluded, "without the clip the part is deleted again");
 });
 
 test("removing takes the clip out and leaves a plan that is still valid", () => {
@@ -168,6 +177,17 @@ test("hiding a photo or deleting a moment takes it out of the timeline and tells
   assert.deepEqual(violations(hidden), []);
 });
 
+test("deleting a range takes its clip out, if it has one, and excludes exactly that range", () => {
+  const plan = timeline(moment("a", 2, 8), moment("b", 20, 26));
+  const deleted = excludeRange(plan, "trip/a.mp4", { start: 0, end: 10 }, "a");
+  assert.deepEqual(ids(deleted), ["b"]);
+  assert.deepEqual(deleted.excluded.at(-1), { source: "trip/a.mp4", start: 0, end: 10, reason: "user" });
+  assert.deepEqual(violations(deleted), []);
+  const empty = excludeRange(plan, "trip/a.mp4", { start: 10, end: 20 }, null);
+  assert.equal(empty.elements, plan.elements);
+  assert.deepEqual(empty.excluded, [{ source: "trip/a.mp4", start: 10, end: 20, reason: "user" }]);
+});
+
 test("a candidate that is not in the timeline can be hidden too, and brought back", () => {
   const free = spare;
   const hidden = excludeCandidate(base, free);
@@ -205,19 +225,23 @@ test("the catalog follows the plan on screen: added, removed, hidden and trimmed
   assert.equal(statusOf(withPlan(catalog, excludeElement(base, used.id)), used.id), "excluded");
   const hidden = catalog.photos.find((item) => item.status === "excluded")!;
   assert.equal(statusOf(withPlan(catalog, restoreCandidate(base, hidden)), hidden.id), "discarded", "back to what the analysis said of it");
-  const moment = base.elements.find((element) => element.type === "video")!;
-  const shown = withPlan(catalog, base).videos.flatMap((video) => video.moments).find((item) => item.id === moment.id)!;
-  assert.deepEqual([shown.start, shown.end], [moment.start, moment.end], "the trimmed range, not the candidate's");
+  const clip = base.elements.find((element) => element.type === "video")!;
+  const trimmed = { ...base, elements: base.elements.map((element) => (element.id === clip.id ? { ...element, start: 5, end: 7, duration: 2 } : element)) };
+  const video = withPlan(catalog, trimmed).videos.find((entry) => entry.source === clip.source)!;
+  const segment = video.moments.find((item) => item.id === clip.id)!;
+  assert.deepEqual([segment.start, segment.end], [4, 8], "the segment keeps the range of the analysis");
+  const holding = video.stretches.find((stretch) => stretch.clip?.id === clip.id)!;
+  assert.deepEqual([holding.clip!.start, holding.clip!.end], [5, 7], "the trimmed clip is inside its moment");
 });
 
-test("the moments the user made are listed with the ones the analysis found", () => {
+test("a moment the user made is a clip on the bar, not one more segment of the analysis", () => {
   const video = catalog.videos[1]!;
   const made = newMoment(base, video.source, { start: 4.5, end: 7.5 });
-  const view = withPlan(catalog, addElements(base, [made]));
-  const moments = view.videos.find((entry) => entry.source === video.source)!.moments;
-  assert.equal(moments.length, video.moments.length + 1);
-  assert.deepEqual(moments.map((moment) => moment.start), [...moments.map((moment) => moment.start)].sort((a, b) => (a ?? 0) - (b ?? 0)));
-  assert.equal(moments.find((moment) => moment.id === made.id)?.status, "selected");
+  const shown = withPlan(catalog, addElements(base, [made])).videos.find((entry) => entry.source === video.source)!;
+  assert.deepEqual(shown.moments.map((item) => item.id), video.moments.map((item) => item.id));
+  assert.equal(shown.stretches.filter((stretch) => stretch.clip?.id === made.id).length, 1);
+  assert.deepEqual(withPlan(catalog, excludeElement(base, base.elements.find((element) => element.type === "video")!.id)).videos[0]!.moments.length,
+    catalog.videos[0]!.moments.length, "a deleted range leaves the segments as the analysis found them");
 });
 
 test("any sequence of edits leaves the plan inside the rules", () => {
@@ -262,7 +286,7 @@ test("two touching moments of one video join into one clip with the first's id",
   assert.deepEqual(merged.elements.map((element) => element.id), ["a", "c"]);
   const joined = find(merged, "a");
   assert.deepEqual([joined.start, joined.end, joined.duration], [0, 10, 10]);
-  assert.deepEqual(merged.excluded, [{ source: "trip/a.mp4", start: 0, end: 10, reason: "user" }], "both halves are deleted for good");
+  assert.deepEqual(merged.excluded, plan.excluded, "a merge deletes nothing");
   assert.equal(find(merged, "c").effects[0]?.id, "fx", "the fade in of the next clip stays where it was");
   assert.deepEqual(violations(merged), []);
 });
@@ -354,15 +378,14 @@ test("the sound is cut in two with no fade at the cut, and a piece that is too s
   assert.equal(halves[1]!.audio?.start, 4);
 });
 
-test("a deleted moment is not listed at all, and a merge leaves the video one moment, the two it came from gone", () => {
+test("a deleted moment is gone, and a merge deletes nothing: without the joined clip the whole video is one moment", () => {
   const video = catalog.videos[1]!;
-  const [first, second, third] = video.moments;
-  const moments = (view: Plan) => withPlan(catalog, view).videos[1]!.moments.map((item) => [item.id, item.status, item.start, item.end]);
+  const [first, second] = video.moments;
+  const shape = (plan: Plan) => stretchesOf(video, plan).map((stretch) => [stretch.start, stretch.end, stretch.clip?.id ?? null]);
   const split = timeline(moment(first!.id, 0, 4, [], video.source), moment(second!.id, 4, 8, [], video.source));
   const merged = mergeElements(split, first!.id);
-  assert.deepEqual(merged.excluded, [{ source: video.source, start: 0, end: 8, reason: "user" }]);
-  assert.deepEqual(moments(merged), [[first!.id, "selected", 0, 8], [third!.id, "available", 8, 12]]);
-  assert.deepEqual(moments(removeElement(merged, first!.id)).map(([id]) => id), [third!.id], "removing the joined clip does not bring the halves back");
-  assert.deepEqual(moments(excludeElement(timeline(moment(first!.id, 0, 4, [], video.source)), first!.id)).map(([id]) => id), [second!.id, third!.id], "a deleted moment is gone");
-  assert.equal(mergeElements(timeline(moment("a", 0, 4), moment("b", 4, 10)), "a").excluded.length, 1);
+  assert.deepEqual(merged.excluded, split.excluded);
+  assert.deepEqual(shape(merged), [[0, 12, first!.id]]);
+  assert.deepEqual(shape(removeElement(merged, first!.id)), [[0, 12, null]]);
+  assert.deepEqual(shape(excludeElement(timeline(moment(first!.id, 0, 4, [], video.source)), first!.id)), [[4, 12, null]]);
 });

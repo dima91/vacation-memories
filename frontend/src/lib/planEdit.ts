@@ -208,14 +208,17 @@ export function conclude(plan: Plan, _previous: Plan, minimum: number): Plan {
 
 // --- the edits -------------------------------------------------------------------------------------------------------
 
-/** Adds elements at a slot (0 to n, before the clip there; the end by default). Adding a hidden one brings it back. */
+/**
+ * Adds elements at a slot (0 to n, before the clip there; the end by default). Adding a hidden photo brings it back; a deleted part
+ * of a video stays deleted under the new clip, which is shown anyway.
+ */
 export function addElements(plan: Plan, additions: readonly PlanElement[], slot: number | null = null, minimum = MIN_EFFECT_SECONDS): Plan {
   const known = new Set(plan.elements.map((element) => element.id));
   const fresh = additions.filter((element, index) => !known.has(element.id) && additions.findIndex((other) => other.id === element.id) === index);
   if (fresh.length === 0) return plan;
   const at = slot === null ? plan.elements.length : clamp(slot, 0, plan.elements.length);
   const elements = [...plan.elements.slice(0, at), ...fresh, ...plan.elements.slice(at)];
-  const excluded = plan.excluded.filter((entry) => !fresh.some((element) => covers(entry, element.source, element.start, element.end)));
+  const excluded = plan.excluded.filter((entry) => entry.start !== null || !fresh.some((element) => covers(entry, element.source, element.start, element.end)));
   return conclude({ ...plan, elements, excluded }, plan, minimum);
 }
 
@@ -256,9 +259,9 @@ export function seamEffects(plan: Plan, id: string): number {
 
 /**
  * Joins a moment to the next one when their edges touch: one clip, with the first's id, from the start of the first to the end of
- * the second. The two moments are gone for good: their stretch goes into `excluded`, so they are not listed again and the planner
- * does not pick them again (a clip of the plan may lie over an exclusion; the rules do not look at it). The seam is no longer an edge, so what sat on it goes: the fade out of the first and the fade in of
- * the second. The rest stays, the second's transitions moved by the length of the first.
+ * the second. Nothing is deleted: without the joined clip, its video is free again. The seam is no longer an edge, so what sat on
+ * it goes: the fade out of the first and the fade in of the second. The rest stays, the second's transitions moved by the length
+ * of the first.
  */
 export function mergeElements(plan: Plan, id: string, minimum = MIN_EFFECT_SECONDS): Plan {
   const second = mergeableWith(plan, id);
@@ -282,7 +285,7 @@ export function mergeElements(plan: Plan, id: string, minimum = MIN_EFFECT_SECON
     ...(audio ? { audio } : {}),
   };
   const elements = plan.elements.flatMap((element, position) => (position === index ? [merged] : position === index + 1 ? [] : [element]));
-  return withExclusion(conclude({ ...plan, elements }, plan, minimum), exclusionOf(first.source, first.start, second.end));
+  return conclude({ ...plan, elements }, plan, minimum);
 }
 
 /**
@@ -323,6 +326,14 @@ export function excludeElement(plan: Plan, id: string, minimum = MIN_EFFECT_SECO
   if (!element) return plan;
   const entry = exclusionOf(element.source, element.start, element.end);
   return withExclusion(removeElement(plan, id, minimum), entry);
+}
+
+/** A stretch of a video deleted: the clip in it, if any, leaves the timeline, and the planner will not choose the range again. */
+export function excludeRange(
+  plan: Plan, source: string, range: { start: number; end: number }, clipId: string | null, minimum = MIN_EFFECT_SECONDS,
+): Plan {
+  const without = clipId === null ? plan : removeElement(plan, clipId, minimum);
+  return withExclusion(without, exclusionOf(source, range.start, range.end));
 }
 
 export function excludeCandidate(plan: Plan, item: CatalogItem, minimum = MIN_EFFECT_SECONDS): Plan {

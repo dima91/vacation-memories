@@ -28,7 +28,6 @@ from vacation_memories.editor import jobs as job_module
 from vacation_memories.editor import media
 from vacation_memories.editor.catalog import (
     build_catalog,
-    candidate_clip_id,
     file_id,
     music_tracks,
     transition_library,
@@ -65,6 +64,8 @@ MAX_BODY_BYTES = 8 * 1024 * 1024
 MAX_DISCARD_BYTES = 32 * 1024 * 1024
 CHUNK_BYTES = 64 * 1024
 DEFAULT_PREVIEW_OUTPUT = OutputSpec(1920, 1080, 30.0)  # the frame of the previews while there is no plan
+# The segments of the analysis end with the last decoded frame, which may be a little past the declared duration.
+PREVIEW_OVERRUN_SECONDS = 0.5
 DURATION_TOLERANCE = 0.05  # of the requested duration (section 14)
 STATIC_DIR = Path(__file__).parent / "static"
 SECURITY_HEADERS = {
@@ -404,15 +405,22 @@ class EditorApp:
         path = media.clip_preview(project.workdir, project.input_dir, element, plan.output, self.runner)
         return FileResponse(path, "video/mp4")
 
-    def candidate_clip(self, project: Project, clip_id: str) -> FileResponse:
-        """The preview of a moment of the analysis, whether or not it is in the plan."""
-        document = self._document(project) or {}
-        candidate = next((item for item in document.get("candidates", [])
-                          if item["type"] == "video" and candidate_clip_id(item["id"]) == clip_id), None)
-        if candidate is None:
-            raise not_found("candidate")
-        start, end = candidate["start"], candidate["end"]
-        element = PlanElement(candidate["source"], VIDEO, end - start, start=start, end=end, id=f"candidate:{candidate['id']}")
+    def stretch_clip(self, project: Project, media_id: str, start: str | None, end: str | None) -> FileResponse:
+        """The preview of any range of a video: a stretch of its bar, in the plan or not."""
+        entry = self._video_entry(project, media_id)
+        duration = entry.get("duration")
+        if not duration:
+            raise ApiError(422, "unreadable_media", "cannot make the preview of this video")
+        refused = bad_request("invalid_time", "start and end must be seconds of the video", field="start")
+        try:
+            first, last = float(start or ""), float(end or "")
+        except ValueError:
+            raise refused from None
+        if not 0 <= first < last <= duration + PREVIEW_OVERRUN_SECONDS:  # NaN fails too
+            raise refused
+        # The start is in the id: making a preview deletes the other files of the same id.
+        element = PlanElement(entry["path"], VIDEO, last - first, start=first, end=last,
+                              id=f"stretch:{media_id}:{first:.1f}")
         return self._preview_of(project, element)
 
     def source_clip(self, project: Project, media_id: str) -> FileResponse:
@@ -760,11 +768,11 @@ class EditorHandler(BaseHTTPRequestHandler):
             raise not_found("element")
         return self.app.clip(self._project(p), element)
 
-    @route("GET", r"/projects/(?P<p>[^/]+)/candidate/(?P<clip>[^/]+)")
-    def candidate_clip(self, p, clip):
-        if not is_opaque_id(clip):
-            raise not_found("candidate")
-        return self.app.candidate_clip(self._project(p), clip)
+    @route("GET", r"/projects/(?P<p>[^/]+)/stretch/(?P<media>[^/]+)")
+    def stretch_clip(self, p, media):
+        if not is_opaque_id(media):
+            raise not_found("media")
+        return self.app.stretch_clip(self._project(p), media, self.query.get("start"), self.query.get("end"))
 
     @route("GET", r"/projects/(?P<p>[^/]+)/source/(?P<media>[^/]+)")
     def source_clip(self, p, media):

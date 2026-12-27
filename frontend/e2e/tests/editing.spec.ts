@@ -1,6 +1,6 @@
 // The basic editing of step U5, in a real browser: the page of the editor served by nginx, on the plan the job made from
 // a synthetic vacation. The assertions look at the page and at the plan the server saved.
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import {
   basename, clipButtons, clips, dragTo, expandPhotos, openEditor, readPlan, resetPlan, saved, saveStatus, state, writePlan, type Element,
 } from "../helpers";
@@ -208,14 +208,116 @@ test("a whole video and a moment outside the timeline play in the Detail panel, 
 
   const toggle = page.getByRole("button", { name: /^Mostra o nascondi i momenti di / }).first();
   if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
-  const outside = page.getByRole("group", { name: /^Momenti del video / }).getByRole("button", { name: /, (disponibile|scartato|eliminato)$/ }).first();
+  const outside = page.getByRole("group", { name: /^Momenti del video / }).getByRole("button", { name: /, (disponibile|scartato)$/ }).first();
   if (await outside.count()) {
-    await outside.click();
+    await outside.click({ position: { x: 10, y: 10 } }); // beside the clip, which lies over its moment
     await expectPlayablePreview(page);
   }
 
   await clipButtons(page).nth(state().plan.elements.findIndex((element) => element.type === "video")).click();
   await expectPlayablePreview(page);
+});
+
+/** The first video of the plan with these clips only, and the rest of the plan as it is. */
+async function writeClips(request: Parameters<typeof readPlan>[0], ranges: [number, number][]) {
+  const { project, plan } = state();
+  const video = plan.elements.find((element) => element.type === "video")!;
+  const others = plan.elements.filter((element) => element.source !== video.source);
+  const made = ranges.map(([start, end], index): Element => ({
+    id: `user-${901 + index}`, type: "video", source: video.source, origin: "user", start, end, duration: end - start, effects: [],
+  }));
+  const current = await readPlan(request, project);
+  await writePlan(request, project, { ...plan, elements: [...others, ...made] }, current.revision);
+  return { video, others };
+}
+
+/** Opens the bar of a video in the Videos tab. */
+async function openBar(page: Page, source: string) {
+  await page.getByRole("tab", { name: /^Video/ }).click();
+  const name = basename(source);
+  const toggle = page.getByRole("button", { name: `Mostra o nascondi i momenti di ${name}` });
+  if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
+  return page.getByRole("group", { name: `Momenti del video ${name}` });
+}
+
+test("deleting a dashed part takes its clip and leaves the moment next to it alone", async ({ page, request }) => {
+  const { video, others } = await writeClips(request, [[1, 4], [6, 9]]); // moments: 0-4 and 4-12
+  await openEditor(page);
+  const bar = await openBar(page, video.source);
+  const second = bar.getByRole("button", { name: /^Momento da 0:04 a .*, disponibile$/ });
+  const box = (await second.boundingBox())!;
+  await second.click({ position: { x: box.width * 0.9, y: 10 } }); // after its clip
+  await page.getByRole("button", { name: "Elimina il momento" }).click();
+  await expect(second).toHaveCount(0);
+  await expect(bar.getByRole("button", { name: /^Momento da 0:00 a 0:04, disponibile$/ })).toBeVisible();
+  await expect.poll(async () => ids((await server(request)).elements)).toEqual([...ids(others), "user-901"]);
+  const { excluded } = await server(request);
+  expect(excluded.map((entry) => [entry.source, entry.start])).toEqual([[video.source, 4]]);
+  expect(excluded[0]!.end).toBeGreaterThan(11);
+});
+
+test("the moments of a video are added with its button, by dragging the video and by dragging a moment", async ({ page, request }) => {
+  const { video, others } = await writeClips(request, []);
+  await openEditor(page);
+  const bar = await openBar(page, video.source);
+  const name = basename(video.source);
+  const lane = (await page.getByRole("list", { name: "Clip del video" }).boundingBox())!;
+  const drop = (source: Locator) => dragTo(page, source, lane.x + lane.width / 2, lane.y + lane.height / 2);
+  const ways: [string, () => Promise<void>][] = [
+    ["button", () => page.getByRole("button", { name: `Aggiungi alla timeline i momenti non usati di ${name}` }).click()],
+    ["video", () => drop(page.locator(".video__row").filter({ hasText: name }))],
+    ["moment", () => drop(bar.locator(".moment--available").first())],
+  ];
+  for (const [way, add] of ways) {
+    await add();
+    await expect(clips(page), way).toHaveCount(others.length + 1);
+    await expect.poll(async () => (await server(request)).elements.length, way).toBe(others.length + 1);
+    const added = (await server(request)).elements.find((element) => element.source === video.source)!;
+    expect(added.end! - added.start!, way).toBeCloseTo(6, 1);
+    await page.getByRole("button", { name: "Annulla (Ctrl+Z)" }).click();
+    await expect.poll(async () => ids((await server(request)).elements), way).toEqual(ids(others));
+  }
+});
+
+test("the bar of a long video scrolls, and the rest of the tab stays in place", async ({ page }) => {
+  await page.route("**/catalog", async (route) => { // the synthetic videos are short
+    const response = await route.fetch();
+    const catalog = await response.json();
+    catalog.videos[0].duration = 600;
+    await route.fulfill({ response, json: catalog });
+  });
+  await openEditor(page);
+  await page.getByRole("tab", { name: /^Video/ }).click();
+  const overflow = (element: globalThis.Element) => element.scrollWidth - element.clientWidth;
+  await expect.poll(() => page.locator(".momentbar__scroll").first().evaluate(overflow)).toBeGreaterThan(1000);
+  expect(await page.locator(".media__body").evaluate(overflow)).toBe(0);
+});
+
+test("a dashed moment is previewed, gives one clip around the clicked point, and is deleted whole", async ({ page, request }) => {
+  const { video, others } = await writeClips(request, []); // no clip: the whole moment is dashed
+  await openEditor(page);
+  const bar = await openBar(page, video.source);
+  const moment = bar.getByRole("button", { name: /^Momento da .*, disponibile$/ }).first();
+  const box = (await moment.boundingBox())!;
+  await moment.click({ position: { x: box.width * 0.1, y: 10 } });
+  await expectPlayablePreview(page);
+
+  await page.getByRole("button", { name: "Aggiungi qui alla timeline" }).click();
+  await expect(clips(page)).toHaveCount(others.length + 1);
+  await expect.poll(async () => (await server(request)).elements.length).toBe(others.length + 1);
+  const added = (await server(request)).elements.find((element) => element.source === video.source)!;
+  expect(added.origin).toBe("user");
+  expect(added.end! - added.start!).toBeCloseTo(6, 1);
+  expect(added.start).toBeLessThan(1.5); // around the tenth of the 12 s video that was clicked
+
+  await page.getByRole("button", { name: "Elimina il momento" }).click();
+  await expect(clips(page)).toHaveCount(others.length);
+  await expect.poll(async () => (await server(request)).excluded.length).toBe(1);
+  const [deleted] = (await server(request)).excluded;
+  expect(deleted!.source).toBe(video.source);
+  expect(deleted!.start).toBeLessThan(0.5);
+  expect(deleted!.end).toBeGreaterThan(11); // the whole moment, not only the clip
+  await expect(moment).toHaveCount(0);
 });
 
 test("a plan changed elsewhere stops the saving: reload takes the other version", async ({ page, request }) => {
@@ -316,7 +418,7 @@ test("the marker on the seam joins two touching moments of a video in one step, 
     return [joined.start, joined.end, joined.duration];
   }).toEqual([video.start, video.end, video.duration]);
   await expect(page.getByRole("button", { name: /^Unisci i clip/ })).toHaveCount(0);
-  await expect.poll(async () => (await server(request)).excluded.filter((entry) => entry.source === video.source && entry.start === video.start && entry.end === video.end).length).toBe(1);
+  expect((await server(request)).excluded).toEqual([]);
   await page.getByRole("button", { name: "Annulla (Ctrl+Z)" }).click();
   await expect(clips(page)).toHaveCount(count);
   await expect(page.getByRole("button", { name: `Unisci i clip ${index + 1} e ${index + 2}` })).toBeVisible();
@@ -354,6 +456,7 @@ test("the marker on the bar of a video joins two touching moments like the one o
   await marker.click();
   await expect(clips(page)).toHaveCount(count - 1);
   await expect.poll(async () => (await server(request)).elements[index]?.end).toBe(video.end);
+  expect((await server(request)).excluded).toEqual([]);
   await expect(marker).toHaveCount(0);
 });
 
@@ -366,5 +469,6 @@ test("the Detail button joins the selected moment with the next one, and is off 
   await page.getByRole("button", { name: "Unisci con il successivo" }).click();
   await expect(clips(page)).toHaveCount(count - 1);
   await expect.poll(async () => (await server(request)).elements[index]?.end).toBe(video.end);
+  expect((await server(request)).excluded).toEqual([]);
   await expect(clipButtons(page).nth(index)).toHaveAttribute("aria-pressed", "true");
 });

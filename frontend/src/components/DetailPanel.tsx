@@ -3,9 +3,10 @@
 // transition, a library transition, a track or a part of the music (U6). Without a selection it summarizes the whole video.
 import { useEffect, useId, useRef, useState, type MutableRefObject, type ReactNode } from "react";
 import { urls } from "../api/client";
-import type { Catalog, CatalogItem, CatalogVideo, EffectType, JobInfo, Plan, PlanDocument, PlanElement, Progress, ProjectState, Score, StatusResponse, Waveform } from "../api/types";
+import type { CatalogItem, EffectType, JobInfo, Plan, PlanDocument, PlanElement, Progress, ProjectState, Score, StatusResponse, Waveform } from "../api/types";
 import { exitText, useI18n, type MessageKey, type Translator } from "../i18n";
-import { discardKey, similarTo } from "../lib/catalog";
+import { discardKey, similarTo, type CatalogView, type VideoView } from "../lib/catalog";
+import { bestPoint, clipRange, stretchAt, type Stretch } from "../lib/stretches";
 import { fxStyle, hexOf } from "../lib/colors";
 import { DEFAULT_COLOR, PLACEMENTS, boundsOf, placeEffect, defaultsOf, type Placement } from "../lib/effectEdit";
 import { clock } from "../lib/format";
@@ -30,7 +31,7 @@ export interface DetailProps {
   project: ProjectState;
   document: PlanDocument | null;
   savedPlan: Plan | null; // as the server has it, without the edits still to save
-  catalog: Catalog;
+  catalog: CatalogView;
   waveforms: ReadonlyMap<string, Waveform | null>;
   sounds: ReadonlyMap<string, Waveform | null>; // by the video's media id
   selection: Selection;
@@ -320,7 +321,6 @@ function CandidateActions({ props, item }: { props: DetailProps; item: CatalogIt
   const { t } = useI18n();
   const { actions } = props;
   if (actions.readOnly) return <Section title={t("edit.title")}><p className="note">{t("edit.readOnly")}</p></Section>;
-  const isMoment = item.start !== undefined;
   return (
     <Section title={t("edit.title")}>
       <Buttons>
@@ -329,7 +329,7 @@ function CandidateActions({ props, item }: { props: DetailProps; item: CatalogIt
         ) : null}
         {item.status === "excluded" ? <button type="button" className="btn" onClick={() => actions.restore(item)}>{t("edit.restore")}</button> : null}
         {item.status === "selected" ? <button type="button" className="btn" onClick={() => actions.remove(item.id)}>{t("edit.remove")}</button> : null}
-        {item.status !== "excluded" ? <button type="button" className="btn" onClick={() => actions.hideCandidate(item)}>{t(isMoment ? "edit.delete" : "edit.hide")}</button> : null}
+        {item.status !== "excluded" ? <button type="button" className="btn" onClick={() => actions.hideCandidate(item)}>{t("edit.hide")}</button> : null}
       </Buttons>
       <p className="help">{t("edit.help.hide")}</p>
     </Section>
@@ -350,20 +350,15 @@ function candidateStatusText(i18n: Translator, item: CatalogItem): string {
 function CandidateDetail({ props, item }: { props: DetailProps; item: CatalogItem }) {
   const i18n = useI18n();
   const { t, format } = i18n;
-  const isMoment = item.start !== undefined;
   const similar = similarTo(item, props.catalog.photos);
   return (
     <>
-      <Head kind={t(isMoment ? "detail.kind.moment" : "detail.kind.photo")} title={fileName(item.source)} subtitle={candidateStatusText(i18n, item)} />
-      {isMoment && item.clip ? (
-        <Player src={urls.candidateClip(props.projectId, item.clip)} poster={urls.thumb(props.projectId, item.media, item.thumb_time)}
-          time={0} seekVersion={0} offset={0} label={t("detail.preview")} playerRef={props.playerRef} onTime={ignoreTime} />
-      ) : <img className="detail__image" alt="" src={urls.thumb(props.projectId, item.media)} />}
+      <Head kind={t("detail.kind.photo")} title={fileName(item.source)} subtitle={candidateStatusText(i18n, item)} />
+      <img className="detail__image" alt="" src={urls.thumb(props.projectId, item.media)} />
       <Scores score={item.score} />
       <Section title={t("detail.info")}>
         <Facts rows={[
           [t("detail.field.file"), item.source],
-          [t("detail.field.range"), isMoment ? momentLabel(item) : null],
           [t("detail.field.captured"), format.dateTime(item.captured_at)],
           [t("detail.field.day"), format.date(item.day)],
           [t("detail.field.status"), candidateStatusText(i18n, item)],
@@ -386,7 +381,49 @@ function CandidateDetail({ props, item }: { props: DetailProps; item: CatalogIte
           </ul>
         </Section>
       ) : null}
-      <Help text={t(isMoment ? "detail.help.moment" : "detail.help.photo")} />
+      <Help text={t("detail.help.photo")} />
+    </>
+  );
+}
+
+/** A point of a moment or of a discarded part of a video: what it holds and what can be done with it. */
+function MomentDetail({ props, video, stretch, at }: { props: DetailProps; video: VideoView; stretch: Stretch; at: number }) {
+  const i18n = useI18n();
+  const { t, format } = i18n;
+  const { actions } = props;
+  const { best } = stretch;
+  const discarded = stretch.kind === "discarded";
+  const status = discarded && best ? candidateStatusText(i18n, best) : t(stretch.clip ? "detail.moment.partly" : "detail.status.available");
+  return (
+    <>
+      <Head kind={t("detail.kind.moment")} title={fileName(video.source)} subtitle={status} />
+      <Player src={urls.stretch(props.projectId, video.media, stretch.start, stretch.end)} poster={urls.thumb(props.projectId, video.media, best?.thumb_time)}
+        time={0} seekVersion={0} offset={0} label={t("detail.preview")} playerRef={props.playerRef} onTime={ignoreTime} />
+      <Scores score={best?.score} />
+      <Section title={t("detail.info")}>
+        <Facts rows={[
+          [t("detail.field.file"), video.source],
+          [t("detail.field.range"), momentLabel(stretch)],
+          [t("detail.field.captured"), best ? format.dateTime(best.captured_at) : null],
+          [t("detail.field.status"), status],
+          [t("detail.field.description"), best?.description],
+          [t("detail.field.momentType"), best?.moment_type],
+          [t("detail.field.category"), best?.category],
+        ]} />
+      </Section>
+      {actions.readOnly ? <Section title={t("edit.title")}><p className="note">{t("edit.readOnly")}</p></Section> : (
+        <Section title={t("edit.title")}>
+          <Buttons>
+            <button type="button" className="btn btn--primary" disabled={!clipRange(stretch, at)} onClick={() => actions.addClip(video.media, at)}>
+              {t(discarded ? "edit.add" : "edit.addHere")}
+            </button>
+            <button type="button" className="btn" onClick={() => actions.hideStretch(video.media, at)}>{t("edit.delete")}</button>
+          </Buttons>
+          {discarded ? null : <p className="help">{t("edit.help.addHere", { time: clock(at) })}</p>}
+          <p className="help">{t("edit.help.hide")}</p>
+        </Section>
+      )}
+      <Help text={t("detail.help.moment")} />
     </>
   );
 }
@@ -395,6 +432,7 @@ function VideoDetail({ props, media }: { props: DetailProps; media: string }) {
   const { t, format, plural } = useI18n();
   const video = props.catalog.videos.find((entry) => entry.media === media);
   if (!video) return null;
+  const moments = video.stretches.filter((stretch) => stretch.kind === "moment");
   return (
     <>
       <Head kind={t("detail.kind.video")} title={fileName(video.source)} subtitle={video.duration ? t("videos.length", { time: clock(video.duration) }) : undefined} />
@@ -403,17 +441,17 @@ function VideoDetail({ props, media }: { props: DetailProps; media: string }) {
       <Section title={t("detail.info")}>
         <Facts rows={[
           [t("detail.field.file"), video.source],
-          [t("detail.field.moments"), plural("videos.moments", video.moments.length)],
-          [t("detail.field.onTimeline"), video.moments.filter((moment) => moment.status === "selected").length],
+          [t("detail.field.moments"), plural("videos.moments", moments.length)],
+          [t("detail.field.onTimeline"), moments.filter((moment) => moment.clip).length],
         ]} />
       </Section>
       <VideoActions props={props} video={video} />
       <Section title={t("detail.field.moments")}>
         <ul className="links">
-          {video.moments.map((moment) => (
-            <li key={moment.id}>
-              <button type="button" className="link" onClick={() => props.onSelect(moment.status === "selected" ? { kind: "element", id: moment.id } : { kind: "candidate", id: moment.id })}>
-                {momentLabel(moment)} · {format.score(moment.score.final)} · {t(`videos.status.${moment.status}` as MessageKey)}
+          {video.stretches.map((stretch) => (
+            <li key={stretch.start}>
+              <button type="button" className="link" onClick={() => props.onSelect(stretch.clip ? { kind: "element", id: stretch.clip.id } : { kind: "moment", media, at: bestPoint(stretch, null) })}>
+                {momentLabel(stretch)} · {format.score(stretch.best?.score.final ?? null)} · {t(`videos.status.${stretch.clip ? "selected" : stretch.kind === "discarded" ? "discarded" : "available"}`)}
               </button>
             </li>
           ))}
@@ -424,15 +462,15 @@ function VideoDetail({ props, media }: { props: DetailProps; media: string }) {
   );
 }
 
-function VideoActions({ props, video }: { props: DetailProps; video: CatalogVideo }) {
+function VideoActions({ props, video }: { props: DetailProps; video: VideoView }) {
   const { t } = useI18n();
   const { actions } = props;
   if (actions.readOnly) return <Section title={t("edit.title")}><p className="note">{t("edit.readOnly")}</p></Section>;
-  const addable = video.moments.filter((moment) => moment.status === "available");
+  const addable = video.stretches.some((stretch) => stretch.kind === "moment" && !stretch.clip);
   return (
     <Section title={t("edit.title")}>
       <Buttons>
-        <button type="button" className="btn" disabled={addable.length === 0} onClick={() => actions.addCandidates(addable)}>{t("edit.addAll")}</button>
+        <button type="button" className="btn" disabled={!addable} onClick={() => actions.addClips(video.media)}>{t("edit.addAll")}</button>
         <button type="button" className="btn" disabled={!video.duration} onClick={() => actions.addMoment(video.source, video.duration ?? 0, null)}>{t("edit.addMoment")}</button>
       </Buttons>
       <p className="help">{t("edit.help.addMoment")}</p>
@@ -790,8 +828,14 @@ export function DetailPanel(props: DetailProps) {
       break;
     }
     case "candidate": {
-      const item = [...catalog.photos, ...catalog.videos.flatMap((video) => video.moments)].find((candidate) => candidate.id === selection.id);
+      const item = catalog.photos.find((photo) => photo.id === selection.id);
       body = item ? <CandidateDetail props={props} item={item} /> : <SummaryDetail props={props} />;
+      break;
+    }
+    case "moment": {
+      const video = catalog.videos.find((entry) => entry.media === selection.media);
+      const stretch = video && stretchAt(video.stretches, selection.at);
+      body = video && stretch ? <MomentDetail props={props} video={video} stretch={stretch} at={selection.at} /> : <SummaryDetail props={props} />;
       break;
     }
     case "video": body = <VideoDetail props={props} media={selection.media} />; break;
