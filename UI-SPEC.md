@@ -227,7 +227,7 @@ Fonts: Bricolage Grotesque (titles), IBM Plex Sans (text), IBM Plex Mono (number
 - **Click on an empty point** of the bar (deleted, or where the analysis found nothing): adds a clip (~6 s, `origin: user`).
 - **Dragging the edges** of a clip changes its start and end (limits: inside the video, without overlapping the neighboring clips, at least 1 s; also with the arrow keys).
 - A dashed moment is dragged onto the timeline (about 6 s, on its best segment), a grey part whole; a whole video is dragged, or "Add the moments" clicked, to add about 6 s for every moment without a clip and with room for one (at least 1 s).
-- **Deleting** a moment removes it whole, its clip and its dashed part, and nothing of its neighbours (its range goes into `excluded`, so the planner never chooses it again); "Remove from the timeline" only takes the clip out. A deleted moment is **not listed any more**, not even dimmed: there is no "Restore deleted moments" (only Undo, right after). Hidden **photos** keep their "Hidden" group and "Restore".
+- **Deleting** a moment removes it whole, its clip and its dashed part, and nothing of its neighbours (its range goes into `excluded`, so the planner never chooses it again); "Remove from the timeline" only takes the clip out. Delete or Backspace deletes the selected dashed or grey part like the button; on a selected clip it only takes the clip out of the timeline. A deleted moment is **not listed any more**, not even dimmed: there is no "Restore deleted moments" (only Undo, right after). Hidden **photos** keep their "Hidden" group and "Restore".
 
 **Transitions** (library)
 - From colour, To colour; default durations from the single configuration (today 1 s and 3 s), plus Dip through a colour (D1, D16). The colour is chosen in a searchable list of FFmpeg's colours in the same tab, black by default, and applies to every transition added afterwards; the Detail panel of a transition changes the colour of that one (D17).
@@ -274,7 +274,7 @@ Fonts: Bricolage Grotesque (titles), IBM Plex Sans (text), IBM Plex Mono (number
 - After a removal a notice appears at the bottom, "Element removed · Undo", for 7 s.
 - Not undone: selection, zoom, playhead position, open tabs, settings (which have their own confirmation).
 
-**Shortcuts** (when the focus is not in a text field): Ctrl+Z undoes; Ctrl+Shift+Z or Ctrl+Y redoes; Space starts and stops playback; Delete or Backspace removes the selected element; arrows on the selected handle or bar move it by 0.1 s (Shift 1 s).
+**Shortcuts** (when the focus is not in a text field): Ctrl+Z undoes; Ctrl+Shift+Z or Ctrl+Y redoes; Space starts and stops playback; Delete or Backspace removes the selected element (a dashed or grey part of a video bar is deleted, section 11); arrows on the selected handle or bar move it by 0.1 s (Shift 1 s).
 
 ## 13. Detail panel and preview
 
