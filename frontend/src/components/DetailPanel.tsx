@@ -6,7 +6,7 @@ import { urls } from "../api/client";
 import type { CatalogItem, EffectType, JobInfo, Plan, PlanDocument, PlanElement, Progress, ProjectState, Score, StatusResponse, Waveform } from "../api/types";
 import { exitText, useI18n, type MessageKey, type Translator } from "../i18n";
 import { discardKey, similarTo, type CatalogView, type VideoView } from "../lib/catalog";
-import { bestPoint, clipRange, stretchAt, type Stretch } from "../lib/stretches";
+import { bestPoint, clipPicks, clipRange, stretchAt, type Stretch } from "../lib/stretches";
 import { fxStyle, hexOf } from "../lib/colors";
 import { DEFAULT_COLOR, PLACEMENTS, boundsOf, placeEffect, defaultsOf, type Placement } from "../lib/effectEdit";
 import { clock } from "../lib/format";
@@ -393,12 +393,14 @@ function MomentDetail({ props, video, stretch, at }: { props: DetailProps; video
   const { actions } = props;
   const { best } = stretch;
   const discarded = stretch.kind === "discarded";
+  const src = urls.stretch(props.projectId, video.media, stretch.start, stretch.end);
   const status = discarded && best ? candidateStatusText(i18n, best) : t(stretch.clip ? "detail.moment.partly" : "detail.status.available");
   return (
     <>
       <Head kind={t("detail.kind.moment")} title={fileName(video.source)} subtitle={status} />
-      <Player src={urls.stretch(props.projectId, video.media, stretch.start, stretch.end)} poster={urls.thumb(props.projectId, video.media, best?.thumb_time)}
-        time={0} seekVersion={0} offset={0} label={t("detail.preview")} playerRef={props.playerRef} onTime={ignoreTime} />
+      <Player key={src} src={src} poster={urls.thumb(props.projectId, video.media, best?.thumb_time)}
+        time={clamp(at - stretch.start, 0, stretch.end - stretch.start)} seekVersion={at} offset={0} label={t("detail.preview")}
+        playerRef={props.playerRef} onTime={ignoreTime} />
       <Scores score={best?.score} />
       <Section title={t("detail.info")}>
         <Facts rows={[
@@ -423,7 +425,7 @@ function MomentDetail({ props, video, stretch, at }: { props: DetailProps; video
           <p className="help">{t("edit.help.hide")}</p>
         </Section>
       )}
-      <Help text={t("detail.help.moment")} />
+      <Help text={t(discarded ? "detail.help.discarded" : "detail.help.moment")} />
     </>
   );
 }
@@ -466,7 +468,7 @@ function VideoActions({ props, video }: { props: DetailProps; video: VideoView }
   const { t } = useI18n();
   const { actions } = props;
   if (actions.readOnly) return <Section title={t("edit.title")}><p className="note">{t("edit.readOnly")}</p></Section>;
-  const addable = video.stretches.some((stretch) => stretch.kind === "moment" && !stretch.clip);
+  const addable = clipPicks(video.stretches).length > 0;
   return (
     <Section title={t("edit.title")}>
       <Buttons>

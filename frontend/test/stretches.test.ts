@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { CatalogItem, CatalogVideo, Exclusion, Plan, PlanElement } from "../src/api/types";
-import { bestPoint, clipElements, clipRange, stretchAt, stretchesOf, type Stretch } from "../src/lib/stretches";
+import { bestPoint, clipElements, clipPicks, clipRange, stretchAt, stretchesOf, type Stretch } from "../src/lib/stretches";
 import { catalog, planDocument } from "./fixtures";
 
 const segment = (start: number, end: number, final: number, extra: Partial<CatalogItem> = {}): CatalogItem => ({
@@ -112,6 +112,13 @@ test("a discarded part shorter than the shortest clip the server takes gives non
   const sliver = stretchesOf(without(2), plan([clip("A", 5, 29.5)])).find((stretch) => stretch.kind === "discarded")!;
   assert.deepEqual(shape([sliver]), [["discarded", 29.5, 30, null]]);
   assert.equal(clipRange(sliver, 29.7), null, "the save of a half second clip would be refused");
+});
+
+test("adding all the moments takes those without a clip that have room for one", () => {
+  const starts = (...args: Parameters<typeof plan>) => clipPicks(stretchesOf(without(1), plan(...args))).map(({ stretch, at }) => [stretch.start, at]);
+  assert.deepEqual(starts(), [[0, 5], [20, 25]]);
+  assert.deepEqual(starts([clip("A", 2, 8)]), [[20, 25]]);
+  assert.deepEqual(starts([clip("A", 2, 8)], [excluded(20, 29.5)]), [], "half a second is no room");
 });
 
 test("the new clips carry what their segment says, with their own ids", () => {

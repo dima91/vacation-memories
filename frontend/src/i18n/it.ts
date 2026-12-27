@@ -394,7 +394,6 @@ export const it = {
   "videos.clip": "Nella timeline da {start} a {end}",
   "videos.barHint": "Clicca su un momento tratteggiato per vederlo e aggiungerlo, o su un punto vuoto della barra per crearne uno; trascina i bordi di una parte gialla per accorciarla o allungarla.",
   "videos.status.selected": "nella timeline",
-  "videos.status.excluded": "eliminato",
   "videos.status.discarded": "scartato",
   "videos.status.available": "disponibile",
 
@@ -491,8 +490,6 @@ export const it = {
   "notice.deleted": "Momento eliminato",
   "notice.effects.one": "Una transizione è stata tolta: non entra più nella clip",
   "notice.effects.other": "{n} transizioni sono state tolte: non entrano più nella clip",
-  "notice.skipped.one": "Un momento non è stato aggiunto: si sovrappone a uno già nella timeline",
-  "notice.skipped.other": "{n} momenti non sono stati aggiunti: si sovrappongono a uno già nella timeline",
   "notice.noRoom": "Non c'è spazio libero di almeno un secondo in questo punto del video",
   "notice.noRoomEffect": "Non c'è spazio per questa transizione in quel punto",
   "notice.nothingToApply": "Non c'è niente da cambiare",
@@ -533,7 +530,7 @@ export const it = {
   "edit.help.remove": "Rimuovere toglie la clip dalla timeline: resta disponibile nel pannello Media.",
   "edit.help.hide": "Una foto nascosta o un momento eliminato non vengono più scelti quando il piano viene rigenerato.",
   "edit.help.reorder": "Trascina la clip nella timeline, oppure usa Alt e le frecce.",
-  "edit.help.addMoment": "Un clic su un punto libero della barra del video aggiunge un momento di circa sei secondi.",
+  "edit.help.addMoment": "Un clic su un punto vuoto della barra del video aggiunge un momento di circa sei secondi.",
   "edit.help.addHere": "Aggiunge circa sei secondi attorno a {time}.",
 
   // --- clips ---
@@ -670,6 +667,7 @@ export const it = {
   "detail.section.closing": "finale",
   "detail.help.photo": "Una foto resta sullo schermo per il tempo indicato: da 1 a 30 secondi, con i cursori qui sotto o con le maniglie sulla timeline.",
   "detail.help.moment": "Un momento è un tratto di video che ha superato i filtri dell'analisi. La parte gialla va nel video; quella tratteggiata si può aggiungere.",
+  "detail.help.discarded": "Una parte grigia è un tratto di video che non ha superato i filtri dell'analisi. Si può aggiungere lo stesso: va nel video per intero.",
   "detail.help.video": "Un video è diviso in momenti: l'analisi propone i più interessanti.",
   "detail.help.track": "Un brano può essere diviso in parti; le parti si suonano in sequenza sotto il video.",
   "detail.help.part": "Una parte è un tratto del brano. Può essere silenziata e avere dissolvenze in entrata e in uscita.",

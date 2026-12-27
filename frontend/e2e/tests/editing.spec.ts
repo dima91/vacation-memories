@@ -293,6 +293,19 @@ test("the bar of a long video scrolls, and the rest of the tab stays in place", 
   expect(await page.locator(".media__body").evaluate(overflow)).toBe(0);
 });
 
+test("the preview of a moment starts at the clicked point, and follows the next click", async ({ page, request }) => {
+  const { video } = await writeClips(request, []);
+  await openEditor(page);
+  const moment = (await openBar(page, video.source)).getByRole("button", { name: /^Momento da .*, disponibile$/ }).first();
+  const box = (await moment.boundingBox())!;
+  const player = page.getByRole("complementary").locator("video");
+  for (const share of [0.5, 0.25]) { // the first click loads the preview, the second finds it there
+    await moment.click({ position: { x: box.width * share, y: 10 } });
+    await expectPlayablePreview(page);
+    await expect.poll(() => player.evaluate((element: HTMLVideoElement, part) => Math.abs(element.currentTime - element.duration * part), share)).toBeLessThan(0.3);
+  }
+});
+
 test("a dashed moment is previewed, gives one clip around the clicked point, and is deleted whole", async ({ page, request }) => {
   const { video, others } = await writeClips(request, []); // no clip: the whole moment is dashed
   await openEditor(page);

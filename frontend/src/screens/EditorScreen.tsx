@@ -26,12 +26,12 @@ import {
   MIN_PART_SECONDS, addTrack, cutAt, moveTrack, offsetBounds, removePart, removeTrack, restoreDeleted, setOffset, setPartFade, setPartMuted,
 } from "../lib/musicEdit";
 import {
-  addElements, excludeCandidate, excludeElement, excludeRange, lostEffects, mergeableWith, mergeElements, moveElement, newMoment, removeElement, restoreCandidate,
-  seamEffects, selectAddable, setMomentEdge, setPhotoDuration, splitElement,
+  addElements, elementFromCandidate, excludeCandidate, excludeElement, excludeRange, lostEffects, mergeableWith, mergeElements, moveElement, newMoment, removeElement, restoreCandidate,
+  seamEffects, setMomentEdge, setPhotoDuration, splitElement,
 } from "../lib/planEdit";
 import { disableSound, enableSound, lostSound, setSoundEdge, setSoundFade, setSoundVolume } from "../lib/soundEdit";
 import { canRender, isRunning } from "../lib/render";
-import { bestPoint, clipElements, stretchAt, stretchesOf, type Stretch } from "../lib/stretches";
+import { clipElements, clipPicks, stretchAt, stretchesOf, type Stretch } from "../lib/stretches";
 import { NO_SELECTION, type Selection } from "../lib/selection";
 import {
   canRedoSession, canSave, canUndoSession, isDirty, saveState, sessionReducer, shown, startSession, type Session,
@@ -374,15 +374,11 @@ export function Workspace({ project, initial, catalog, incomplete, onSaved, onJo
     };
     const addClips = (media: string, slot: number | null = null) => {
       const video = videoOf(media);
-      if (!video) return;
-      const free = stretchesOf(video, latest.current).filter((stretch) => stretch.kind === "moment" && !stretch.clip);
-      addPicks(video, free.map((stretch) => ({ stretch, at: bestPoint(stretch, null) })), slot);
+      if (video) addPicks(video, clipPicks(stretchesOf(video, latest.current)), slot);
     };
 
     const addCandidates = (items: readonly CatalogItem[], slot: number | null = null) => {
-      const { elements, skipped } = selectAddable(latest.current, items);
-      if (skipped > 0) notify(plural("notice.skipped", skipped), false);
-      if (elements.length === 0) return;
+      const elements = items.map((item) => elementFromCandidate(item, latest.current));
       apply((plan) => addElements(plan, elements, slot, minimum()));
       const only = elements.length === 1 ? elements[0] : undefined;
       if (only) setSelection({ kind: "element", id: only.id });
@@ -407,7 +403,7 @@ export function Workspace({ project, initial, catalog, incomplete, onSaved, onJo
         const taken = latest.current.elements.filter((element) => element.type === "video" && element.source === source)
           .map((element) => ({ start: element.start ?? 0, end: element.end ?? 0 }));
         const free = freeStretches(taken, videoLength);
-        const stretch = point === null ? free.find((entry) => entry.max - entry.min >= 1) : free.find((entry) => point >= entry.min && point <= entry.max);
+        const stretch = point === null ? free.find((entry) => entry.max - entry.min >= 1 - 1e-6) : free.find((entry) => point >= entry.min && point <= entry.max);
         const range = stretch ? momentAround({ point: point ?? stretch.min + 3, freeStart: stretch.min, freeEnd: stretch.max }) : null;
         if (!range) { notify(t("notice.noRoom"), false); return; }
         const element = newMoment(latest.current, source, range);
@@ -455,7 +451,7 @@ export function Workspace({ project, initial, catalog, incomplete, onSaved, onJo
       hideCandidate: (item) => {
         if (apply((plan) => excludeCandidate(plan, item, minimum()))) {
           setSelection((current) => (current.kind === "element" && current.id === item.id ? NO_SELECTION : current));
-          notify(t(item.start !== undefined ? "notice.deleted" : "notice.hidden"), true);
+          notify(t("notice.hidden"), true);
         }
       },
       restore: (item) => { apply((plan) => restoreCandidate(plan, item)); },

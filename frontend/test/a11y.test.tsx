@@ -317,6 +317,8 @@ test("a discarded part of a video says why and is added whole", () => {
   assert.ok(names.includes("Aggiungi alla timeline") && !names.includes("Aggiungi qui alla timeline"), names.join());
   assert.match(html, /Scartata: quasi tutta nera/);
   assert.match(html, /\/stretch\/[0-9a-f]+\?start=8&amp;end=12/);
+  assert.match(html, /non ha superato i filtri dell&#x27;analisi/);
+  assert.doesNotMatch(html, /quella tratteggiata/, "the help of a moment is about another part of the bar");
 });
 
 test("a point that nothing of the bar holds shows the summary", () => {
@@ -329,7 +331,7 @@ test("the video panel lists and counts the moments of the bar, adds them all or 
   const video = catalog.videos[1]!;
   const html = detailWith({ kind: "video", media: video.media }, (doc) => { doc.plan.excluded.push({ source: video.source, start: 4, end: 8, reason: "user" }); });
   const root = auditHtml(html, "detail video");
-  for (const text of ["Aggiungi tutti i momenti", "Aggiungi un momento", "Un clic su un punto libero", "2 momenti"]) assert.match(html, new RegExp(text));
+  for (const text of ["Aggiungi tutti i momenti", "Aggiungi un momento", "Un clic su un punto vuoto", "2 momenti"]) assert.match(html, new RegExp(text));
   assert.deepEqual(buttonNames(root).filter((name) => /^\d:\d\d – /.test(name)), ["0:00 – 0:04 · 0,68 · disponibile", "0:08 – 0:12 · 0,67 · disponibile"]);
   assert.doesNotMatch(html, /Ripristina i momenti eliminati/, "deleted moments are not brought back");
 });
@@ -395,6 +397,17 @@ test("the bar of a video has a box per moment and one per clip, handles on the c
   assert.equal(boxes(parseHtml(mediaTab("videos", readOnly))).filter((node) => node.attrs.draggable === "true").length, 0);
   const addable = all(root, (node) => /^Aggiungi alla timeline i momenti non usati/.test(node.attrs["aria-label"] ?? ""));
   assert.deepEqual(addable.map((node) => node.attrs["aria-label"]), ["Aggiungi alla timeline i momenti non usati di VID_0001.mp4"], "the moment of the first video has its clip");
+});
+
+test("a video whose free moments are too short for a clip does not offer to add them", () => {
+  const video = catalog.videos[1]!;
+  const sliver = (doc: typeof planDocument) => { doc.plan.excluded.push({ source: video.source, start: 0, end: 11.5, reason: "user" }); };
+  const doc = clone(planDocument);
+  sliver(doc);
+  const tab = parseHtml(mediaTab("videos", editable, withPlan(catalog, doc.plan)));
+  assert.equal(all(tab, (node) => /^Aggiungi alla timeline i momenti non usati/.test(node.attrs["aria-label"] ?? "")).length, 0);
+  assert.equal(all(tab, (node) => node.attrs.class === "video__row" && node.attrs.draggable === "true").length, 0);
+  assert.ok("disabled" in buttonNamed(parseHtml(detailWith({ kind: "video", media: video.media }, sliver)), "Aggiungi tutti i momenti").attrs);
 });
 
 test("a selected point of a video marks the moment that holds it", () => {
