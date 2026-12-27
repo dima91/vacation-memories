@@ -208,14 +208,49 @@ test("a whole video and a moment outside the timeline play in the Detail panel, 
 
   const toggle = page.getByRole("button", { name: /^Mostra o nascondi i momenti di / }).first();
   if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
-  const outside = page.getByRole("group", { name: /^Momenti del video / }).getByRole("button", { name: /, (disponibile|scartato|eliminato)$/ }).first();
+  const outside = page.getByRole("group", { name: /^Momenti del video / }).getByRole("button", { name: /, (disponibile|scartato)$/ }).first();
   if (await outside.count()) {
-    await outside.click();
+    await outside.click({ position: { x: 10, y: 10 } }); // beside the clip, which lies over its moment
     await expectPlayablePreview(page);
   }
 
   await clipButtons(page).nth(state().plan.elements.findIndex((element) => element.type === "video")).click();
   await expectPlayablePreview(page);
+});
+
+test("a dashed moment is previewed, gives one clip around the clicked point, and is deleted whole", async ({ page, request }) => {
+  const { project, plan } = state();
+  const video = plan.elements.find((element) => element.type === "video")!;
+  const others = plan.elements.filter((element) => element.source !== video.source);
+  const current = await readPlan(request, project);
+  await writePlan(request, project, { ...plan, elements: others }, current.revision); // no clip: the whole moment is dashed
+
+  await openEditor(page);
+  await page.getByRole("tab", { name: /^Video/ }).click();
+  const name = basename(video.source);
+  const toggle = page.getByRole("button", { name: `Mostra o nascondi i momenti di ${name}` });
+  if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
+  const moment = page.getByRole("group", { name: `Momenti del video ${name}` }).getByRole("button", { name: /^Momento da .*, disponibile$/ }).first();
+  const box = (await moment.boundingBox())!;
+  await moment.click({ position: { x: box.width * 0.1, y: 10 } });
+  await expectPlayablePreview(page);
+
+  await page.getByRole("button", { name: "Aggiungi qui alla timeline" }).click();
+  await expect(clips(page)).toHaveCount(others.length + 1);
+  await expect.poll(async () => (await server(request)).elements.length).toBe(others.length + 1);
+  const added = (await server(request)).elements.find((element) => element.source === video.source)!;
+  expect(added.origin).toBe("user");
+  expect(added.end! - added.start!).toBeCloseTo(6, 1);
+  expect(added.start).toBeLessThan(1.5); // around the tenth of the 12 s video that was clicked
+
+  await page.getByRole("button", { name: "Elimina il momento" }).click();
+  await expect(clips(page)).toHaveCount(others.length);
+  await expect.poll(async () => (await server(request)).excluded.length).toBe(1);
+  const [deleted] = (await server(request)).excluded;
+  expect(deleted!.source).toBe(video.source);
+  expect(deleted!.start).toBeLessThan(0.5);
+  expect(deleted!.end).toBeGreaterThan(11); // the whole moment, not only the clip
+  await expect(moment).toHaveCount(0);
 });
 
 test("a plan changed elsewhere stops the saving: reload takes the other version", async ({ page, request }) => {
@@ -316,7 +351,7 @@ test("the marker on the seam joins two touching moments of a video in one step, 
     return [joined.start, joined.end, joined.duration];
   }).toEqual([video.start, video.end, video.duration]);
   await expect(page.getByRole("button", { name: /^Unisci i clip/ })).toHaveCount(0);
-  await expect.poll(async () => (await server(request)).excluded.filter((entry) => entry.source === video.source && entry.start === video.start && entry.end === video.end).length).toBe(1);
+  expect((await server(request)).excluded).toEqual([]);
   await page.getByRole("button", { name: "Annulla (Ctrl+Z)" }).click();
   await expect(clips(page)).toHaveCount(count);
   await expect(page.getByRole("button", { name: `Unisci i clip ${index + 1} e ${index + 2}` })).toBeVisible();
@@ -354,6 +389,7 @@ test("the marker on the bar of a video joins two touching moments like the one o
   await marker.click();
   await expect(clips(page)).toHaveCount(count - 1);
   await expect.poll(async () => (await server(request)).elements[index]?.end).toBe(video.end);
+  expect((await server(request)).excluded).toEqual([]);
   await expect(marker).toHaveCount(0);
 });
 
@@ -366,5 +402,6 @@ test("the Detail button joins the selected moment with the next one, and is off 
   await page.getByRole("button", { name: "Unisci con il successivo" }).click();
   await expect(clips(page)).toHaveCount(count - 1);
   await expect.poll(async () => (await server(request)).elements[index]?.end).toBe(video.end);
+  expect((await server(request)).excluded).toEqual([]);
   await expect(clipButtons(page).nth(index)).toHaveAttribute("aria-pressed", "true");
 });
