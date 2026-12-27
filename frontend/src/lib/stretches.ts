@@ -5,6 +5,7 @@ import { freeStretches, momentAround } from "./drag";
 import { elementFromCandidate, newMoment } from "./planEdit";
 
 export const MIN_STRETCH_SECONDS = 0.1; // shorter pieces are not listed
+const MIN_CLIP_SECONDS = 1; // the server refuses a shorter moment
 const TOUCHING = 1e-3;
 
 interface Span {
@@ -85,9 +86,9 @@ export function bestPoint(stretch: Stretch, near: number | null): number {
   return end > start ? (start + end) / 2 : (part.start + part.end) / 2;
 }
 
-/** The clip that adding at a point gives: a discarded part whole, else about six seconds in the free part holding the point. */
+/** The clip that adding at a point gives, if it can be saved: a discarded part whole, else about six seconds around the point. */
 export function clipRange(stretch: Stretch, at: number): Span | null {
-  if (stretch.kind === "discarded") return { start: stretch.start, end: stretch.end };
+  if (stretch.kind === "discarded") return stretch.end - stretch.start < MIN_CLIP_SECONDS - 1e-6 ? null : { start: stretch.start, end: stretch.end };
   const part = freeParts(stretch).find((free) => free.start <= at && at <= free.end);
   return part ? momentAround({ point: at, freeStart: part.start, freeEnd: part.end }) : null;
 }

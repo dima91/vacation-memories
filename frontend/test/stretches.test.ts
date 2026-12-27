@@ -108,6 +108,12 @@ test("a new clip is about six seconds around the point, in the free part", () =>
   assert.deepEqual(clipRange(stretchesOf(without(1), plan())[1]!, 12), { start: 10, end: 20 });
 });
 
+test("a discarded part shorter than the shortest clip the server takes gives none", () => {
+  const sliver = stretchesOf(without(2), plan([clip("A", 5, 29.5)])).find((stretch) => stretch.kind === "discarded")!;
+  assert.deepEqual(shape([sliver]), [["discarded", 29.5, 30, null]]);
+  assert.equal(clipRange(sliver, 29.7), null, "the save of a half second clip would be refused");
+});
+
 test("the new clips carry what the best segment says, with their own ids", () => {
   const [first, , second] = stretchesOf(without(1), plan());
   const picks = [{ stretch: first!, at: 5 }, { stretch: whole(clip("A", 5, 14)), at: 10 }, { stretch: second!, at: 25 }];
