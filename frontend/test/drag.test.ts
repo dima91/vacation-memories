@@ -63,6 +63,11 @@ test("a click on a bar makes a moment of about six seconds around the point, ins
   assert.equal(momentAround({ point: 9, freeStart: 8.5, freeEnd: 9.2 }), null, "less than a second of room");
 });
 
+test("a gap of a second or a little more is taken whole, also off the grid of a tenth", () => {
+  assert.deepEqual(momentAround({ point: 9, freeStart: 8.46, freeEnd: 9.48 }), { start: 8.46, end: 9.48 });
+  assert.deepEqual(momentAround({ point: 4.5, freeStart: 4.1, freeEnd: 5.1 }), { start: 4.1, end: 5.1 }, "a second, less the noise of the subtraction");
+});
+
 test("the free stretches are what the moments in the timeline leave", () => {
   assert.deepEqual(freeStretches([{ start: 4, end: 8 }], 12), [{ min: 0, max: 4 }, { min: 8, max: 12 }]);
   assert.deepEqual(freeStretches([{ start: 0, end: 12 }], 12), []);

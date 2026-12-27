@@ -66,13 +66,10 @@ export function momentAround(args: {
   minLength?: number;
 }): { start: number; end: number } | null {
   const { point, freeStart, freeEnd, length = 6, minLength = 1 } = args;
-  const room = freeEnd - freeStart;
-  if (room < minLength) return null;
-  const wanted = Math.min(length, room);
+  const wanted = Math.min(length, freeEnd - freeStart);
   const start = clamp(snap(point - wanted / 2), freeStart, freeEnd - wanted);
-  const begin = Math.max(freeStart, snap(start));
-  const end = Math.min(freeEnd, round6(begin + wanted));
-  return end - begin >= minLength - 1e-6 ? { start: round6(begin), end: round6(end) } : null;
+  const end = Math.min(freeEnd, start + wanted);
+  return end - start >= minLength - 1e-6 ? { start: round6(start), end: round6(end) } : null;
 }
 
 /** The free stretches of a video that the moments in the timeline leave. */
