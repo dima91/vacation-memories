@@ -32,9 +32,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
   momenti" and dragging a moment add about six seconds instead of the whole analysis segment.
 - Editor: "Elimina" takes out the whole moment and nothing of its neighbours; joining two clips no longer deletes the
   moments they came from.
+- Launcher: on close it checks that every container is stopped before it exits, tries once more if one is not, and says
+  with a desktop notice when the closing begins and how it ended.
 
 ### Fixed
 
+- Launcher: closing the window while the containers were starting could leave some of them running.
 - Editor: the preview of a long video no longer keeps the previews of the other clips waiting.
 - Editor: a free gap of a video just over one second long takes a moment; some were refused.
 
