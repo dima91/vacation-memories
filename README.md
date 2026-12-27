@@ -424,7 +424,8 @@ other web page open in your browser can use it.
   sound with its volume and fades (no music: hear the mix in the preview of the whole video) and follows the trim, the
   duration and the sound (a moment after the last change) and has a retry button if FFmpeg could not make it. A moment of a
   video bar, and a whole video of the Media panel, play in the same way (the first request for a long one waits for
-  FFmpeg); playing them does not move the playhead. A photo outside the timeline shows its thumbnail.
+  FFmpeg), a moment from the point clicked; playing them does not move the playhead. A photo outside the timeline shows its
+  thumbnail.
 - **Export.** "Esporta video" in the top bar asks for a file name (no extension: `memories` by default, the same as the
   last export, with a warning if it would replace a file), then shows the progress with a stop button. When it ends the
   dialog says where the file is (the path from `WORK_DIR`, for example `projects/<name>-<hash>/memories.mp4`) and offers it

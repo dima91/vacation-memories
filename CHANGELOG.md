@@ -26,10 +26,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 - Editor: the bar of a video never shows overlapping boxes. It shows moments (what passed the analysis, dashed) that hold
   at most one clip each, with their real width, and scrolls on long videos.
-- Editor: a click on a dashed moment shows its preview and adds about six seconds around that point; "Aggiungi i momenti"
-  and dragging a moment add about six seconds instead of the whole analysis segment.
+- Editor: a click on a dashed moment plays its preview from that point and adds about six seconds around it; "Aggiungi i
+  momenti" and dragging a moment add about six seconds instead of the whole analysis segment.
 - Editor: "Elimina" takes out the whole moment and nothing of its neighbours; joining two clips no longer deletes the
   moments they came from.
+
+### Fixed
+
+- Editor: the preview of a long video no longer keeps the previews of the other clips waiting.
+- Editor: a free gap of a video just over one second long takes a moment; some were refused.
 
 ## [0.4.0] - 2026-12-24
 

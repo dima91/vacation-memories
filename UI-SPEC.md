@@ -87,7 +87,7 @@ browser (host) ──► nginx ────────────────�
 - **Stop**: SIGTERM to the child's process group, orderly shutdown with code 143. Running the same job again resumes it: the cache and the finished segments are reused.
 - **The plan while a job runs**: during "Analysis and plan" it is read-only (a `PUT` gets 409). During a render it can be saved, with a warning that the render uses the version read when it started.
 - **Exit codes** shown as messages: 0 done; 2 invalid settings or plan, with the message; 3 final check failed (the `.partial.mp4` stays, as in `SPEC.md`); 4 missing requirements (FFmpeg, space; Ollama or model with AI); 5 project busy; 130/143 interrupted, resumable.
-- **Per-clip previews** are not jobs: short FFmpeg runs of the server itself (same runner: `-nostdin`, process group), one at a time, that read only the media and write only in `ui/clips/`. They do not take the lock and do not write `status.json`.
+- **Per-clip previews** are not jobs: short FFmpeg runs of the server itself (same runner: `-nostdin`, process group), one at a time and one more for those over 30 s, so that a long one does not hold the others; they read only the media and write only in `ui/clips/`. They do not take the lock and do not write `status.json`.
 
 ## 7. Settings
 
@@ -226,7 +226,7 @@ Fonts: Bricolage Grotesque (titles), IBM Plex Sans (text), IBM Plex Mono (number
 - **Click on a dashed or grey part**: selects it and shows its preview. On a dashed part the clicked point is remembered, and "Add here" adds about 6 s around it; a grey part is added whole.
 - **Click on an empty point** of the bar (deleted, or where the analysis found nothing): adds a clip (~6 s, `origin: user`).
 - **Dragging the edges** of a clip changes its start and end (limits: inside the video, without overlapping the neighboring clips, at least 1 s; also with the arrow keys).
-- A dashed moment is dragged onto the timeline (about 6 s, on its best segment), a grey part whole; a whole video is dragged, or "Add the moments" clicked, to add about 6 s for every moment without a clip.
+- A dashed moment is dragged onto the timeline (about 6 s, on its best segment), a grey part whole; a whole video is dragged, or "Add the moments" clicked, to add about 6 s for every moment without a clip and with room for one (at least 1 s).
 - **Deleting** a moment removes it whole, its clip and its dashed part, and nothing of its neighbours (its range goes into `excluded`, so the planner never chooses it again); "Remove from the timeline" only takes the clip out. A deleted moment is **not listed any more**, not even dimmed: there is no "Restore deleted moments" (only Undo, right after). Hidden **photos** keep their "Hidden" group and "Restore".
 
 **Transitions** (library)
@@ -280,7 +280,7 @@ Fonts: Bricolage Grotesque (titles), IBM Plex Sans (text), IBM Plex Mono (number
 
 It changes with the type of the selected element: photo, video, moment, the sound of a clip, music part, track, transition (from the library or on the timeline), whole timeline. It shows: preview, scores (interest = `final`, narrative, technical), information, specific controls and actions (sections 11 and 12), with a help text explaining the effect.
 
-**Moment** (a dashed or grey part of a video bar, D18): preview of the whole part; scores, date, description, type and category of its best segment; its state (partly in the timeline, available, or why it was discarded); "Add here" (a grey part: "Add to timeline") and "Delete moment". The detail of a video lists the moments of its bar.
+**Moment** (a dashed or grey part of a video bar, D18): preview of the whole part, from the clicked point; scores, date, description, type and category of its best segment; its state (partly in the timeline, available, or why it was discarded); "Add here" (a grey part: "Add to timeline") and "Delete moment". The detail of a video lists the moments of its bar.
 
 **Sound of a clip**: the preview of the clip, the waveform of its stretch of the video, start and end of what is heard (from the start of the clip) and the origin; "Volume" (0–150%, steps of 10%), "Fade-in" and "Fade-out" (0.1 s; each as far as the other leaves), and "Turn sound off". On a silent clip, "Turn sound on" makes the whole clip heard at 100%. A video without an audio stream only says so.
 
