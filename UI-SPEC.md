@@ -404,7 +404,8 @@ All approved as proposed, except D7 (React and TypeScript instead of Preact + ht
 - **Moments are derived by the interface** from the analysis segments and the plan; the analysis, `candidates.json` and the planner do not change.
 - Touching segments that passed the filters form one moment. With several clips in it, it splits: each part ends where its clip ends, the last takes the rest. A moment holds at most one clip.
 - **The clip wins**: it is part of a moment even over a discarded or deleted part; grey is drawn only outside clips.
-- **Score, description and thumbnail** of a moment are those of its best segment.
+- **Score, description and thumbnail** of a moment are those of its best segment; a new clip takes those of the segment under the point where it is added.
+- **A clip added over a deleted part** is shown, and the deletion stays: without the clip the part is deleted again.
 - **"Delete"** removes the whole moment; "Remove from the timeline" only the clip. **Joining** two clips excludes nothing.
 - Known limits: regenerating the plan still drops a whole analysis segment that a deletion touches; the first preview of a long moment waits for FFmpeg.
 
