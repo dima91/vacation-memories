@@ -46,7 +46,9 @@ test("a file that cannot be read is named with the reason, and what it means", a
   const opened = await request.post("/api/projects", { data: { folder: "e2e-broken" } });
   expect(opened.ok(), await opened.text()).toBeTruthy();
   const { id } = (await opened.json()) as { id: string };
-  await request.put(`/api/projects/${id}/settings`, { data: { duration: "0:10", ai: false } });
+  // No automatic preview: it would still hold the only job when the next test starts.
+  const configured = await request.put(`/api/projects/${id}/settings`, { data: { duration: "0:15", ai: false, auto_preview: false } });
+  expect(configured.ok(), await configured.text()).toBeTruthy();
   const started = await request.post(`/api/projects/${id}/jobs`, { data: { type: "plan", ai: false } });
   expect(started.ok(), await started.text()).toBeTruthy();
   await expect.poll(async () => {
@@ -55,8 +57,10 @@ test("a file that cannot be read is named with the reason, and what it means", a
   }, { timeout: 180_000 }).toBe("done");
 
   await page.goto(`/#/p/${id}`);
-  await page.getByRole("button", { name: "Report analisi" }).click();
-  const problem = page.getByRole("listitem").filter({ has: page.getByRole("heading", { name: /File illeggibili/ }) });
+  const button = page.getByRole("button", { name: "Report analisi: 1 tipo di problema da rivedere" });
+  await expect(button).toHaveAttribute("title", /File illeggibili: 1/);
+  await button.click();
+  const problem =page.getByRole("listitem").filter({ has: page.getByRole("heading", { name: /File illeggibili/ }) });
   await expect(problem).toBeVisible();
   await expect(problem).toContainText("Cosa è successo");
   await expect(problem).toContainText("Cosa fare");
@@ -64,4 +68,16 @@ test("a file that cannot be read is named with the reason, and what it means", a
   await expect(problem.getByText("broken.jpg", { exact: true })).toBeVisible();
   await expect(problem).not.toContainText("/media/");
   await expect(page.getByRole("table").last().getByRole("row", { name: /broken\.jpg/ })).toContainText("File illeggibili");
+
+  // A new plan from the report, while a preview runs (a pretended one: a real one may end too soon): it is stopped first.
+  let stopped = false;
+  await page.route(`**/api/projects/${id}/status`, (route) => (stopped ? route.continue()
+    : route.fulfill({ json: { job: { id: "preview", type: "preview", state: "running" }, progress: null, busy: false } })));
+  await page.route(`**/api/projects/${id}/jobs/cancel`, (route) => { stopped = true; return route.fulfill({ json: { stopping: true } }); });
+  await page.getByRole("button", { name: "Rigenera il piano…" }).click();
+  await page.getByRole("alertdialog", { name: "Rigenerare il piano?" }).getByRole("button", { name: "Rigenera il piano", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Vedi il report dell'analisi" })).toBeVisible({ timeout: 180_000 });
+  expect(stopped).toBe(true);
+  await page.getByRole("button", { name: "Vedi il report dell'analisi" }).click();
+  await expect(page.getByRole("button", { name: "Rigenera il piano…" })).toBeVisible(); // the file is still broken
 });

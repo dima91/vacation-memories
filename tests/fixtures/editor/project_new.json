@@ -9,7 +9,8 @@
       "total": 18
     },
     "generated_at": null,
-    "present": false
+    "present": false,
+    "problems": []
   },
   "busy": false,
   "exports": [],
@@ -33,6 +34,7 @@
     "ai": null,
     "ai_frames": null,
     "ai_time_budget": 3000,
+    "ai_timeout": null,
     "aspect": "16:9",
     "assume_tz": null,
     "audio_analysis": true,

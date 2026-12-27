@@ -113,7 +113,7 @@ class TestFoldersAndProjects:
         project = editor.client.post("/api/projects", {"folder": "other"})[2]["id"]
         _, _, body = editor.client.get(f"/api/projects/{project}")
         assert body["plan"]["present"] is False and body["analysis"]["present"] is False
-        assert body["analysis"]["files"]["total"] == 2
+        assert body["analysis"]["files"]["total"] == 2 and body["analysis"]["problems"] == []
         assert body["job"] is None and body["busy"] is False and body["exports"] == []
         assert body["preview"] == {"present": False, "name": None, "modified": None, "outdated": False}
         assert body["settings"]["auto_preview"] is True
@@ -567,6 +567,23 @@ class TestWithStandInJobs:
             assert arguments[arguments.index("--workdir") + 1] == str(work / "projects" / trip)
             client.put(f"/api/projects/{trip}/settings", {"ai": False, "ai_time_budget": 600, "duration": "15",
                                                           "structure": "narrative", "assume_tz": None})
+
+    def test_the_ai_timeout_reaches_the_job_only_when_it_is_set(self, stand_in, world, trip):
+        _, work, _ = world
+        with stand_in("ok") as running:
+            client = running.client
+            for timeout in (None, 300):
+                client.put(f"/api/projects/{trip}/settings", {"ai": True, "ai_timeout": timeout})
+                assert client.post(f"/api/projects/{trip}/jobs", {"type": "plan"})[0] == 202
+                wait_for_job(client, trip)
+                arguments = self.arguments(work, trip)
+                assert ("--ai-timeout" in arguments) == (timeout is not None)
+            assert arguments[arguments.index("--ai-timeout") + 1] == "300"
+            client.put(f"/api/projects/{trip}/settings", {"ai": False})
+            assert client.post(f"/api/projects/{trip}/jobs", {"type": "plan"})[0] == 202
+            wait_for_job(client, trip)
+            assert "--ai-timeout" not in self.arguments(work, trip)
+            client.put(f"/api/projects/{trip}/settings", {"ai_timeout": None})
 
     def test_the_analysis_without_ai_gets_no_ai(self, stand_in, world, trip):
         _, work, _ = world

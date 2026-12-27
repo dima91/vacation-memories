@@ -36,7 +36,7 @@ from vacation_memories.editor.errors import ApiError, bad_request, conflict, not
 from vacation_memories.editor.ids import is_opaque_id, opaque_id
 from vacation_memories.editor.jobs import JobManager
 from vacation_memories.editor.projects import DEFAULT_NAME, Project, Projects, revision_of, valid_video_name
-from vacation_memories.editor.report import build_report
+from vacation_memories.editor.report import build_report, retryable_problems
 from vacation_memories.planning.edit_plan import (
     DIP,
     FADE_IN,
@@ -200,9 +200,11 @@ class EditorApp:
                 and job["state"] == "done" and job["name"] is not None and preview["name"] == f"{job['name']}_preview"
                 and job["plan_revision"] and plan["revision"] and job["plan_revision"] != plan["revision"]):
             preview = {**preview, "outdated": True}
+        analysis = project.analysis()
+        analysis["problems"] = retryable_problems(self._document(project), analysis)
         return {
             "id": project.id, "folder": project.folder, "settings": project.settings(),
-            "analysis": project.analysis(), "plan": plan, "preview": preview,
+            "analysis": analysis, "plan": plan, "preview": preview,
             "exports": videos["exports"], "job": job, "busy": self._busy_elsewhere(project),
         }
 

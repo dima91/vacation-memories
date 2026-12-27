@@ -38,8 +38,13 @@ interface Props {
 }
 
 export function TopBar({ project, catalog, requested, working, jobType, previewOutdated, edit, exporting, onChangeFolder, onSettings, onReport }: Props) {
-  const { t } = useI18n();
+  const { t, plural, has } = useI18n();
   const analysis = project.analysis;
+  const troubled = analysis.problems.length > 0;
+  const problemLine = ({ code, count }: { code: string; count: number }) => {
+    const title = `report.problem.${code}.title`;
+    return `• ${has(title) ? t(title as MessageKey) : code}: ${count}`;
+  };
   const complete = analysis.present && analysis.complete;
   const folder = project.folder === "." ? t("folders.root") : project.folder;
   return (
@@ -70,7 +75,13 @@ export function TopBar({ project, catalog, requested, working, jobType, previewO
       ) : null}
       {previewOutdated ? <span className="chip chip--warn">{t("top.previewOutdated")}</span> : null}
       {requested ? <span className="chip" aria-label={t("top.duration")}>{t("top.duration")} <span className="num">{clock(requested)}</span></span> : null}
-      {onReport && analysis.present ? <button type="button" className="btn btn--icon" aria-label={t("top.report")} title={t("top.report")} onClick={onReport}><ListIcon /></button> : null}
+      {onReport && analysis.present ? (
+        <button type="button" className={`btn ${troubled ? "btn--warn" : "btn--icon"}`} onClick={onReport}
+          aria-label={troubled ? plural("top.report.warning", analysis.problems.length) : t("top.report")}
+          title={troubled ? [t("top.report"), t("top.report.retryable"), ...analysis.problems.map(problemLine)].join("\n") : t("top.report")}>
+          {troubled ? <AlertIcon /> : null}<ListIcon />
+        </button>
+      ) : null}
       <button type="button" className="btn" onClick={onSettings}><GearIcon />{t("top.settings")}</button>
       {exporting ? (
         <button type="button" className="btn btn--primary" disabled={exporting.reason !== null}

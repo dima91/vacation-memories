@@ -5,8 +5,9 @@ const SEVERITY_ORDER: Record<ProblemSeverity, number> = { error: 0, warning: 1, 
 
 /** The outcome of an AI frame -> the code of the problem it raises (an answered frame raises none). */
 const AI_PROBLEM_OF: Record<string, string> = {
-  frame_failed: "ai_frame_failed", model_failed: "ai_model_failed", skipped_budget: "ai_skipped_budget",
-  skipped_after_failures: "ai_skipped_after_failures", unavailable: "ai_unavailable", not_offered: "ai_not_offered",
+  frame_failed: "ai_frame_failed", model_timeout: "ai_model_timeout", model_failed: "ai_model_failed",
+  skipped_budget: "ai_skipped_budget", skipped_after_failures: "ai_skipped_after_failures", unavailable: "ai_unavailable",
+  not_offered: "ai_not_offered",
 };
 
 /** Errors first, then warnings, then what only informs; the server's order inside each group. */
@@ -30,6 +31,12 @@ export function fileProblems(file: ReportFile): string[] {
 export function needsAttention(file: ReportFile, report: AnalysisReport): boolean {
   const severity = new Map(report.problems.map((problem) => [problem.code, problem.severity]));
   return fileProblems(file).some((code) => (severity.get(code) ?? "info") !== "info");
+}
+
+/** The model failed and the last run got no new answer: with the same settings the next one would likely end the same way. */
+export function lastRunGotNothing({ coverage, outcomes }: AnalysisReport["ai"]): boolean {
+  const failures = (outcomes?.model_timeout ?? 0) + (outcomes?.model_failed ?? 0);
+  return coverage !== null && failures > 0 && coverage.analyzed === coverage.from_cache;
 }
 
 /** Share of a phase in the total, 0 to 1. */

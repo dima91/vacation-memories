@@ -10,6 +10,7 @@ from collections import Counter, defaultdict
 from vacation_memories.ai.vision_analyzer import (
     AI_FRAME_FAILED,
     AI_MODEL_FAILED,
+    AI_MODEL_TIMEOUT,
     AI_NOT_OFFERED,
     AI_SKIPPED_BUDGET,
     AI_SKIPPED_FAILURES,
@@ -33,10 +34,14 @@ DATE_FROM_MTIME, ANALYSIS_STALE, NOT_RECORDED = "date_from_mtime", "analysis_sta
 AI_ABORTED = "ai_aborted"
 # AI outcome of a candidate -> problem code and severity
 _AI_PROBLEMS = {
-    AI_FRAME_FAILED: ("ai_frame_failed", WARNING), AI_MODEL_FAILED: ("ai_model_failed", WARNING),
-    AI_SKIPPED_BUDGET: ("ai_skipped_budget", WARNING), AI_SKIPPED_FAILURES: ("ai_skipped_after_failures", WARNING),
-    AI_UNAVAILABLE: ("ai_unavailable", WARNING), AI_NOT_OFFERED: ("ai_not_offered", INFO),
+    AI_FRAME_FAILED: ("ai_frame_failed", WARNING), AI_MODEL_TIMEOUT: ("ai_model_timeout", WARNING),
+    AI_MODEL_FAILED: ("ai_model_failed", WARNING), AI_SKIPPED_BUDGET: ("ai_skipped_budget", WARNING),
+    AI_SKIPPED_FAILURES: ("ai_skipped_after_failures", WARNING), AI_UNAVAILABLE: ("ai_unavailable", WARNING),
+    AI_NOT_OFFERED: ("ai_not_offered", INFO),
 }
+# What a new run tries again, because failures are never cached. `ai_aborted` is left out: it repeats the AI outcomes.
+_RETRYABLE = {METADATA_UNREADABLE, SAMPLING_FAILED, ANALYSIS_STALE,
+              *(code for code, severity in _AI_PROBLEMS.values() if severity == WARNING)}
 
 
 def build_report(document: dict | None, freshness: dict | None = None) -> dict:
@@ -69,6 +74,12 @@ def build_report(document: dict | None, freshness: dict | None = None) -> dict:
         "problems": problems,
         "files": rows,
     }
+
+
+def retryable_problems(document: dict | None, freshness: dict | None = None) -> list[dict]:
+    """The problems of the report that a new run may solve, without their files: the editor warns about these."""
+    return [{key: problem[key] for key in ("code", "severity", "count")}
+            for problem in build_report(document, freshness).get("problems", []) if problem["code"] in _RETRYABLE]
 
 
 def _file_row(entry: dict, candidates: list[dict], issue: dict | None) -> dict:

@@ -67,6 +67,7 @@ img, svg, video { display: block; max-width: 100%; }
 .btn--primary { background: var(--accent); border-color: var(--accent); color: var(--onaccent); font-weight: 600; }
 .btn--primary:hover:not(:disabled) { background: #f3c47a; }
 .btn--icon { width: var(--control); padding: 0; }
+.btn--warn { border-color: var(--accent); color: var(--accent); }
 .btn--quiet { border-color: transparent; }
 .link { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; text-align: left; text-decoration: underline; text-underline-offset: 3px; }
 .link:hover { text-decoration-thickness: 2px; }
