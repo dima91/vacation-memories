@@ -60,7 +60,7 @@ export function auditHtml(html: string, where: string): HtmlNode {
 const render = (element: ReactElement): string => renderToStaticMarkup(element);
 
 const detail = (selection: Selection, overrides: Partial<DetailProps> = {}): ReactElement => (
-  <DetailPanel projectId={projectPlanned.id} project={projectPlanned} document={planDocument} savedPlan={planDocument.plan} catalog={catalog} waveforms={waveforms} sounds={sounds}
+  <DetailPanel projectId={projectPlanned.id} project={projectPlanned} document={planDocument} savedPlan={planDocument.plan} catalog={shown} waveforms={waveforms} sounds={sounds}
     selection={selection} playhead={3} seekVersion={0} job={null} collapsed={false} actions={editable} render={rendering} playerRef={createRef<HTMLVideoElement>()}
     onTime={noop} onSelect={noop} onToggle={noop} {...overrides} />
 );
@@ -131,6 +131,7 @@ const selections: [string, Selection][] = [
   ["a moment of the plan", { kind: "element", id: planDocument.plan.elements.find((element) => element.type === "video")!.id }],
   ["a candidate that is not in the plan", { kind: "candidate", id: catalog.photos.find((item) => item.status !== "selected")!.id }],
   ["a video", { kind: "video", media: catalog.videos[0]!.media }],
+  ["a point of a moment of a video", { kind: "moment", media: catalog.videos[1]!.media, at: 1 }],
   ["a transition of the library", { kind: "library", type: "fade_in" }],
   ["a transition on a clip", (() => { const element = planDocument.plan.elements.find((entry) => entry.effects.length > 0)!; return { kind: "effect", element: element.id, id: element.effects[0]!.id } as Selection; })()],
   ["a track", { kind: "track", file: "brano.wav" }],
@@ -258,12 +259,12 @@ test("the Detail panel of a moment has its start and its end, inside the bounds 
 });
 
 test("a read-only plan offers no edit control in the Detail panel", () => {
-  for (const selection of [{ kind: "element", id: firstPhoto.id }, { kind: "candidate", id: catalog.photos.find((item) => item.status !== "selected")!.id }, { kind: "video", media: catalog.videos[0]!.media }] as Selection[]) {
+  for (const selection of [{ kind: "element", id: firstPhoto.id }, { kind: "candidate", id: catalog.photos.find((item) => item.status !== "selected")!.id }, { kind: "video", media: catalog.videos[0]!.media }, { kind: "moment", media: catalog.videos[1]!.media, at: 1 }] as Selection[]) {
     const html = render(detail(selection, { actions: readOnly }));
     const root = auditHtml(html, "detail read-only");
     assert.equal(all(root, (node) => node.tag === "input" && node.attrs.type === "range").length, 0);
     assert.match(html, /in sola lettura/);
-    assert.doesNotMatch(html, /Aggiungi alla timeline|Rimuovi dalla timeline|Nascondi la foto|Aggiungi tutti i momenti/);
+    assert.doesNotMatch(html, /Aggiungi alla timeline|Aggiungi qui alla timeline|Elimina il momento|Rimuovi dalla timeline|Nascondi la foto|Aggiungi tutti i momenti/);
   }
 });
 
@@ -275,18 +276,68 @@ test("a candidate offers to add it or hide it, a hidden one to restore it", () =
   assert.ok(names(hidden.id).includes("Ripristina") && !names(hidden.id).includes("Aggiungi alla timeline"));
 });
 
-test("a moment outside the timeline is played from its range of the video", () => {
-  const moment = catalog.videos[1]!.moments[0]!;
-  const root = parseHtml(render(detail({ kind: "candidate", id: moment.id })));
-  const player = all(root, (node) => node.tag === "video")[0];
-  assert.equal(player?.attrs.src, `/api/projects/${projectPlanned.id}/stretch/${moment.media}?start=0&end=4`);
+// --- the detail of a video moment ---
+
+const buttonNames = (root: HtmlNode) => all(root, (node) => node.tag === "button").map((node) => accessibleName(node, root));
+const buttonNamed = (root: HtmlNode, name: string) => all(root, (node) => node.tag === "button" && accessibleName(node, root) === name)[0]!;
+
+/** The Detail panel after a test changed the plan or the catalog. */
+const detailWith = (selection: Selection, change: (doc: typeof planDocument, found: typeof catalog) => void) => {
+  const doc = clone(planDocument);
+  const found = clone(catalog);
+  change(doc, found);
+  return render(detail(selection, { document: doc, catalog: withPlan(found, doc.plan) }));
+};
+
+test("a point of a moment offers to add there or delete the moment, and plays the whole of it", () => {
+  const { media } = catalog.videos[1]!;
+  const html = render(detail({ kind: "moment", media, at: 1 }));
+  const root = auditHtml(html, "detail of a moment");
+  const names = buttonNames(root);
+  assert.ok(names.includes("Aggiungi qui alla timeline") && names.includes("Elimina il momento"), names.join());
+  assert.equal(all(root, (node) => node.tag === "video")[0]?.attrs.src, `/api/projects/${projectPlanned.id}/stretch/${media}?start=0&end=12`);
+  assert.match(html, /0:00 – 0:12/);
+  assert.match(html, /Aggiunge circa sei secondi attorno a 0:01\./);
+  assert.match(html, /quella tratteggiata si può aggiungere/);
 });
 
-test("the video panel can add all the moments that are not used and a new moment, and lists no deleted one", () => {
-  const html = render(detail({ kind: "video", media: catalog.videos[1]!.media }));
-  auditHtml(html, "detail video");
-  for (const text of ["Aggiungi tutti i momenti", "Aggiungi un momento", "Un clic su un punto libero"]) assert.match(html, new RegExp(text));
+test("a moment with a clip is partly in the timeline and offers no place to add where the clip is", () => {
+  const { media } = catalog.videos[0]!;
+  const addHere = (at: number) => buttonNamed(parseHtml(render(detail({ kind: "moment", media, at }))), "Aggiungi qui alla timeline");
+  assert.match(render(detail({ kind: "moment", media, at: 1 })), /In parte nella timeline/);
+  assert.ok(!("disabled" in addHere(1).attrs));
+  assert.ok("disabled" in addHere(5).attrs, "the clip runs from 4.25 to 7.75");
+});
+
+test("a discarded part of a video says why and is added whole", () => {
+  const { media } = catalog.videos[1]!;
+  const html = detailWith({ kind: "moment", media, at: 9 }, (_, found) => { found.videos[1]!.moments[2]!.discard = { reason: "mostly_black", detail: null }; });
+  const root = auditHtml(html, "detail of a discarded part");
+  const names = buttonNames(root);
+  assert.ok(names.includes("Aggiungi alla timeline") && !names.includes("Aggiungi qui alla timeline"), names.join());
+  assert.match(html, /Scartata: quasi tutta nera/);
+  assert.match(html, /\/stretch\/[0-9a-f]+\?start=8&amp;end=12/);
+});
+
+test("a point that nothing of the bar holds shows the summary", () => {
+  for (const selection of [{ kind: "moment", media: catalog.videos[1]!.media, at: 40 }, { kind: "moment", media: "gone", at: 1 }] as Selection[]) {
+    assert.match(render(detail(selection)), /0:44 di 0:45/);
+  }
+});
+
+test("the video panel lists and counts the moments of the bar, adds them all or a new one, and lists no deleted one", () => {
+  const video = catalog.videos[1]!;
+  const html = detailWith({ kind: "video", media: video.media }, (doc) => { doc.plan.excluded.push({ source: video.source, start: 4, end: 8, reason: "user" }); });
+  const root = auditHtml(html, "detail video");
+  for (const text of ["Aggiungi tutti i momenti", "Aggiungi un momento", "Un clic su un punto libero", "2 momenti"]) assert.match(html, new RegExp(text));
+  assert.deepEqual(buttonNames(root).filter((name) => /^\d:\d\d – /.test(name)), ["0:00 – 0:04 · 0,68 · disponibile", "0:08 – 0:12 · 0,67 · disponibile"]);
   assert.doesNotMatch(html, /Ripristina i momenti eliminati/, "deleted moments are not brought back");
+});
+
+test("a video whose only moment has its clip has nothing left to add in one go", () => {
+  const root = parseHtml(render(detail({ kind: "video", media: catalog.videos[0]!.media })));
+  assert.ok("disabled" in buttonNamed(root, "Aggiungi tutti i momenti").attrs);
+  assert.deepEqual(buttonNames(root).filter((name) => /^\d:\d\d – /.test(name)), ["0:00 – 0:12 · 0,71 · nella timeline"]);
 });
 
 const mediaTab = (tab: MediaTab, actions = editable, view = shown) => render(
@@ -424,7 +475,6 @@ const dip = allEffects.find(({ effect }) => effect.type === "dip")!;
 const fadeIn = allEffects.find(({ effect }) => effect.type === "fade_in")!;
 const fadeOut = allEffects.find(({ effect }) => effect.type === "fade_out")!;
 const effectSelection = ({ element, effect }: (typeof allEffects)[number]): Selection => ({ kind: "effect", element: element.id, id: effect.id });
-const buttonNames = (root: HtmlNode) => all(root, (node) => node.tag === "button").map((node) => accessibleName(node, root));
 
 test("the transitions on the clips can be dragged, and so can the track names of the music lane, unless the plan is read-only", () => {
   const draggable = (html: string, pattern: RegExp) => all(parseHtml(html), (node) => node.attrs.draggable === "true" && pattern.test(node.attrs.class ?? "")).length;
@@ -785,7 +835,7 @@ function withSound(has: boolean | null = true) {
   const clip = document.plan.elements.find((element) => element.type === "video")!;
   const from = clip.start ?? 0;
   clip.audio = { start: from + 1, end: from + 3, volume: 0.8, fade_in: 0.5, fade_out: 0, origin: "user" };
-  const library = clone(catalog);
+  const library = withPlan(clone(catalog), document.plan);
   for (const video of library.videos) video.has_audio = has;
   return { document, library, clip };
 }
