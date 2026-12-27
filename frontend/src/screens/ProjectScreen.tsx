@@ -71,7 +71,7 @@ export function ProjectScreen({ projectId, onLeave }: { projectId: string; onLea
   if (view === "settings") {
     return <SettingsScreen project={project} mode={project.plan.present ? "edit" : "analyze"}
       onSaved={() => { void load(false); }} onStarted={() => setView("progress")}
-      onBack={project.plan.present ? () => setView("editor") : undefined} />;
+      onBack={project.plan.present ? () => setView("editor") : undefined} onChangeFolder={onLeave} />;
   }
   return <EditorScreen project={project} onProjectChanged={() => { void load(false); }} onChangeFolder={onLeave} onSettings={() => setView("settings")} onReport={() => setView("report")} />;
 }

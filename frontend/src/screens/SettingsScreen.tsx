@@ -314,7 +314,7 @@ export function SettingsForm({ project, mode, onSaved, onStarted, onBack, ai, tr
   );
 }
 
-export function SettingsScreen(props: Props) {
+export function SettingsScreen({ onChangeFolder, ...props }: Props & { onChangeFolder: () => void }) {
   const { t } = useI18n();
   const [ai, setAi] = useState<AiStatus | null>(null);
   const [catalog, setCatalog] = useState<Catalog | null>(null);
@@ -330,7 +330,10 @@ export function SettingsScreen(props: Props) {
     <main className="screen screen--narrow" id="content">
       <h1>{t("settings.title")}</h1>
       <p className="screen__intro">{t("settings.intro")}</p>
-      <p className="screen__sub">{t("settings.folder", { folder: props.project.folder === "." ? t("folders.root") : props.project.folder })}</p>
+      <p className="screen__sub">
+        {t("settings.folder", { folder: props.project.folder === "." ? t("folders.root") : props.project.folder })}{" "}
+        <button type="button" className="link" onClick={onChangeFolder}>{t("top.change")}</button>
+      </p>
       <SettingsForm {...props} ai={ai} tracks={catalog?.music.tracks.map((track) => track.file) ?? []} />
     </main>
   );

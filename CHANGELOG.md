@@ -40,6 +40,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - Launcher: closing the window while the containers were starting could leave some of them running.
 - Editor: the preview of a long video no longer keeps the previews of the other clips waiting.
 - Editor: a free gap of a video just over one second long takes a moment; some were refused.
+- Editor: the settings screen has "Cambia cartella", so a folder chosen by mistake can be changed before its analysis.
 
 ## [0.4.0] - 2026-12-24
 

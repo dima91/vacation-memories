@@ -11,7 +11,7 @@ import { TopBar, type EditBar } from "../src/components/TopBar";
 import { ExportDialog } from "../src/components/ExportDialog";
 import { Toast } from "../src/components/ui";
 import { FolderList } from "../src/screens/FoldersScreen";
-import { RegenerateDialog, SettingsForm } from "../src/screens/SettingsScreen";
+import { RegenerateDialog, SettingsForm, SettingsScreen } from "../src/screens/SettingsScreen";
 import { Workspace } from "../src/screens/EditorScreen";
 import { ProgressScreen } from "../src/screens/ProgressScreen";
 import { ReportView } from "../src/screens/ReportScreen";
@@ -81,6 +81,12 @@ test("the settings form: every field has a label and the hints are linked to the
   for (const field of fields) assert.ok(accessibleName(field, root), `field ${field.attrs.id}`);
   assert.ok(all(root, (node) => node.tag === "button" && /Analizza/.test(node.children.map((child) => child.text).join(""))).length === 1);
   assert.ok(all(root, (node) => node.tag === "details").length === 1, "the advanced options are collapsed");
+});
+
+test("the settings screen of a folder not analyzed yet leads back to the choice of the folder", () => {
+  const html = render(<SettingsScreen project={projectNew} mode="analyze" onSaved={noop} onStarted={noop} onChangeFolder={noop} />);
+  const root = auditHtml(html, "settings screen");
+  assert.equal(all(root, (node) => node.tag === "button" && accessibleName(node, root) === "Cambia cartella").length, 1);
 });
 
 test("the settings form of an existing project saves instead of analyzing, and offers to complete an incomplete analysis", () => {
