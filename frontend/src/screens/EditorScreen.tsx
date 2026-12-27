@@ -3,7 +3,7 @@
 // and every confirmed change is saved with the revision that was read (sections 4, 12 and 14).
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { ApiFailure, api } from "../api/client";
-import type { Catalog, CatalogItem, Plan, PlanDocument, ProjectState, Waveform } from "../api/types";
+import type { Catalog, CatalogItem, CatalogVideo, Plan, PlanDocument, ProjectState, Waveform } from "../api/types";
 import { DetailPanel } from "../components/DetailPanel";
 import type { EditActions } from "../components/editing";
 import { ExportDialog } from "../components/ExportDialog";
@@ -361,8 +361,8 @@ export function Workspace({ project, initial, catalog, incomplete, onSaved, onJo
       const stretch = video && stretchAt(stretchesOf(video, latest.current), at);
       return video && stretch ? { video, stretch } : null;
     };
-    const addPicks = (source: string, picks: readonly { stretch: Stretch; at: number }[], slot: number | null) => {
-      const elements = clipElements(latest.current, source, picks);
+    const addPicks = (video: CatalogVideo, picks: readonly { stretch: Stretch; at: number }[], slot: number | null) => {
+      const elements = clipElements(latest.current, video, picks);
       if (elements.length === 0) { notify(t("notice.noRoom"), false); return; }
       if (!apply((plan) => addElements(plan, elements, slot, minimum()))) return;
       const only = elements.length === 1 ? elements[0] : undefined;
@@ -370,13 +370,13 @@ export function Workspace({ project, initial, catalog, incomplete, onSaved, onJo
     };
     const addClip = (media: string, at: number, slot: number | null = null) => {
       const found = stretchOf(media, at);
-      if (found) addPicks(found.video.source, [{ stretch: found.stretch, at }], slot);
+      if (found) addPicks(found.video, [{ stretch: found.stretch, at }], slot);
     };
     const addClips = (media: string, slot: number | null = null) => {
       const video = videoOf(media);
       if (!video) return;
       const free = stretchesOf(video, latest.current).filter((stretch) => stretch.kind === "moment" && !stretch.clip);
-      addPicks(video.source, free.map((stretch) => ({ stretch, at: bestPoint(stretch, null) })), slot);
+      addPicks(video, free.map((stretch) => ({ stretch, at: bestPoint(stretch, null) })), slot);
     };
 
     const addCandidates = (items: readonly CatalogItem[], slot: number | null = null) => {

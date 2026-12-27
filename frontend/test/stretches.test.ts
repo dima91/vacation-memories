@@ -114,14 +114,20 @@ test("a discarded part shorter than the shortest clip the server takes gives non
   assert.equal(clipRange(sliver, 29.7), null, "the save of a half second clip would be refused");
 });
 
-test("the new clips carry what the best segment says, with their own ids", () => {
+test("the new clips carry what their segment says, with their own ids", () => {
   const [first, , second] = stretchesOf(without(1), plan());
   const picks = [{ stretch: first!, at: 5 }, { stretch: whole(clip("A", 5, 14)), at: 10 }, { stretch: second!, at: 25 }];
-  const elements = clipElements(plan(), "v.mp4", picks);
+  const elements = clipElements(plan(), base, picks);
   assert.deepEqual(elements.map((e) => [e.id, e.origin, e.type, e.source, e.start, e.end, e.duration]), [
     ["user-1", "user", "video", "v.mp4", 2, 8, 6],
     ["user-2", "user", "video", "v.mp4", 22, 28, 6],
   ]);
   assert.equal(elements[0]?.score, first!.best!.score);
   assert.equal(elements[1]?.score, second!.best!.score);
+});
+
+test("a clip added at a point carries what the segment under that point says, not the best of the moment", () => {
+  const picks = [{ stretch: whole(), at: 3 }, { stretch: whole(), at: 9.9 }, { stretch: whole(), at: 25 }];
+  const elements = picks.flatMap((pick) => clipElements(plan(), base, [pick]));
+  assert.deepEqual(elements.map((element) => element.score?.final), [0.5, 0.5, 0.9]);
 });

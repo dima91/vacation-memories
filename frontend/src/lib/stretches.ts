@@ -94,14 +94,15 @@ export function clipRange(stretch: Stretch, at: number): Span | null {
 }
 
 /** The new elements of the plan for some stretches; one with no room for a clip is skipped. */
-export function clipElements(plan: Plan, source: string, picks: readonly { stretch: Stretch; at: number }[]): PlanElement[] {
+export function clipElements(plan: Plan, video: CatalogVideo, picks: readonly { stretch: Stretch; at: number }[]): PlanElement[] {
   const elements: PlanElement[] = [];
   for (const { stretch, at } of picks) {
     const range = clipRange(stretch, at);
     if (!range) continue;
     const taken = { ...plan, elements: [...plan.elements, ...elements] };
-    // What the best segment says (score, description), with the id and the range of a new clip.
-    elements.push({ ...(stretch.best && elementFromCandidate(stretch.best, plan)), ...newMoment(taken, source, range) });
+    // What the segment under the point says (score, description), with the id and the range of a new clip.
+    const segment = video.moments.filter(hasRange).find((entry) => entry.start <= at && at < entry.end) ?? stretch.best;
+    elements.push({ ...(segment && elementFromCandidate(segment, plan)), ...newMoment(taken, video.source, range) });
   }
   return elements;
 }
