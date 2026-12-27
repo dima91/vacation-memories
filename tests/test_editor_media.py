@@ -2,6 +2,7 @@
 
 import json
 import os
+import threading
 import time
 import wave
 
@@ -155,6 +156,42 @@ def test_the_preview_of_a_clip_whose_file_is_gone_is_a_404(workdir, tmp_path):
     with pytest.raises(ApiError) as error:
         media.clip_preview(workdir, tmp_path, PlanElement("gone.jpg", "photo", 2.0), OUTPUT, ToolRunner())
     assert error.value.status == 404
+
+
+class HeldRunner(ToolRunner):
+    """An FFmpeg that works until the test lets it finish."""
+
+    def __init__(self):
+        super().__init__()
+        self.started, self.release = threading.Event(), threading.Event()
+
+    def ffmpeg(self, args, *, timeout=None):
+        self.started.set()
+        assert self.release.wait(30)
+        with open(args[-1], "wb") as output:
+            output.write(b"made")
+
+
+def test_the_preview_of_a_long_moment_does_not_hold_the_others(workdir, tmp_path):
+    (tmp_path / "a.mp4").write_bytes(b"a video")
+    held, quick = HeldRunner(), HeldRunner()
+    quick.release.set()
+
+    def make(seconds, runner):
+        element = PlanElement("a.mp4", "video", seconds, start=0.0, end=seconds, id=f"m{seconds}")
+        thread = threading.Thread(target=media.clip_preview, args=(workdir, tmp_path, element, OUTPUT, runner))
+        thread.start()
+        return thread
+
+    threads = [make(600.0, held)]
+    try:
+        assert held.started.wait(10)
+        threads.append(make(6.0, quick))
+        assert quick.started.wait(5), "the short preview waits for the long one"
+    finally:
+        held.release.set()
+        for thread in threads:
+            thread.join(10)
 
 
 # --- the sound of the videos --------------------------------------------------------------------------------------------

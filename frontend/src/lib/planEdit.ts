@@ -91,26 +91,6 @@ export function newMoment(plan: Plan, source: string, range: { start: number; en
   };
 }
 
-/**
- * The elements to add for some candidates: a moment that overlaps one already in the plan, or one added just before it, is left
- * out (the rules do not let moments of a video overlap) and counted.
- */
-export function selectAddable(plan: Plan, items: readonly CatalogItem[]): { elements: PlanElement[]; skipped: number } {
-  const elements: PlanElement[] = [];
-  let skipped = 0;
-  const taken = [...plan.elements];
-  for (const item of items) {
-    if (taken.some((element) => element.id === item.id)) continue;
-    const element = elementFromCandidate(item, plan);
-    const clash = element.type === "video" && taken.some((other) => other.type === "video" && other.source === element.source
-      && (element.start ?? 0) < (other.end ?? 0) - OVERLAP_SECONDS && (other.start ?? 0) < (element.end ?? 0) - OVERLAP_SECONDS);
-    if (clash) { skipped += 1; continue; }
-    elements.push(element);
-    taken.push(element);
-  }
-  return { elements, skipped };
-}
-
 // --- settling the transitions -----------------------------------------------------------------------------------
 
 type Span = [number, number];
@@ -336,10 +316,9 @@ export function excludeRange(
   return withExclusion(without, exclusionOf(source, range.start, range.end));
 }
 
+/** A photo of the catalog hidden, in the timeline or not. */
 export function excludeCandidate(plan: Plan, item: CatalogItem, minimum = MIN_EFFECT_SECONDS): Plan {
-  const isMoment = item.start !== undefined && item.end !== undefined;
-  const without = removeElement(plan, item.id, minimum);
-  return withExclusion(without, exclusionOf(item.source, isMoment ? item.start : null, isMoment ? item.end : null));
+  return withExclusion(removeElement(plan, item.id, minimum), exclusionOf(item.source));
 }
 
 /** Takes back the exclusions the predicate selects. */
@@ -349,7 +328,7 @@ export function restoreWhere(plan: Plan, selected: (exclusion: Exclusion) => boo
 }
 
 export const restoreCandidate = (plan: Plan, item: CatalogItem): Plan =>
-  restoreWhere(plan, (exclusion) => covers(exclusion, item.source, item.start, item.end));
+  restoreWhere(plan, (exclusion) => covers(exclusion, item.source));
 
 /** The duration of a photo, in the server's range and on the grid of a tenth of a second; it becomes the user's. */
 export function setPhotoDuration(plan: Plan, id: string, seconds: number, bounds: Range = PHOTO_BOUNDS, minimum = MIN_EFFECT_SECONDS): Plan {

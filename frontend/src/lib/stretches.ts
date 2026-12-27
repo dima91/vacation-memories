@@ -93,6 +93,12 @@ export function clipRange(stretch: Stretch, at: number): Span | null {
   return part ? momentAround({ point: at, freeStart: part.start, freeEnd: part.end }) : null;
 }
 
+/** Where "add the moments" puts its clips: on the best segment of every moment that has no clip yet and has room for one. */
+export const clipPicks = (stretches: readonly Stretch[]): { stretch: Stretch; at: number }[] => stretches
+  .filter((stretch) => stretch.kind === "moment" && !stretch.clip)
+  .map((stretch) => ({ stretch, at: bestPoint(stretch, null) }))
+  .filter(({ stretch, at }) => clipRange(stretch, at) !== null);
+
 /** The new elements of the plan for some stretches; one with no room for a clip is skipped. */
 export function clipElements(plan: Plan, video: CatalogVideo, picks: readonly { stretch: Stretch; at: number }[]): PlanElement[] {
   const elements: PlanElement[] = [];

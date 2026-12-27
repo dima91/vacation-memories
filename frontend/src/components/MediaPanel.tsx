@@ -15,7 +15,7 @@ import { countDeleted } from "../lib/musicEdit";
 import { mergeableWith } from "../lib/planEdit";
 import type { Selection } from "../lib/selection";
 import { sameSelection } from "../lib/selection";
-import { MIN_STRETCH_SECONDS, bestPoint, stretchAt, type Stretch } from "../lib/stretches";
+import { MIN_STRETCH_SECONDS, bestPoint, clipPicks, stretchAt, type Stretch } from "../lib/stretches";
 import { clamp } from "../lib/timeline";
 import { ColorPicker } from "./ColorPicker";
 import type { EditActions } from "./editing";
@@ -220,7 +220,7 @@ function VideosTab({ projectId, videos, document: doc, selection, actions, onSel
           const expanded = open.has(video.media);
           const name = fileName(video.source);
           const moments = video.stretches.filter((stretch) => stretch.kind === "moment");
-          const addable = moments.some((moment) => !moment.clip);
+          const addable = clipPicks(video.stretches).length > 0;
           return (
             <li key={video.media} className="video">
               <div className="video__row" {...dragProps(addable ? { kind: "video", media: video.media } : null, actions.readOnly)}>
