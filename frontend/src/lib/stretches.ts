@@ -37,7 +37,9 @@ export function stretchesOf(video: CatalogVideo, plan: Plan): Stretch[] {
     .sort((a, b) => Number(b.discard === null) - Number(a.discard === null) || (b.score.final ?? -1) - (a.score.final ?? -1))[0] ?? null;
 
   const found: Stretch[] = [];
-  const add = (kind: Stretch["kind"], start: number, end: number, clip: PlanElement | null): boolean => {
+  const length = video.duration ?? Infinity; // a segment may end a frame past it, and the server refuses a clip that does
+  const add = (kind: Stretch["kind"], start: number, to: number, clip: PlanElement | null): boolean => {
+    const end = Math.min(to, length);
     if (end - start < MIN_STRETCH_SECONDS - 1e-6) return false;
     found.push({ kind, start, end, clip, best: bestIn({ start, end }) });
     return true;

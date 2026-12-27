@@ -5,7 +5,7 @@ import type { EffectType } from "../api/types";
 
 export type DragPayload =
   | { kind: "photo"; id: string }
-  | { kind: "moment"; id: string }
+  | { kind: "moment"; media: string; at: number } // a point of a video, in seconds
   | { kind: "video"; media: string }
   | { kind: "clip"; id: string }
   | { kind: "transition"; type: EffectType } // from the library
@@ -35,7 +35,8 @@ export function decodePayload(text: string): DragPayload | null {
   try {
     const value = JSON.parse(text) as Record<string, unknown>;
     if (value.kind === "video" && typeof value.media === "string") return { kind: "video", media: value.media };
-    if ((value.kind === "photo" || value.kind === "moment" || value.kind === "clip" || value.kind === "effect") && typeof value.id === "string") {
+    if (value.kind === "moment" && typeof value.media === "string" && typeof value.at === "number") return { kind: "moment", media: value.media, at: value.at };
+    if ((value.kind === "photo" || value.kind === "clip" || value.kind === "effect") && typeof value.id === "string") {
       return { kind: value.kind, id: value.id };
     }
     if (value.kind === "transition" && typeof value.type === "string" && LIBRARY.includes(value.type)) return { kind: "transition", type: value.type as EffectType };

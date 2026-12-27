@@ -26,11 +26,12 @@ import {
   MIN_PART_SECONDS, addTrack, cutAt, moveTrack, offsetBounds, removePart, removeTrack, restoreDeleted, setOffset, setPartFade, setPartMuted,
 } from "../lib/musicEdit";
 import {
-  addElements, excludeCandidate, excludeElement, lostEffects, mergeableWith, mergeElements, moveElement, newMoment, removeElement, restoreCandidate,
+  addElements, excludeCandidate, excludeElement, excludeRange, lostEffects, mergeableWith, mergeElements, moveElement, newMoment, removeElement, restoreCandidate,
   seamEffects, selectAddable, setMomentEdge, setPhotoDuration, splitElement,
 } from "../lib/planEdit";
 import { disableSound, enableSound, lostSound, setSoundEdge, setSoundFade, setSoundVolume } from "../lib/soundEdit";
 import { canRender, isRunning } from "../lib/render";
+import { bestPoint, clipElements, stretchAt, stretchesOf, type Stretch } from "../lib/stretches";
 import { NO_SELECTION, type Selection } from "../lib/selection";
 import {
   canRedoSession, canSave, canUndoSession, isDirty, saveState, sessionReducer, shown, startSession, type Session,
@@ -353,8 +354,30 @@ export function Workspace({ project, initial, catalog, incomplete, onSaved, onJo
       const found = next ? locate(next, id) : null;
       if (found) setSelection({ kind: "effect", element: found.element.id, id });
     };
-    const itemById = (id: string): CatalogItem | undefined =>
-      [...catalogRef.current.photos, ...catalogRef.current.videos.flatMap((video) => video.moments)].find((item) => item.id === id);
+    const videoOf = (media: string) => catalogRef.current.videos.find((entry) => entry.media === media);
+    /** The video and its moment or discarded part at a point, on the plan as it is now. */
+    const stretchOf = (media: string, at: number) => {
+      const video = videoOf(media);
+      const stretch = video && stretchAt(stretchesOf(video, latest.current), at);
+      return video && stretch ? { video, stretch } : null;
+    };
+    const addPicks = (source: string, picks: readonly { stretch: Stretch; at: number }[], slot: number | null) => {
+      const elements = clipElements(latest.current, source, picks);
+      if (elements.length === 0) { notify(t("notice.noRoom"), false); return; }
+      if (!apply((plan) => addElements(plan, elements, slot, minimum()))) return;
+      const only = elements.length === 1 ? elements[0] : undefined;
+      if (only) setSelection({ kind: "element", id: only.id });
+    };
+    const addClip = (media: string, at: number, slot: number | null = null) => {
+      const found = stretchOf(media, at);
+      if (found) addPicks(found.video.source, [{ stretch: found.stretch, at }], slot);
+    };
+    const addClips = (media: string, slot: number | null = null) => {
+      const video = videoOf(media);
+      if (!video) return;
+      const free = stretchesOf(video, latest.current).filter((stretch) => stretch.kind === "moment" && !stretch.clip);
+      addPicks(video.source, free.map((stretch) => ({ stretch, at: bestPoint(stretch, null) })), slot);
+    };
 
     const addCandidates = (items: readonly CatalogItem[], slot: number | null = null) => {
       const { elements, skipped } = selectAddable(latest.current, items);
@@ -368,6 +391,18 @@ export function Workspace({ project, initial, catalog, incomplete, onSaved, onJo
     return {
       readOnly,
       addCandidates,
+      addClip,
+      addClips,
+      hideStretch: (media, at) => {
+        const found = stretchOf(media, at);
+        if (!found) return;
+        const clipId = found.stretch.clip?.id ?? null;
+        if (apply((plan) => excludeRange(plan, found.video.source, found.stretch, clipId, minimum()))) {
+          setSelection((current) => ((current.kind === "moment" && current.media === media)
+            || (current.kind === "element" && current.id === clipId) ? NO_SELECTION : current));
+          notify(t("notice.deleted"), true);
+        }
+      },
       addMoment: (source, videoLength, point) => {
         const taken = latest.current.elements.filter((element) => element.type === "video" && element.source === source)
           .map((element) => ({ start: element.start ?? 0, end: element.end ?? 0 }));
@@ -408,7 +443,11 @@ export function Workspace({ project, initial, catalog, incomplete, onSaved, onJo
       },
       hide: (id) => {
         const element = latest.current.elements.find((entry) => entry.id === id);
-        if (element && apply((plan) => excludeElement(plan, id, minimum()))) {
+        if (!element) return;
+        // A clip of a video takes its whole moment with it. One in no moment (clips overlapped by hand) only its range.
+        const video = catalogRef.current.videos.find((entry) => entry.source === element.source);
+        const stretch = video && stretchesOf(video, latest.current).find((entry) => entry.clip?.id === id);
+        if (apply((plan) => (stretch ? excludeRange(plan, element.source, stretch, id, minimum()) : excludeElement(plan, id, minimum())))) {
           setSelection((current) => (current.kind === "element" && current.id === id ? NO_SELECTION : current));
           notify(t(element.type === "video" ? "notice.deleted" : "notice.hidden"), true);
         }
@@ -522,12 +561,9 @@ export function Workspace({ project, initial, catalog, incomplete, onSaved, onJo
       drop: (payload: DragPayload, slot: number) => {
         if (payload.kind === "transition" || payload.kind === "effect" || payload.kind === "track" || payload.kind === "musicTrack") return; // dropped on a clip or on the music lane
         if (payload.kind === "clip") { apply((plan) => moveElement(plan, payload.id, slot, minimum())); return; }
-        if (payload.kind === "video") {
-          const video = catalogRef.current.videos.find((entry) => entry.media === payload.media);
-          addCandidates(video?.moments.filter((moment) => moment.status === "available") ?? [], slot);
-          return;
-        }
-        const item = itemById(payload.id);
+        if (payload.kind === "video") { addClips(payload.media, slot); return; }
+        if (payload.kind === "moment") { addClip(payload.media, payload.at, slot); return; }
+        const item = catalogRef.current.photos.find((entry) => entry.id === payload.id);
         if (item && (item.status === "available" || item.status === "discarded")) addCandidates([item], slot);
       },
     };

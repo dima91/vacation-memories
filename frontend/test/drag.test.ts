@@ -76,9 +76,10 @@ test("the dragged item is remembered until the drag ends, and read back from its
   assert.deepEqual(currentDrag(), { kind: "photo", id: "a.jpg" });
   endDrag();
   assert.equal(currentDrag(), null);
-  for (const payload of [{ kind: "photo", id: "x" }, { kind: "moment", id: "v#0-4" }, { kind: "video", media: "ab12" }, { kind: "clip", id: "c" }] as const) {
+  for (const payload of [{ kind: "photo", id: "x" }, { kind: "moment", media: "ab12", at: 4.5 }, { kind: "video", media: "ab12" }, { kind: "clip", id: "c" }] as const) {
     assert.deepEqual(decodePayload(encodePayload(payload)), payload);
   }
+  assert.equal(decodePayload('{"kind":"moment","media":"ab12"}'), null, "a moment needs its point");
   assert.equal(decodePayload("not json"), null);
   assert.equal(decodePayload('{"kind":"clip"}'), null);
   assert.equal(decodePayload('{"kind":"other","id":"x"}'), null);

@@ -1,7 +1,8 @@
 // What the Media panel shows from the catalog: photos grouped by interest score (section 11).
-import type { Catalog, CatalogItem, CandidateStatus as CatalogStatus, Plan, PlanElement } from "../api/types";
+import type { Catalog, CatalogItem, CatalogVideo, CandidateStatus as CatalogStatus, Plan } from "../api/types";
 import type { MessageKey } from "../i18n/it";
 import { isExcluded } from "./planEdit";
+import { stretchesOf, type Stretch } from "./stretches";
 
 export type PhotoGroupId = "high" | "medium" | "low" | "discarded" | "hidden";
 
@@ -61,56 +62,39 @@ export function discardKey(reason: string): MessageKey {
 
 // --- the catalog as the plan has it ---
 
-const emptyScore = { final: null, technical_score: 0, narrative_score: null, components: null };
-
-/** The moment the user made on a bar of a video (an element of the plan that is not a candidate). */
-function momentOfPlan(element: PlanElement, media: string): CatalogItem {
-  return {
-    id: element.id, source: element.source, media, status: "selected", discard: null, score: element.score ?? emptyScore,
-    moment_type: element.moment_type ?? null, category: element.category ?? null, narrative_value: null,
-    description: element.description ?? null, captured_at: element.captured_at ?? "", day: "", group: null,
-    start: element.start, end: element.end, thumb_time: Math.round((((element.start ?? 0) + (element.end ?? 0)) / 2) * 10) / 10,
-  };
-}
-
 function statusIn(item: CatalogItem, plan: Plan): CatalogStatus {
   if (plan.elements.some((element) => element.id === item.id)) return "selected";
   if (isExcluded(plan.excluded, item.source, item.start, item.end)) return "excluded";
   return item.discard ? "discarded" : "available";
 }
 
+/** A video as the panels show it: the segments of the analysis, and what its bar draws from them and the plan. */
+export interface VideoView extends CatalogVideo {
+  stretches: Stretch[];
+}
+
+export interface CatalogView extends Omit<Catalog, "videos"> {
+  videos: VideoView[];
+}
+
 /** The catalog with these videos (media ids) marked as without sound: the server found out when it read them. */
-export function withoutSound(catalog: Catalog, silent: ReadonlySet<string>): Catalog {
+export function withoutSound<T extends Catalog>(catalog: T, silent: ReadonlySet<string>): T {
   if (silent.size === 0) return catalog;
   return { ...catalog, videos: catalog.videos.map((video) => (silent.has(video.media) ? { ...video, has_audio: false } : video)) };
 }
 
 /**
- * The statuses of the catalog follow the plan on screen, not the one the server last read: an element added, removed or
- * hidden shows at once. A moment in the plan has the plan's start and end (it may be trimmed), and the moments the user
- * made are listed with the ones the analysis found.
+ * The statuses of the catalog and the stretches of the videos follow the plan on screen, not the one the server last
+ * read: an element added, removed, trimmed or hidden shows at once.
  */
-export function withPlan(catalog: Catalog, plan: Plan): Catalog {
-  const inPlan = new Map(plan.elements.map((element) => [element.id, element]));
+export function withPlan(catalog: Catalog, plan: Plan): CatalogView {
   const update = (item: CatalogItem): CatalogItem => {
     const status = statusIn(item, plan);
-    const element = inPlan.get(item.id);
-    if (element?.type === "video" && element.start !== undefined && element.end !== undefined) {
-      return { ...item, status, start: element.start, end: element.end };
-    }
     return item.status === status ? item : { ...item, status };
   };
   return {
     ...catalog,
     photos: catalog.photos.map(update),
-    videos: catalog.videos.map((video) => {
-      // A deleted moment is gone for the user: it stays in `excluded` only so the planner never picks it again.
-      const found = video.moments.map(update).filter((item) => item.status !== "excluded");
-      const known = new Set(found.map((item) => item.id));
-      const made = plan.elements.filter((element) => element.type === "video" && element.source === video.source && !known.has(element.id))
-        .map((element) => momentOfPlan(element, video.media));
-      return { ...video, moments: [...found, ...made].sort((a, b) => (a.start ?? 0) - (b.start ?? 0)) };
-    }),
+    videos: catalog.videos.map((video) => ({ ...video, moments: video.moments.map(update), stretches: stretchesOf(video, plan) })),
   };
 }
-

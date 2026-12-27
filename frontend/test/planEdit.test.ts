@@ -217,19 +217,23 @@ test("the catalog follows the plan on screen: added, removed, hidden and trimmed
   assert.equal(statusOf(withPlan(catalog, excludeElement(base, used.id)), used.id), "excluded");
   const hidden = catalog.photos.find((item) => item.status === "excluded")!;
   assert.equal(statusOf(withPlan(catalog, restoreCandidate(base, hidden)), hidden.id), "discarded", "back to what the analysis said of it");
-  const moment = base.elements.find((element) => element.type === "video")!;
-  const shown = withPlan(catalog, base).videos.flatMap((video) => video.moments).find((item) => item.id === moment.id)!;
-  assert.deepEqual([shown.start, shown.end], [moment.start, moment.end], "the trimmed range, not the candidate's");
+  const clip = base.elements.find((element) => element.type === "video")!;
+  const trimmed = { ...base, elements: base.elements.map((element) => (element.id === clip.id ? { ...element, start: 5, end: 7, duration: 2 } : element)) };
+  const video = withPlan(catalog, trimmed).videos.find((entry) => entry.source === clip.source)!;
+  const segment = video.moments.find((item) => item.id === clip.id)!;
+  assert.deepEqual([segment.start, segment.end], [4, 8], "the segment keeps the range of the analysis");
+  const holding = video.stretches.find((stretch) => stretch.clip?.id === clip.id)!;
+  assert.deepEqual([holding.clip!.start, holding.clip!.end], [5, 7], "the trimmed clip is inside its moment");
 });
 
-test("the moments the user made are listed with the ones the analysis found", () => {
+test("a moment the user made is a clip on the bar, not one more segment of the analysis", () => {
   const video = catalog.videos[1]!;
   const made = newMoment(base, video.source, { start: 4.5, end: 7.5 });
-  const view = withPlan(catalog, addElements(base, [made]));
-  const moments = view.videos.find((entry) => entry.source === video.source)!.moments;
-  assert.equal(moments.length, video.moments.length + 1);
-  assert.deepEqual(moments.map((moment) => moment.start), [...moments.map((moment) => moment.start)].sort((a, b) => (a ?? 0) - (b ?? 0)));
-  assert.equal(moments.find((moment) => moment.id === made.id)?.status, "selected");
+  const shown = withPlan(catalog, addElements(base, [made])).videos.find((entry) => entry.source === video.source)!;
+  assert.deepEqual(shown.moments.map((item) => item.id), video.moments.map((item) => item.id));
+  assert.equal(shown.stretches.filter((stretch) => stretch.clip?.id === made.id).length, 1);
+  assert.deepEqual(withPlan(catalog, excludeElement(base, base.elements.find((element) => element.type === "video")!.id)).videos[0]!.moments.length,
+    catalog.videos[0]!.moments.length, "a deleted range leaves the segments as the analysis found them");
 });
 
 test("any sequence of edits leaves the plan inside the rules", () => {

@@ -77,6 +77,13 @@ test("the best segment of a stretch is a kept one with the highest score", () =>
   assert.equal(stretchesOf(without(2), plan([clip("A", 15, 25)]))[0]?.best?.id, "segment-10");
 });
 
+test("nothing goes past the end of the video, though its last segment may end a frame later", () => {
+  const long = { ...video([segment(0, 10, 0.5), segment(20, 30.02, 0.9, discarded)]), duration: 30 };
+  assert.deepEqual(shape(stretchesOf(long, plan())), [["moment", 0, 10, null], ["discarded", 20, 30, null]]);
+  const last = { ...video([segment(20, 30.02, 0.9)]), duration: 30 };
+  assert.deepEqual(shape(stretchesOf(last, plan())), [["moment", 20, 30, null]]);
+});
+
 test("a stretch holds its start and not its end", () => {
   const stretches = stretchesOf(without(1), plan());
   assert.equal(stretchAt(stretches, 10)?.kind, "discarded");

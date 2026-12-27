@@ -5,6 +5,7 @@ export type Selection =
   | { kind: "timeline" }
   | { kind: "element"; id: string } // a clip of the plan (a photo or a moment of a video)
   | { kind: "candidate"; id: string } // a photo or a moment of the catalog that is not in the plan
+  | { kind: "moment"; media: string; at: number } // a point of a moment or of a discarded part of a video, in seconds
   | { kind: "video"; media: string }
   | { kind: "library"; type: EffectType } // a transition of the library
   | { kind: "effect"; element: string; id: string }
