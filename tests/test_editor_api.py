@@ -585,6 +585,17 @@ class TestWithStandInJobs:
             assert "--ai-timeout" not in self.arguments(work, trip)
             client.put(f"/api/projects/{trip}/settings", {"ai_timeout": None})
 
+    def test_the_analysis_job_has_the_options_of_the_plan_job_but_makes_no_plan(self, stand_in, world, trip):
+        _, work, _ = world
+        with stand_in("ok") as running:
+            arguments = {}
+            for kind in ("plan", "analysis"):
+                status, _, job = running.client.post(f"/api/projects/{trip}/jobs", {"type": kind, "ai": True})
+                assert status == 202 and job["type"] == kind and job["plan_revision"] is None
+                wait_for_job(running.client, trip)
+                arguments[kind] = self.arguments(work, trip)
+            assert arguments["analysis"] == ["--analyze-only", *arguments["plan"][1:]]
+
     def test_the_analysis_without_ai_gets_no_ai(self, stand_in, world, trip):
         _, work, _ = world
         with stand_in("ok") as running:
@@ -658,11 +669,12 @@ class TestWithStandInJobs:
             client.post(f"/api/projects/{trip}/jobs/cancel")
             wait_for_job(client, trip)
 
-    def test_during_a_render_the_plan_can_still_be_saved(self, stand_in, world, trip):
+    @pytest.mark.parametrize("job", [{"type": "export"}, {"type": "analysis", "ai": False}])
+    def test_during_a_job_that_makes_no_plan_the_plan_can_still_be_saved(self, stand_in, world, trip, job):
         with stand_in("sleep") as running:
             client = running.client
             _, _, current = client.get(f"/api/projects/{trip}/plan")
-            start_sleeping(client, world[1], trip, {"type": "export"})
+            start_sleeping(client, world[1], trip, job)
             status, _, _ = client.put(f"/api/projects/{trip}/plan", current["plan"], {"If-Match": current["revision"]})
             assert status == 200
             client.post(f"/api/projects/{trip}/jobs/cancel")

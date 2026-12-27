@@ -465,9 +465,10 @@ class EditorApp:
         if self._busy_elsewhere(project):
             raise conflict("project_busy", "another process is using this project")
         settings = project.settings()
-        if kind == job_module.PLAN:
-            arguments = job_module.plan_arguments(project.input_dir, project.workdir, settings,
-                                                  ai=self._wants_ai(settings, body))
+        analysis = kind in (job_module.PLAN, job_module.ANALYSIS)
+        if analysis:
+            arguments = job_module.analysis_arguments(project.input_dir, project.workdir, settings,
+                                                      ai=self._wants_ai(settings, body), plan=kind == job_module.PLAN)
             name = None
         else:
             if not project.plan_path.is_file():
@@ -477,7 +478,7 @@ class EditorApp:
                 raise bad_request("invalid_name", "the name must be a plain file name without extension", field="name")
             arguments = job_module.render_arguments(project.input_dir, project.workdir, settings, name=name,
                                                     preview=kind == job_module.PREVIEW)
-        revision = None if kind == job_module.PLAN else project.plan_info()["revision"]
+        revision = None if analysis else project.plan_info()["revision"]
         job = self.jobs.start(project.id, project.workdir, kind, arguments, name=name, plan_revision=revision)
         return 202, job.to_dict()
 

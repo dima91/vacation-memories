@@ -129,7 +129,7 @@ const planInfo = obj<PlanInfo>({ present: bool, edited: bool, valid: bool, revis
 const preview = obj<PreviewInfo>({ present: bool, name: nullable(str), modified: nullable(str), outdated: bool });
 const exit = obj<ExitInfo>({ code: num, key: str, message: str, detail: nullable(str) });
 const job = obj<JobInfo>({
-  id: str, type: oneOf("plan", "preview", "export"), name: nullable(str), state: oneOf("running", "stopping", "done", "failed", "interrupted"),
+  id: str, type: oneOf("plan", "analysis", "preview", "export"), name: nullable(str), state: oneOf("running", "stopping", "done", "failed", "interrupted"),
   started_at: str, finished_at: nullable(str), exit: nullable(exit), plan_revision: nullable(str),
 });
 export const projectState = obj<ProjectState>({

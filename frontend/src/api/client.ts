@@ -70,7 +70,8 @@ export const api = {
   waveform: (id: string, track: string) => request<Waveform>("GET", `${project(id)}/waveform/${track}`),
   /** The peaks of the sound of a whole video (its opaque id); the error `no_sound` for a video without. */
   sound: (id: string, media: string) => request<Waveform>("GET", `${project(id)}/sound/${media}`),
-  startPlan: (id: string, ai?: boolean) => request<unknown>("POST", `${project(id)}/jobs`, ai === undefined ? { type: "plan" } : { type: "plan", ai }),
+  /** The analysis, from the cache where it can: with a new plan (`plan`) or leaving the existing one alone (`analysis`). */
+  startAnalysis: (id: string, type: "plan" | "analysis", ai?: boolean) => request<unknown>("POST", `${project(id)}/jobs`, ai === undefined ? { type } : { type, ai }),
   /** A preview of the whole video, or the export with its name (without extension). */
   startRender: (id: string, type: "preview" | "export", name?: string) =>
     request<JobInfo>("POST", `${project(id)}/jobs`, name === undefined ? { type } : { type, name }),

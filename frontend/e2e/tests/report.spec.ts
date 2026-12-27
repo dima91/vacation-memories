@@ -69,15 +69,28 @@ test("a file that cannot be read is named with the reason, and what it means", a
   await expect(problem).not.toContainText("/media/");
   await expect(page.getByRole("table").last().getByRole("row", { name: /broken\.jpg/ })).toContainText("File illeggibili");
 
-  // A new plan from the report, while a preview runs (a pretended one: a real one may end too soon): it is stopped first.
+  // The missing part of the analysis, without touching the plan, while a preview runs (a pretended one: a real one may end
+  // too soon): it is stopped first.
+  const revision = async () => ((await (await request.get(`/api/projects/${id}`)).json()) as { plan: { revision: string } }).plan.revision;
+  const before = await revision();
   let stopped = false;
   await page.route(`**/api/projects/${id}/status`, (route) => (stopped ? route.continue()
     : route.fulfill({ json: { job: { id: "preview", type: "preview", state: "running" }, progress: null, busy: false } })));
   await page.route(`**/api/projects/${id}/jobs/cancel`, (route) => { stopped = true; return route.fulfill({ json: { stopping: true } }); });
+  await expect(page.getByText(/il piano è ancora quello di prima/)).toHaveCount(0);
+  await page.getByRole("button", { name: "Completa l'analisi" }).click();
+  await expect(page.getByText("Analisi completata: il piano non è cambiato")).toBeVisible({ timeout: 180_000 });
+  expect(stopped).toBe(true);
+  expect(await revision()).toBe(before);
+  await page.getByRole("button", { name: "Vedi il report dell'analisi" }).click();
+  await expect(page.getByText(/il piano è ancora quello di prima/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Completa l'analisi" })).toBeVisible(); // the file is still broken
+
+  // A new plan from the report, after its confirmation.
   await page.getByRole("button", { name: "Rigenera il piano…" }).click();
   await page.getByRole("alertdialog", { name: "Rigenerare il piano?" }).getByRole("button", { name: "Rigenera il piano", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Vedi il report dell'analisi" })).toBeVisible({ timeout: 180_000 });
-  expect(stopped).toBe(true);
+  await expect(page.getByText("Piano pronto")).toBeVisible({ timeout: 180_000 });
   await page.getByRole("button", { name: "Vedi il report dell'analisi" }).click();
   await expect(page.getByRole("button", { name: "Rigenera il piano…" })).toBeVisible(); // the file is still broken
+  await expect(page.getByText(/il piano è ancora quello di prima/)).toHaveCount(0);
 });

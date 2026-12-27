@@ -22,7 +22,7 @@ interface ScreenProps {
   project: ProjectState;
   onOpenEditor: () => void;
   onSettings: () => void;
-  /** A new plan is being made. */
+  /** The analysis is running, with or without a new plan after it. */
   onStarted: () => void;
 }
 
@@ -56,10 +56,14 @@ export function ReportScreen({ project, onOpenEditor, onSettings, onStarted }: S
     );
   }
   return <ReportView projectId={projectId} report={report} onOpenEditor={onOpenEditor}
-    retry={project.analysis.problems.length > 0 ? <RetryAnalysis project={project} ai={report.ai} onSettings={onSettings} onStarted={onStarted} /> : null} />;
+    retry={project.analysis.problems.length > 0 || completedAlone(project)
+      ? <RetryAnalysis project={project} ai={report.ai} onSettings={onSettings} onStarted={onStarted} /> : null} />;
 }
 
-/** The preview that started by itself shows the plan about to be replaced: it is stopped, or it would hold the only job. */
+/** The last job completed the analysis and left the plan as it was: the plan does not know the new results. */
+const completedAlone = (project: ProjectState): boolean => project.job?.type === "analysis" && project.job.state === "done";
+
+/** The preview that started by itself holds the only job: it is stopped (it can be made again from the editor). */
 async function stopPreview(projectId: string): Promise<void> {
   let { job } = await api.status(projectId);
   if (job?.type !== "preview" || !isRunning(job)) return;
@@ -70,28 +74,33 @@ async function stopPreview(projectId: string): Promise<void> {
   }
 }
 
-/** The way out of the problems a new run may solve: a new plan, or the settings first. */
+/** The way out of the problems a new run may solve: the missing part of the analysis, a new plan, or the settings first. */
 export function RetryAnalysis({ project, ai, onSettings, onStarted }: { project: ProjectState; ai: AnalysisReport["ai"]; onSettings: () => void; onStarted: () => void }) {
   const { t } = useI18n();
   const [error, setError] = useState<unknown>(null);
   const [working, setWorking] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [choice, setChoice] = useState<string | null>(null);
+  const [aiOff, setAiOff] = useState(false);
+  const troubled = project.analysis.problems.length > 0;
   // After an analysis with the AI, "automatic" must not fall back without it: the answers in the cache would be ignored.
   const withAi = ai.coverage !== null && project.settings.ai !== false ? true : undefined;
 
-  const start = async (useAi: boolean | undefined) => {
+  const start = async (type: "plan" | "analysis", useAi: boolean | undefined) => {
     setWorking(true);
     setError(null);
     setConfirming(false);
     setChoice(null);
+    setAiOff(false);
     try {
       await stopPreview(project.id);
-      await api.startPlan(project.id, useAi);
+      await api.startAnalysis(project.id, type, useAi);
       onStarted();
     } catch (failure) {
-      if (failure instanceof ApiFailure && failure.code === "ai_unavailable") setChoice(String(failure.details.reason ?? ""));
-      else setError(failure);
+      if (!(failure instanceof ApiFailure) || failure.code !== "ai_unavailable") setError(failure);
+      // Going on without the AI would take its answers out of the report: only a new plan offers it.
+      else if (type === "analysis") setAiOff(true);
+      else setChoice(String(failure.details.reason ?? ""));
     } finally {
       setWorking(false);
     }
@@ -99,21 +108,24 @@ export function RetryAnalysis({ project, ai, onSettings, onStarted }: { project:
 
   return (
     <>
-      <div className="notice notice--warn">
-        <AlertIcon />
+      <div className={`notice notice--${troubled ? "warn" : "info"}`}>
+        {troubled ? <AlertIcon /> : null}
         <div>
-          <p>{t("report.retry.body")}</p>
-          {lastRunGotNothing(ai) ? <p><strong>{t("report.retry.nothingNew")}</strong></p> : null}
+          {completedAlone(project) ? <p>{t("report.retry.completed")}</p> : null}
+          {troubled ? <p>{t("report.retry.body")}</p> : null}
+          {troubled && lastRunGotNothing(ai) ? <p><strong>{t("report.retry.nothingNew")}</strong></p> : null}
           <div className="actions actions--tight">
+            {troubled ? <button type="button" className="btn btn--primary" disabled={working || project.busy} onClick={() => void start("analysis", withAi)}>{t("report.retry.complete")}</button> : null}
             <button type="button" className="btn" disabled={working || project.busy} onClick={() => setConfirming(true)}>{t("regenerate.button")}</button>
             <button type="button" className="btn" onClick={onSettings}>{t("top.settings")}</button>
           </div>
         </div>
       </div>
       <ErrorNotice error={error} />
+      {aiOff ? <p className="notice notice--warn" role="alert">{t("report.retry.aiOff")}</p> : null}
       {working ? <p className="loading" role="status">{t("progress.starting")}</p> : null}
-      {confirming ? <RegenerateDialog edited={project.plan.edited} working={working} onConfirm={() => void start(withAi)} onCancel={() => setConfirming(false)} /> : null}
-      {choice !== null ? <AiChoiceDialog reason={choice} onWait={() => void start(withAi)} onWithout={() => void start(false)} /> : null}
+      {confirming ? <RegenerateDialog edited={project.plan.edited} working={working} onConfirm={() => void start("plan", withAi)} onCancel={() => setConfirming(false)} /> : null}
+      {choice !== null ? <AiChoiceDialog reason={choice} onWait={() => void start("plan", withAi)} onWithout={() => void start("plan", false)} /> : null}
     </>
   );
 }

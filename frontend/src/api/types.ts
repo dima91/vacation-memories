@@ -97,7 +97,7 @@ export interface ExportEntry {
   partial: boolean;
 }
 
-export type JobType = "plan" | "preview" | "export";
+export type JobType = "plan" | "analysis" | "preview" | "export";
 export type JobState = "running" | "stopping" | "done" | "failed" | "interrupted";
 
 export interface ExitInfo {

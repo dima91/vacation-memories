@@ -101,6 +101,14 @@ class TestModes:
         assert not (work / "edit_plan.json").exists()
         assert not list(work.glob("*.mp4"))
 
+    def test_analyze_only_leaves_an_existing_plan_alone(self, few, work):
+        assert run(few, work, "--no-ai", "--dry-run", "--duration", "15") == exit_codes.OK
+        plan, analyzed = (work / "edit_plan.json").read_bytes(), (work / "candidates.json").read_bytes()
+        assert run(few, work, "--no-ai", "--analyze-only", "--duration", "15") == exit_codes.OK
+        assert (work / "edit_plan.json").read_bytes() == plan
+        assert (work / "candidates.json").read_bytes() != analyzed
+        assert not (work / "plan_history").exists()
+
     def test_dry_run_plans_from_the_cache_without_analyzing_again_and_does_not_render(self, few, work, capsys,
                                                                                     monkeypatch):
         assert run(few, work, "--no-ai", "--analyze-only") == exit_codes.OK

@@ -155,7 +155,7 @@ export function SettingsForm({ project, mode, onSaved, onStarted, onBack, ai, tr
     setConfirming(false);
     try {
       if (withAi === undefined && !(await save())) return;
-      await api.startPlan(project.id, withAi);
+      await api.startAnalysis(project.id, "plan", withAi);
       onStarted();
     } catch (failure) {
       if (failure instanceof ApiFailure && failure.code === "ai_unavailable") setChoice(String(failure.details.reason ?? ""));

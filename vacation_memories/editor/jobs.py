@@ -26,8 +26,8 @@ from vacation_memories.editor.errors import ApiError, conflict
 
 logger = logging.getLogger(__name__)
 
-PLAN, PREVIEW, EXPORT = "plan", "preview", "export"
-JOB_TYPES = (PLAN, PREVIEW, EXPORT)
+PLAN, ANALYSIS, PREVIEW, EXPORT = "plan", "analysis", "preview", "export"
+JOB_TYPES = (PLAN, ANALYSIS, PREVIEW, EXPORT)
 JOB_FILE = "job.json"
 OUTPUT_FILE = "job_output.log"
 GRACE_SECONDS = 4.0  # the server must stop within 5 s of SIGTERM (section 4)
@@ -250,9 +250,10 @@ def _common(input_dir: Path, workdir: Path, settings: dict) -> list[str]:
     return arguments
 
 
-def plan_arguments(input_dir: Path, workdir: Path, settings: dict, *, ai: bool) -> list[str]:
-    """Analysis and plan: `--dry-run` with the project's options."""
-    arguments = ["--dry-run", *_common(input_dir, workdir, settings), "--duration", str(settings["duration"]),
+def analysis_arguments(input_dir: Path, workdir: Path, settings: dict, *, ai: bool, plan: bool) -> list[str]:
+    """The analysis with the project's options, followed by a new plan or leaving the existing one alone."""
+    arguments = ["--dry-run" if plan else "--analyze-only", *_common(input_dir, workdir, settings),
+                 "--duration", str(settings["duration"]),
                  "--structure", settings["structure"], "--aspect", settings["aspect"],
                  "--resolution", settings["resolution"]]
     if settings["assume_tz"]:

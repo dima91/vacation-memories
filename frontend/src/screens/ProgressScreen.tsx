@@ -65,6 +65,7 @@ export function ProgressScreen({ projectId, onDone, onBack, onPlanReady, onRepor
   const job = (outcome ?? status)?.job ?? null;
   const progress = (outcome ?? status)?.progress ?? null;
   const running = job?.state === "running" || job?.state === "stopping";
+  const analysis = job?.type === "plan" || job?.type === "analysis";
 
   const stop = useCallback(() => {
     api.cancel(projectId).then(() => setStopError(null), setStopError);
@@ -102,10 +103,10 @@ export function ProgressScreen({ projectId, onDone, onBack, onPlanReady, onRepor
         <section className="progress">
           {job.state === "done" ? (
             <>
-              <p className="notice notice--ok" role="status">{t("progress.done")}</p>
+              <p className="notice notice--ok" role="status">{t(job.type === "analysis" ? "progress.doneAnalysis" : "progress.done")}</p>
               <div className="actions">
-                {onReport && job.type === "plan" ? <button type="button" className="btn btn--primary" onClick={onReport}>{t("progress.report")}</button> : null}
-                <button type="button" className={onReport && job.type === "plan" ? "btn" : "btn btn--primary"} onClick={onDone}>{t("progress.open")}</button>
+                {onReport && analysis ? <button type="button" className="btn btn--primary" onClick={onReport}>{t("progress.report")}</button> : null}
+                <button type="button" className={onReport && analysis ? "btn" : "btn btn--primary"} onClick={onDone}>{t("progress.open")}</button>
               </div>
             </>
           ) : (

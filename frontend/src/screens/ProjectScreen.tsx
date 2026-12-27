@@ -5,7 +5,7 @@ import { api } from "../api/client";
 import type { ProjectState } from "../api/types";
 import { ErrorNotice, Spinner } from "../components/ui";
 import { useI18n } from "../i18n";
-import { autoPreviewDue } from "../lib/render";
+import { autoPreviewDue, isRunning } from "../lib/render";
 import { EditorScreen } from "./EditorScreen";
 import { ProgressScreen } from "./ProgressScreen";
 import { ReportScreen } from "./ReportScreen";
@@ -14,7 +14,7 @@ import { SettingsScreen } from "./SettingsScreen";
 export type ProjectView = "editor" | "settings" | "progress" | "report";
 
 export function chooseView(project: ProjectState): ProjectView {
-  if (project.job && (project.job.state === "running" || project.job.state === "stopping") && project.job.type === "plan") return "progress";
+  if (isRunning(project.job) && (project.job?.type === "plan" || project.job?.type === "analysis")) return "progress";
   return project.plan.present ? "editor" : "settings";
 }
 

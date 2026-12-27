@@ -1009,17 +1009,31 @@ test("the report button warns, with the reasons, only when a new run may solve s
   assert.equal(all(warned, (node) => node.tag === "svg").length, 2, "an icon, not only the colour");
 });
 
-test("the report offers a new plan and the settings, and says when the last run got nothing", () => {
+test("the report offers to complete the analysis, a new plan and the settings, and says when the last run got nothing", () => {
   const troubled = troubledReport();
   const box = (ai: typeof troubled.ai) => render(<ReportView projectId="p" report={troubled} onOpenEditor={noop}
     retry={<RetryAnalysis project={troubledProject()} ai={ai} onSettings={noop} onStarted={noop} />} />);
   const html = box(troubled.ai);
   const root = auditHtml(html, "report with the retry");
+  assert.equal(all(root, (node) => node.tag === "button" && accessibleName(node, root) === "Completa l'analisi").length, 1);
   assert.equal(all(root, (node) => node.tag === "button" && accessibleName(node, root) === "Rigenera il piano…").length, 1);
   assert.equal(all(root, (node) => node.tag === "button" && accessibleName(node, root) === "Impostazioni").length, 1);
   assert.doesNotMatch(html, /Rigenerare il piano\?/, "the confirmation appears on the click");
   assert.doesNotMatch(html, /nessuna risposta nuova/);
+  assert.doesNotMatch(html, /il piano è ancora quello di prima/);
   assert.match(box({ ...troubled.ai, coverage: { ...troubled.ai.coverage, from_cache: 4 } }), /nessuna risposta nuova/);
+});
+
+test("after an analysis completed on its own the report says the plan is the old one, even with no problems left", () => {
+  const completed = (project: ProjectState): ProjectState => {
+    project.job = { id: "j", type: "analysis", name: null, state: "done", started_at: "now", finished_at: "now", exit: null, plan_revision: null };
+    return project;
+  };
+  const box = (project: ProjectState) => auditHtml(render(<RetryAnalysis project={project} ai={troubledReport().ai} onSettings={noop} onStarted={noop} />), "completed analysis");
+  const names = (root: HtmlNode) => all(root, (node) => node.tag === "button").map((node) => accessibleName(node, root));
+  assert.deepEqual(names(box(completed(clone(projectPlanned)))), ["Rigenera il piano…", "Impostazioni"], "nothing left to complete");
+  assert.deepEqual(names(box(completed(troubledProject()))), ["Completa l'analisi", "Rigenera il piano…", "Impostazioni"]);
+  assert.match(render(<RetryAnalysis project={completed(clone(projectPlanned))} ai={troubledReport().ai} onSettings={noop} onStarted={noop} />), /il piano è ancora quello di prima/);
 });
 
 test("the settings have the time for one frame, empty when the configuration decides", () => {
