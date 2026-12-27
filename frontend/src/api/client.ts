@@ -84,7 +84,7 @@ export const urls = {
     `/api${project(id)}/thumb/${media}${seconds === undefined ? "" : `?t=${seconds}`}`,
   /** `version` is what the clip shows and plays: the browser keeps the data of a video it has under the same address. */
   clip: (id: string, element: string, version?: string) => `/api${project(id)}/clip/${element}${version === undefined ? "" : `?v=${encodeURIComponent(version)}`}`,
-  candidateClip: (id: string, clip: string) => `/api${project(id)}/candidate/${clip}`,
+  stretch: (id: string, media: string, start: number, end: number) => `/api${project(id)}/stretch/${media}?start=${start}&end=${end}`,
   source: (id: string, media: string) => `/api${project(id)}/source/${media}`,
   /** `version` is the file's modification time: a preview made again keeps its name, and the browser would mix the old bytes with the new. */
   video: (id: string, name: string, version?: string | null) =>

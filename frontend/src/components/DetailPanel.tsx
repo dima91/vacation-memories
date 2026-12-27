@@ -355,8 +355,8 @@ function CandidateDetail({ props, item }: { props: DetailProps; item: CatalogIte
   return (
     <>
       <Head kind={t(isMoment ? "detail.kind.moment" : "detail.kind.photo")} title={fileName(item.source)} subtitle={candidateStatusText(i18n, item)} />
-      {isMoment && item.clip ? (
-        <Player src={urls.candidateClip(props.projectId, item.clip)} poster={urls.thumb(props.projectId, item.media, item.thumb_time)}
+      {item.start !== undefined && item.end !== undefined ? (
+        <Player src={urls.stretch(props.projectId, item.media, item.start, item.end)} poster={urls.thumb(props.projectId, item.media, item.thumb_time)}
           time={0} seekVersion={0} offset={0} label={t("detail.preview")} playerRef={props.playerRef} onTime={ignoreTime} />
       ) : <img className="detail__image" alt="" src={urls.thumb(props.projectId, item.media)} />}
       <Scores score={item.score} />

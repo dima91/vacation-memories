@@ -271,6 +271,13 @@ test("a candidate offers to add it or hide it, a hidden one to restore it", () =
   assert.ok(names(hidden.id).includes("Ripristina") && !names(hidden.id).includes("Aggiungi alla timeline"));
 });
 
+test("a moment outside the timeline is played from its range of the video", () => {
+  const moment = catalog.videos[1]!.moments[0]!;
+  const root = parseHtml(render(detail({ kind: "candidate", id: moment.id })));
+  const player = all(root, (node) => node.tag === "video")[0];
+  assert.equal(player?.attrs.src, `/api/projects/${projectPlanned.id}/stretch/${moment.media}?start=0&end=4`);
+});
+
 test("the video panel can add all the moments that are not used and a new moment, and lists no deleted one", () => {
   const html = render(detail({ kind: "video", media: catalog.videos[1]!.media }));
   auditHtml(html, "detail video");

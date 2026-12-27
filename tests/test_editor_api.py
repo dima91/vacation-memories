@@ -399,24 +399,38 @@ class TestMedia:
         assert editor.client.get(f"/api/projects/{trip}/clip/{'0' * 16}")[0] == 404
         assert editor.client.get(f"/api/projects/{trip}/clip/IMG_0001")[0] == 404
 
-    def test_a_candidate_moment_has_a_preview_whether_or_not_it_is_in_the_plan(self, editor, trip):
+    def test_any_range_of_a_video_has_a_preview(self, editor, trip):
         _, _, catalog = editor.client.get(f"/api/projects/{trip}/catalog")
-        moments = [moment for video in catalog["videos"] for moment in video["moments"]]
-        by_status = {}
-        for moment in moments:
-            by_status.setdefault(moment["status"], moment)
-        assert by_status, "the trip needs moments"
-        for moment in by_status.values():  # one of each status the analysis gave them, in the plan or not
-            status, headers, data = editor.client.get(f"/api/projects/{trip}/candidate/{moment['clip']}")
-            assert status == 200 and headers["content-type"] == "video/mp4" and data[4:8] == b"ftyp"
-            assert headers["accept-ranges"] == "bytes"
+        video = catalog["videos"][0]
+        url = f"/api/projects/{trip}/stretch/{video['media']}"
+        status, headers, data = editor.client.get(f"{url}?start=0&end=2")
+        assert status == 200 and headers["content-type"] == "video/mp4" and data[4:8] == b"ftyp"
+        assert headers["accept-ranges"] == "bytes"
+        # The segments of the analysis end with the last decoded frame, which may be a little past the declared duration.
+        assert editor.client.get(f"{url}?start=3&end={video['duration'] + 0.1}")[0] == 200
 
-    def test_the_preview_of_a_photo_candidate_or_of_an_unknown_one_is_a_404(self, editor, trip):
+    @pytest.mark.parametrize("query", [
+        "", "start=0", "end=2", "start=soon&end=2", "start=nan&end=2", "start=0&end=nan", "start=2&end=2",
+        "start=3&end=2", "start=-1&end=2", "start=0&end=7", "start=0&end=inf",
+    ])
+    def test_a_range_that_is_not_inside_the_video_is_refused(self, editor, trip, query):
         _, _, catalog = editor.client.get(f"/api/projects/{trip}/catalog")
-        photo = catalog["photos"][0]
-        assert editor.client.get(f"/api/projects/{trip}/candidate/{photo['clip']}")[0] == 404
-        assert editor.client.get(f"/api/projects/{trip}/candidate/{'0' * 16}")[0] == 404
-        assert editor.client.get(f"/api/projects/{trip}/candidate/{photo['id']}")[0] == 404
+        status, _, body = editor.client.get(f"/api/projects/{trip}/stretch/{catalog['videos'][0]['media']}?{query}")
+        assert status == 400 and body["error"]["code"] == "invalid_time"
+
+    def test_the_preview_of_a_range_of_a_photo_or_of_an_unknown_file_is_a_404(self, editor, trip):
+        _, _, catalog = editor.client.get(f"/api/projects/{trip}/catalog")
+        for media in (catalog["photos"][0]["media"], "0" * 16, "IMG_0001.jpg"):
+            assert editor.client.get(f"/api/projects/{trip}/stretch/{media}?start=0&end=2")[0] == 404
+
+    def test_the_previews_of_two_ranges_of_a_video_stay_cached_together(self, editor, trip, world):
+        _, _, catalog = editor.client.get(f"/api/projects/{trip}/catalog")
+        url = f"/api/projects/{trip}/stretch/{catalog['videos'][0]['media']}"
+        folder = world[1] / "projects" / trip / "ui" / "clips"
+        before = set(folder.glob("*.mp4"))
+        assert editor.client.get(f"{url}?start=1&end=3")[0] == 200
+        assert editor.client.get(f"{url}?start=2&end=4")[0] == 200
+        assert len(set(folder.glob("*.mp4")) - before) == 2
 
     def test_a_whole_video_has_a_preview(self, editor, trip):
         _, _, catalog = editor.client.get(f"/api/projects/{trip}/catalog")
