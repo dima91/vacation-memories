@@ -17,6 +17,10 @@ class OllamaError(Exception):
     """The request failed: unreachable, timed out, error status or malformed answer."""
 
 
+class OllamaTimeout(OllamaError):
+    """No answer within the time of one request."""
+
+
 class OllamaAborted(OllamaError):
     """The job is stopping: the request was cut off, and no new one is sent."""
 
@@ -78,7 +82,7 @@ class OllamaClient:
             response = connection.getresponse()
             data = response.read()
         except (TimeoutError, socket.timeout):
-            raise OllamaError(f"the request timed out after {self.timeout:g} s") from None
+            raise OllamaTimeout(f"the request timed out after {self.timeout:g} s") from None
         except (OSError, http.client.HTTPException) as error:  # refused, reset, cut off by `abort`
             if self.aborted:
                 raise OllamaAborted("the job is stopping") from None
