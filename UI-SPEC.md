@@ -150,7 +150,7 @@ All under `/api`, JSON. `{p}` is the project id.
 | GET | `/projects/{p}/waveform/{track}` | Peaks of the waveform of a music track (`ui/waveforms/`, cache) |
 | GET | `/projects/{p}/sound/{media}` | Peaks of the sound of a whole video, 10 per second up to 12000, on the video's own time (`ui/waveforms/`, cache); 404 for a photo, 422 `no_sound` for a video without an audio stream |
 | GET | `/projects/{p}/clip/{element}` | Low-resolution preview of one element (`ui/clips/`, cache), with `Range`; a clip with `audio` plays its stretch with its volume and fades, without music and without the video's transitions |
-| GET | `/projects/{p}/candidate/{clip}` | Low-resolution preview of a moment of the analysis, in the plan or not (`clip` is the `clip` of its catalog item; `ui/clips/`, cache), with `Range`; 404 for a photo |
+| GET | `/projects/{p}/stretch/{media}?start=&end=` | Low-resolution preview of any range of a video, in the plan or not, in seconds of the video (`ui/clips/`, cache), with `Range`; `end` may pass the declared duration by 0.5 s; 400 `invalid_time` for a bad range, 404 for a photo |
 | GET | `/projects/{p}/source/{media}` | Low-resolution preview of a whole video of the folder (`ui/clips/`, cache, made on first use), with `Range`; 404 for a photo |
 | POST | `/projects/{p}/jobs` | Starts a job (`plan`, `preview`, `export` with the file name); returns its id; 409 if a job is running |
 | GET | `/projects/{p}/status` | `status.json`, job type, exit code at the end |
@@ -222,11 +222,12 @@ Fonts: Bricolage Grotesque (titles), IBM Plex Sans (text), IBM Plex Mono (number
 - Added to the timeline by dragging the thumbnail, or from the Detail panel with "Add to timeline". "Add all" per group.
 
 **Videos**
-- Collapsible rows. Every video shows a bar with the **moments** found (its candidates).
-- **Click on a free point** of the bar: adds a moment (~6 s, `origin: user`).
-- **Dragging the edges** of a moment changes its start and end (limits: inside the video, without overlapping the neighboring moments, at least 1 s; also with the arrow keys).
-- A moment is dragged onto the timeline; a whole video is dragged to add all its moments not yet used.
-- **Deleting** a moment also removes it from the timeline (it goes into `excluded`, so the planner never chooses it again). A deleted moment is **not listed any more**, not even dimmed: there is no "Restore deleted moments" (only Undo, right after). Hidden **photos** keep their "Hidden" group and "Restore".
+- Collapsible rows. Every video shows a bar with its **moments** (what passed the analysis, dashed), the **clips** (what is in the timeline, solid, inside its moment) and the discarded parts (grey, outside the clips). Boxes never overlap and have their real width; on a long video the bar scrolls (at least 4 px per second). Rules in D18.
+- **Click on a dashed or grey part**: selects it and shows its preview. On a dashed part the clicked point is remembered, and "Add here" adds about 6 s around it; a grey part is added whole.
+- **Click on an empty point** of the bar (deleted, or where the analysis found nothing): adds a clip (~6 s, `origin: user`).
+- **Dragging the edges** of a clip changes its start and end (limits: inside the video, without overlapping the neighboring clips, at least 1 s; also with the arrow keys).
+- A dashed moment is dragged onto the timeline (about 6 s, on its best segment), a grey part whole; a whole video is dragged, or "Add the moments" clicked, to add about 6 s for every moment without a clip.
+- **Deleting** a moment removes it whole, its clip and its dashed part, and nothing of its neighbours (its range goes into `excluded`, so the planner never chooses it again); "Remove from the timeline" only takes the clip out. A deleted moment is **not listed any more**, not even dimmed: there is no "Restore deleted moments" (only Undo, right after). Hidden **photos** keep their "Hidden" group and "Restore".
 
 **Transitions** (library)
 - From colour, To colour; default durations from the single configuration (today 1 s and 3 s), plus Dip through a colour (D1, D16). The colour is chosen in a searchable list of FFmpeg's colours in the same tab, black by default, and applies to every transition added afterwards; the Detail panel of a transition changes the colour of that one (D17).
@@ -244,7 +245,7 @@ Fonts: Bricolage Grotesque (titles), IBM Plex Sans (text), IBM Plex Mono (number
 - Duration of a **photo**: two handles (visible only with the photo selected), 1–30 s, step 0.1 s; arrows ±0.1 s (Shift ±1 s); alternatively the "Duration" slider in the Detail panel.
 - Duration of a **video moment**: not changed here, it follows from the trim of the moment (Videos panel or Detail).
 - Empty: message "The timeline is empty. Drag photos and moments here from the Media panel."
-- **Joining moments**: two consecutive clips that are moments of the **same video** whose edges touch (`end` of the first = `start` of the second, within 1 ms) can be joined into one clip: the "Merge with the next" button of the Detail panel, or the **marker on the seam**, a small button in a strip under the clips (it never covers a clip) and, for the same two moments, on the **bar of the video** in the Videos tab, in a strip under the bar (it never covers a handle). The result keeps the id and the start of the first and takes the end of the second; it is `origin: user` if either was. What sat on the seam goes (the `fade_out` of the first, the `fade_in` and the incoming `dissolve` of the second) with a notice and Undo; the other transitions stay, those of the second shifted by the length of the first. The two moments it came from are **deleted for good**: their stretch goes into `excluded` (so they are not listed, not dimmed, not restorable, and the planner never picks them again), and the video shows one moment. Removing the joined clip from the timeline does not bring the halves back. It is one step of the history. Nothing is joined that is not touching, not in the same video, not a video, or not the next clip.
+- **Joining moments**: two consecutive clips that are moments of the **same video** whose edges touch (`end` of the first = `start` of the second, within 1 ms) can be joined into one clip: the "Merge with the next" button of the Detail panel, or the **marker on the seam**, a small button in a strip under the clips (it never covers a clip) and, for the same two moments, on the **bar of the video** in the Videos tab, in a strip under the bar (it never covers a handle). The result keeps the id and the start of the first and takes the end of the second; it is `origin: user` if either was. What sat on the seam goes (the `fade_out` of the first, the `fade_in` and the incoming `dissolve` of the second) with a notice and Undo; the other transitions stay, those of the second shifted by the length of the first. Nothing goes into `excluded`: the bar shows one clip in one moment, and removing the joined clip leaves what the analysis found there, ready to be added again (D18). It is one step of the history. Nothing is joined that is not touching, not in the same video, not a video, or not the next clip.
 - **Cutting a moment**: the scissors button of the timeline toolbar (`aria-pressed`) turns on the cut mode, which stays on for several cuts until the button is clicked again or Esc is pressed. In the mode the pointer is a crosshair over the video clips and a guide line follows it; a click on a video clip cuts it there instead of selecting it, and clips are not dragged. The time is on the grid of a tenth of a second and each half must last at least the server's minimum moment length (no guide closer to an edge); photos cannot be cut. The first half keeps the id, the second is a new `user-<n>` moment right after it, both `origin: user`; the length of the video does not change and nothing goes into `excluded`. The `fade_in` and the dips stay with the half that holds them, the `fade_out` goes to the second one; the stretch of sound is cut to each half, with no fade at the cut (the first's `fade_out` and the second's `fade_in` are 0) and a piece under the minimum is dropped with a notice. It is one step of the history, and the second half is selected. There is no keyboard way to cut.
 
 **Transitions as overlays on the clip** (in the upper band of the clip)
@@ -279,13 +280,15 @@ Fonts: Bricolage Grotesque (titles), IBM Plex Sans (text), IBM Plex Mono (number
 
 It changes with the type of the selected element: photo, video, moment, the sound of a clip, music part, track, transition (from the library or on the timeline), whole timeline. It shows: preview, scores (interest = `final`, narrative, technical), information, specific controls and actions (sections 11 and 12), with a help text explaining the effect.
 
+**Moment** (a dashed or grey part of a video bar, D18): preview of the whole part; scores, date, description, type and category of its best segment; its state (partly in the timeline, available, or why it was discarded); "Add here" (a grey part: "Add to timeline") and "Delete moment". The detail of a video lists the moments of its bar.
+
 **Sound of a clip**: the preview of the clip, the waveform of its stretch of the video, start and end of what is heard (from the start of the clip) and the origin; "Volume" (0–150%, steps of 10%), "Fade-in" and "Fade-out" (0.1 s; each as far as the other leaves), and "Turn sound off". On a silent clip, "Turn sound on" makes the whole clip heard at 100%. A video without an audio stream only says so.
 
 **Whole timeline** (no selection): current duration against the requested one (`mm:ss of 5:00`, computed by `plan_rules`, D2), number of photos and moments, transitions, music, format; job progress; "Full preview" and "Export video".
 
 **Preview.** In the mockup it is simulated. In the real editor:
 - single clip: low-resolution preview generated by the server (`/clip/{element}`, in `ui/clips/`, cached), played with the browser's video element;
-- **a moment outside the timeline and a whole video** are played in the same way (`/candidate/{clip}` and `/source/{media}`, same cache and same player), so every selection of a video shows a preview. They are not on the timeline: playing them does not move the playhead. The first request for a long video waits for the FFmpeg run, with the player's loading state. Photos outside the timeline keep the thumbnail.
+- **a moment of a video bar and a whole video** are played in the same way (`/stretch/{media}` and `/source/{media}`, same cache and same player), so every selection of a video shows a preview. They are not on the timeline: playing them does not move the playhead. The first request for a long video waits for the FFmpeg run, with the player's loading state. Photos outside the timeline keep the thumbnail.
 - whole timeline: the Preview job (`--preview`: short side 540 px, 24 fps), started by itself after every new plan. After an edit it is marked **outdated**, with "Update preview". It is not real time, and the button says so.
 
 The playhead follows the actual playback; the mockup's playhead running without video is a simulation.
@@ -396,6 +399,14 @@ All approved as proposed, except D7 (React and TypeScript instead of Preact + ht
 - **Trust boundary.** The value goes into a filter graph, so the loader accepts only a name (`[A-Za-z]+`) or `#RRGGBB`. The editor server also checks, on save, that a name is in FFmpeg's list (without case; `#RRGGBB` always passes): `invalid_plan` with the path of the field. The CLI does not have the list and leaves an unknown name to FFmpeg.
 - **The list** is read once per server start with `ffmpeg -colors`; if that fails it is Black and White, with a warning in the log.
 - **Interface.** The library names are by kind ("From colour", "To colour", "Dip through a colour"). The colour chosen in the Transitions tab applies to the transitions added with a drag, the buttons of a clip or "Apply"; a transition that moves keeps its colour; changing it in the Detail panel is one step of the history. The block on the timeline carries a band of its colour and its name in the label. Not done: a free colour picker, and coloured transitions written by the planner (it keeps black).
+
+**D18 — Moments and clips on the video bar.** Added at the user's request: the bar drew a clip with the range of the plan and the other moments with the range of the analysis, so boxes overlapped. Decided:
+- **Moments are derived by the interface** from the analysis segments and the plan; the analysis, `candidates.json` and the planner do not change.
+- Touching segments that passed the filters form one moment. With several clips in it, it splits: each part ends where its clip ends, the last takes the rest. A moment holds at most one clip.
+- **The clip wins**: it is part of a moment even over a discarded or deleted part; grey is drawn only outside clips.
+- **Score, description and thumbnail** of a moment are those of its best segment.
+- **"Delete"** removes the whole moment; "Remove from the timeline" only the clip. **Joining** two clips excludes nothing.
+- Known limits: regenerating the plan still drops a whole analysis segment that a deletion touches; the first preview of a long moment waits for FFmpeg.
 
 ## 17. Changes to SPEC.md and CLAUDE.md
 
