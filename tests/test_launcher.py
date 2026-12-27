@@ -256,6 +256,17 @@ def test_runner_cancel_terminates_running_children():
     assert process.terminated
 
 
+def test_a_second_cancel_does_not_signal_the_same_child_again():
+    runner = L.Runner(popen=FakePopen())
+    signals = []
+    process = FakeProcess([], 0)
+    process.terminate = lambda: signals.append("SIGTERM")
+    runner._children.append(process)
+    runner.cancel()
+    runner.cancel()
+    assert signals == ["SIGTERM"]
+
+
 # --- the start sequence ---
 
 
@@ -463,6 +474,102 @@ def test_shutdown_stops_only_what_was_started(layout, payload, tmp_path, media):
     started, popen = ready_launcher(layout, payload, tmp_path, media)
     started.shutdown()
     assert popen.verbs()[-1] == ("stop",)
+
+
+def is_running_check(command):
+    return command[:2] == ["docker", "ps"]
+
+
+@pytest.fixture
+def notices(monkeypatch):
+    messages = []
+    monkeypatch.setattr(L, "notify", lambda message, **kwargs: messages.append(message))
+    return messages
+
+
+def test_shutdown_says_when_it_starts_and_when_every_container_is_stopped(layout, payload, tmp_path, media, notices):
+    launcher, popen = ready_launcher(layout, payload, tmp_path, media)
+    launcher.shutdown()
+    assert popen.verbs().count(("stop",)) == 1
+    assert popen.commands[-1] == [
+        "docker", "ps", "-q", "--filter", "label=com.docker.compose.project=vacation-memories-app"]
+    assert notices == [L.CLOSING_NOTICE, L.CLOSED_NOTICE]
+
+
+def test_shutdown_without_a_stack_is_silent(layout, payload, tmp_path, notices):
+    launcher, popen = make_launcher(layout, payload, tmp_path)
+    launcher.shutdown()
+    assert popen.commands == [] and notices == []
+
+
+def test_a_container_still_running_after_the_stop_is_stopped_again(layout, payload, tmp_path, media, notices):
+    running = iter([["abc123"], []])
+    popen = FakePopen(lambda command: (0, next(running)) if is_running_check(command) else (0, []))
+    launcher, popen = ready_launcher(layout, payload, tmp_path, media, popen)
+    launcher.shutdown()
+    assert popen.verbs().count(("stop",)) == 2
+    assert notices[-1] == L.CLOSED_NOTICE
+
+
+@pytest.mark.parametrize("respond", [
+    lambda command: (0, ["abc123"]) if is_running_check(command) else (0, []),
+    lambda command: (1, ["no daemon"]) if is_running_check(command) else (0, []),
+    lambda command: (1, ["boom"]) if command[-1] == "stop" else (0, []),
+], ids=["still running", "failed check", "failed stop"])
+def test_a_stop_that_cannot_be_confirmed_is_reported(layout, payload, tmp_path, media, notices, respond):
+    launcher, popen = ready_launcher(layout, payload, tmp_path, media, FakePopen(respond))
+    launcher.shutdown()
+    assert popen.verbs().count(("stop",)) == 2
+    assert notices == [L.CLOSING_NOTICE, L.STILL_RUNNING_NOTICE]
+
+
+def test_a_close_while_the_containers_start_stops_them_after_the_start_has_ended(
+        layout, payload, tmp_path, media, notices):
+    up_started, terminated = threading.Event(), threading.Event()
+    alive_at_stop = []
+
+    class BlockedUp(FakeProcess):
+        def __init__(self):
+            super().__init__([], 1)
+            self.stdout = self._until_terminated()
+
+        def _until_terminated(self):
+            up_started.set()
+            assert terminated.wait(10)
+            threading.Event().wait(0.2)  # compose takes a moment to give up
+            yield "canceled\n"
+
+        def terminate(self):
+            terminated.set()
+
+    class BlockingPopen(FakePopen):
+        def __call__(self, command, **kwargs):
+            process = super().__call__(command, **kwargs)
+            if command[-1] == "stop":
+                alive_at_stop.append(any(thread.is_alive() for thread in launcher._threads))
+            return BlockedUp() if "--wait" in command else process
+
+    launcher, popen = make_launcher(layout, payload, tmp_path, BlockingPopen())
+    launcher.submit_setup(good_answers(tmp_path, media))
+    assert up_started.wait(10)
+    launcher.shutdown()
+    finish(launcher)
+    assert alive_at_stop == [False]
+    assert popen.verbs()[-1] == ("stop",)
+    assert notices == [L.CLOSING_NOTICE, L.CLOSED_NOTICE]
+
+
+def test_a_start_that_never_ends_does_not_block_the_close(layout, payload, tmp_path, monkeypatch, notices):
+    monkeypatch.setattr(L, "START_CANCEL_SECONDS", 0.1)
+    launcher, popen = make_launcher(layout, payload, tmp_path)
+    release = threading.Event()
+    stuck = threading.Thread(target=release.wait, daemon=True)
+    stuck.start()
+    launcher._threads.append(stuck)
+    launcher.stack_started = True
+    launcher.shutdown()
+    release.set()
+    assert popen.verbs() == [("stop",)]
 
 
 def test_a_close_during_the_start_cancels_it(layout, payload, tmp_path, media):

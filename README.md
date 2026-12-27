@@ -500,8 +500,9 @@ works.
 
 On the first start the window asks the folders (the vacations, where to write the projects and videos, the music), saves
 the answers in `~/.config/vacation-memories/`, downloads the application image from Docker Hub (a few minutes, once),
-starts the editor and shows it. Closing the window stops the containers. `--reconfigure` (or the "Change folders and
-settings" action of the menu entry) asks the folders again; `--stop` stops a running launcher and its containers;
+starts the editor and shows it. Closing the window stops the containers, even while they are still starting; the launcher
+exits only when they are all stopped, and a desktop notice says so (or that some may still be running: then run
+`--stop`). `--reconfigure` (or the "Change folders and settings" action of the menu entry) asks the folders again; `--stop` stops a running launcher and its containers;
 `--browser PATH` chooses another Chrome; the log is
 `~/.config/vacation-memories/launcher.log`. Your repository `.env` is not used by the launcher. The launcher runs the
 editor (and Ollama, in the background, with the Intel GPU if `/dev/dri` exists) and creates the volume

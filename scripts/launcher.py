@@ -57,6 +57,10 @@ PAYLOAD_FILES = (
 UP_WAIT_SECONDS = 240
 OLLAMA_NOTICE_SECONDS = 8
 HEALTH_WAIT_SECONDS = 30
+START_CANCEL_SECONDS = 20
+CLOSING_NOTICE = "Closing: stopping the containers."
+CLOSED_NOTICE = "Closed: all the containers are stopped."
+STILL_RUNNING_NOTICE = "Some containers may still be running. Run the launcher with --stop."
 MAX_BODY_BYTES = 8192
 MAX_LOG_LINES = 12
 MAX_LINE_CHARS = 300
@@ -388,8 +392,8 @@ class Runner:
                     self._children.remove(process)
 
     def cancel(self) -> None:
-        with self._lock:
-            children = list(self._children)
+        with self._lock:  # one signal per child: compose gives up at once, leaving work half done, after a few
+            children, self._children = self._children, []
         for process in children:
             with contextlib.suppress(OSError):
                 process.terminate()
@@ -679,13 +683,43 @@ class Launcher:
     # closing
 
     def shutdown(self) -> None:
+        """Return only when the containers are stopped, or after a second failed attempt to stop them."""
         self._stopping.set()
-        self.runner.cancel()
         if self.stack_started:
-            compose = Compose(self.runner, self.layout, compose_files(self.answers))
-            code, lines = compose.run("stop")
-            if code != 0:
-                log.warning("docker compose stop failed: %s", " | ".join(lines[-3:]))
+            notify(CLOSING_NOTICE)
+        self._cancel_start()
+        if not self.stack_started:
+            return
+        if self._stop_stack() or self._stop_stack():
+            log.info("all the containers are stopped")
+            notify(CLOSED_NOTICE)
+        else:
+            log.warning(STILL_RUNNING_NOTICE)
+            notify(STILL_RUNNING_NOTICE)
+
+    def _cancel_start(self) -> None:
+        """Wait for the start to end, so that no container starts after the stop."""
+        deadline = self._clock() + START_CANCEL_SECONDS
+        for thread in self._threads:
+            while thread.is_alive():
+                if self._clock() >= deadline:
+                    log.warning("the start did not end in time")
+                    return
+                self.runner.cancel()  # again at every turn: the start may have just launched another command
+                thread.join(0.5)
+
+    def _stop_stack(self) -> bool:
+        code, lines = Compose(self.runner, self.layout, compose_files(self.answers)).run("stop")
+        if code != 0:
+            log.warning("docker compose stop failed: %s", " | ".join(lines[-3:]))
+            return False
+        # Not `compose ps`: the runner merges stderr, and a compose warning would look like a container.
+        code, lines = self.runner.run(
+            ["docker", "ps", "-q", "--filter", f"label=com.docker.compose.project={PROJECT_NAME}"])
+        if code != 0 or lines:
+            log.warning("containers still running, or not checked: %s", " | ".join(lines[-3:]))
+            return False
+        return True
 
 
 # --- the folder browser of the setup page ---
