@@ -190,7 +190,8 @@ input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--accent);
 .thumb__similar { left: 6px; bottom: 6px; }
 .thumb__used { position: absolute; right: 6px; bottom: 6px; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--accent); color: var(--onaccent); }
 
-.videos { display: grid; gap: 4px; }
+/* The column may be narrower than a long bar: the bar scrolls, not the tab. */
+.videos { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
 .video { border-bottom: 1px solid var(--line); padding-bottom: 8px; }
 .video__row { display: flex; align-items: center; gap: 8px; }
 .video__toggle { display: grid; place-items: center; width: var(--target); height: var(--target); background: none; border: 0; cursor: pointer; }
