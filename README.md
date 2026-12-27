@@ -390,8 +390,10 @@ other web page open in your browser can use it.
   "Nascondi" or "Elimina".
 - **Problems of the analysis.** When something failed that a new run may solve (a file that could not be read, an AI frame
   that timed out or was left out of the time budget), the report button of the top bar shows a warning, and its tooltip
-  says what and how many. The report explains each problem and what to do, and "Rigenera il piano…" there tries again what
-  failed: the answers of the AI already obtained stay in the cache. If the model does not answer in time, first raise
+  says what and how many. The report explains each problem and what to do, and offers two ways out. "Completa l'analisi"
+  tries again only what is missing and leaves the plan as it is; "Rigenera il piano…" does the same and then makes a new
+  plan. The answers of the AI already obtained stay in the cache, and the frames that failed before are tried last, so a
+  few of them do not keep the others waiting. If the model does not answer in time, first raise
   "Tempo massimo per fotogramma" in the advanced settings. A file that is really damaged keeps the warning on until it is
   replaced or taken out of the folder.
 - **Editing the transitions.** A transition of the library (Transizioni tab: "Da colore", "A colore",
@@ -992,8 +994,8 @@ still an error.
 
 The application tolerates this. A request is retried once, a frame without an answer keeps only its
 non-semantic scores, and after 3 frames in a row without an answer the AI analysis stops, leaving the
-remaining frames without a semantic score. It is a problem of the GPU driver stack, not of the application,
-but it can make the AI phase slow or incomplete.
+remaining frames without a semantic score. The next run starts from the frames that failed least. It is a problem of
+the GPU driver stack, not of the application, but it can make the AI phase slow or incomplete.
 
 #### What to do
 
