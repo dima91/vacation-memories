@@ -323,6 +323,13 @@ export const it = {
   "ai.choice.wait": "Aspetta e riprova",
   "ai.choice.without": "Analizza senza IA",
 
+  // --- leaving the application (the launcher only) ---
+  "quit.button": "Esci",
+  "quit.title": "Chiudere Vacation Memories?",
+  "quit.body": "I container vengono fermati. Un'analisi o un'esportazione in corso viene interrotta.",
+  "quit.confirm": "Esci",
+  "quit.cancel": "Annulla",
+
   // --- top bar and layout ---
   "top.project": "Cartella del progetto",
   "top.change": "Cambia cartella",
