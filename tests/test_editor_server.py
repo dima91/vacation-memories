@@ -1,7 +1,11 @@
 """The editor's HTTP server: the checks of every request, `Range`, static files. Synthetic media only."""
 
+import http.client
+import json
+import socket
+
 import pytest
-from editor_fakes import HOST, RunningEditor, editor_settings, make_media
+from editor_fakes import HOST, JSON_HEADERS, RunningEditor, editor_settings, make_media
 
 from vacation_memories.editor.server import EditorApp, parse_range, plan_error_field
 
@@ -95,6 +99,67 @@ class TestRequestsFromTheEditorsOwnPageOnly:
             status, _, _ = running.client.request("POST", "/api/projects", {"folder": "trip"},
                                                   {"Host": "127.0.0.1:9000", "Origin": "http://127.0.0.1:9000"})
             assert status in (200, 201)
+
+
+def raw_request(method, path, body, **headers) -> bytes:
+    lines = [f"{method} {path} HTTP/1.1", *(f"{key.replace('_', '-')}: {value}" for key, value in headers.items())]
+    return "\r\n".join([*lines, "", ""]).encode() + body
+
+
+class TestARequestHiddenInTheBodyOfAnother:
+    """The body that no handler read must never be taken for the next request of the connection."""
+
+    OWN = {"Host": HOST, "Origin": f"http://{HOST}", "Content_Type": "application/json"}
+
+    def hidden(self) -> bytes:
+        body = b'{"folder": "empty"}'
+        return raw_request("POST", "/api/projects", body, **self.OWN, Content_Length=len(body))
+
+    def answers(self, editor, sent: bytes) -> bytes:
+        """What the server sends until it closes the connection (a timeout here means that it did not)."""
+        with socket.create_connection(("127.0.0.1", editor.client.port), timeout=10) as connection:
+            connection.sendall(sent)
+            received = b""
+            while chunk := connection.recv(65536):
+                received += chunk
+        return received
+
+    def refused(self, editor, sent: bytes, status: int) -> None:
+        received = self.answers(editor, sent)
+        assert received.startswith(f"HTTP/1.1 {status} ".encode()) and received.count(b"HTTP/1.1 ") == 1
+        assert b"\r\nConnection: close\r\n" in received
+        folders = editor.client.get("/api/folders")[2]["folders"]
+        assert not any(folder["project"] for folder in folders if folder["path"] == "empty")
+        assert not list(editor.app.projects.root.glob("empty-*"))
+
+    @pytest.mark.parametrize(("method", "path", "headers", "status"), [
+        ("POST", "/api/projects", {"Origin": "http://evil.example"}, 403),
+        ("POST", "/api/projects", {"Host": "evil.example"}, 403),
+        ("POST", "/api/projects", {"Content_Type": "text/plain"}, 415),
+        ("POST", "/api/nowhere", {}, 404),
+        ("PUT", "/api/folders", {}, 405),
+        ("OPTIONS", "/api/projects", {}, 405),
+        ("GET", "/api/health", {}, 200),
+    ])
+    def test_it_is_not_served(self, editor, method, path, headers, status):
+        hidden = self.hidden()
+        self.refused(editor, raw_request(method, path, hidden, **{**self.OWN, **headers}, Content_Length=len(hidden)),
+                     status)
+
+    @pytest.mark.parametrize(("path", "status"), [("/api/nowhere", 404), ("/api/projects", 400)])
+    def test_it_is_not_served_from_a_chunked_body(self, editor, path, status):
+        self.refused(editor, raw_request("POST", path, self.hidden(), **self.OWN, Transfer_Encoding="chunked"), status)
+
+    def test_after_an_error_on_a_body_that_was_read_the_connection_goes_on(self, editor):
+        connection = http.client.HTTPConnection("127.0.0.1", editor.client.port, timeout=10)
+        try:
+            for body, status in ((b"{not json", 400), (json.dumps({"folder": "nowhere"}).encode(), 404)):
+                connection.request("POST", "/api/projects", body=body, headers=JSON_HEADERS)
+                response = connection.getresponse()
+                response.read()
+                assert response.status == status and response.getheader("Connection") is None
+        finally:
+            connection.close()
 
 
 class TestErrors:

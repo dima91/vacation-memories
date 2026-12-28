@@ -792,16 +792,24 @@ class TestRegeneration:
         assert keep_user_edits(tmp_path / "edit_plan.json") == ()
         assert not (tmp_path / HISTORY_DIR).exists()
 
-    def test_a_plan_without_user_edits_is_not_copied(self, tmp_path):
-        path = self.write(tmp_path, plain_plan())
+    @pytest.mark.parametrize("change", [
+        lambda elements: elements,
+        lambda elements: elements[::-1],
+        lambda elements: elements[:1],
+    ], ids=["as planned", "reordered", "a clip removed"])
+    def test_every_plan_is_copied_even_when_no_edit_can_be_recognized(self, tmp_path, change):
+        plan = plain_plan()
+        path = self.write(tmp_path, EditPlan(plan.output, change(plan.elements)))
         assert keep_user_edits(path) == ()
-        assert not (tmp_path / HISTORY_DIR).exists()
+        (copy_,) = (tmp_path / HISTORY_DIR).iterdir()
+        assert copy_.read_bytes() == path.read_bytes()
 
-    def test_a_schema_1_plan_is_not_copied(self, tmp_path):
+    def test_a_schema_1_plan_is_copied_as_it_is(self, tmp_path):
         path = tmp_path / "edit_plan.json"
         path.write_text(json.dumps(legacy()))
         assert keep_user_edits(path) == ()
-        assert not (tmp_path / HISTORY_DIR).exists()
+        (copy_,) = (tmp_path / HISTORY_DIR).iterdir()
+        assert json.loads(copy_.read_text()) == legacy()
 
     def test_a_plan_with_user_edits_is_copied_unchanged_and_its_exclusions_returned(self, tmp_path):
         path = self.write(tmp_path, self.edited())
@@ -820,13 +828,13 @@ class TestRegeneration:
         (copy_,) = (tmp_path / HISTORY_DIR).iterdir()
         assert copy_.read_text() == "{ hand edited, and broken"
 
-    def test_only_the_last_ten_copies_are_kept(self, tmp_path):
+    def test_only_the_last_copies_are_kept(self, tmp_path):
         path = self.write(tmp_path, self.edited())
         for minute in range(HISTORY_KEEP + 4):
             keep_user_edits(path, now=NOW.replace(minute=minute))
         names = sorted(p.name for p in (tmp_path / HISTORY_DIR).iterdir())
         assert len(names) == HISTORY_KEEP
-        assert names[0] == "edit_plan-20261114T100400000000Z.json" and names[-1].startswith("edit_plan-20261114T101300")
+        assert names[0] == "edit_plan-20261114T100400000000Z.json" and names[-1].startswith("edit_plan-20261114T103300")
 
     def test_two_copies_in_the_same_instant_do_not_overwrite_each_other(self, tmp_path):
         path = self.write(tmp_path, self.edited())

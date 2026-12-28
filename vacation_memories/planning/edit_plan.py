@@ -71,7 +71,7 @@ LEGACY_TRANSITIONS = ("cut", DISSOLVE)  # the `transition_in` types of schema 1
 LEGACY_MAX_DISSOLVE_FRACTION = 0.25  # of the shorter clip, for a dissolve of the planner
 EXCLUDED_BY_USER = "user"
 HISTORY_DIR = "plan_history"
-HISTORY_KEEP = 10
+HISTORY_KEEP = 30
 MAX_FPS = 240
 NTSC_NUMERATORS = (24000, 30000, 48000, 60000, 120000)
 NTSC_TOLERANCE = 0.005
@@ -461,7 +461,7 @@ def _replace_plan(plan: EditPlan, **changes) -> EditPlan:
 
 
 def has_user_edits(plan: EditPlan) -> bool:
-    """Whether the plan holds anything a new plan would overwrite that the planner did not write."""
+    """Whether the plan holds marks of the user. A new order or a clip taken out leaves none."""
     return bool(
         plan.excluded
         or plan.music is not None
@@ -475,11 +475,11 @@ def has_user_edits(plan: EditPlan) -> bool:
 
 
 def keep_user_edits(plan_path: Path, *, now: datetime | None = None) -> tuple[Exclusion, ...]:
-    """Before a new plan overwrites `plan_path`: copy it into `plan_history/` if it holds user edits.
+    """Before a new plan overwrites `plan_path`: copy it into `plan_history/`.
 
-    Returns the exclusions to give the planner. A plan that cannot be read or is invalid may be a
-    hand-edited one, so it is copied too (and no exclusions are known). Raises when the copy fails,
-    so that nothing is overwritten that was not saved first.
+    Always, because not every edit can be recognized (a new order, a clip taken out). Returns the
+    exclusions to give the planner; none are known if the plan cannot be read or is invalid. Raises
+    when the copy fails, so that nothing is overwritten that was not saved first.
     """
     plan_path = Path(plan_path)
     try:
@@ -488,18 +488,13 @@ def keep_user_edits(plan_path: Path, *, now: datetime | None = None) -> tuple[Ex
         return ()
     except OSError as error:
         raise PlanError(f"cannot read the plan {plan_path} to back it up: {error.strerror}") from None
+    saved = _back_up(plan_path, raw, now)
     try:
         previous = plan_from_dict(json.loads(raw.decode("utf-8")))
     except (ValueError, PlanError) as error:
-        logger.warning("the existing plan cannot be read (%s): it is copied into %s before it is replaced",
-                       error, HISTORY_DIR)
-        _back_up(plan_path, raw, now)
+        logger.warning("the existing plan cannot be read (%s): copied to %s before it is replaced", error, saved)
         return ()
-    if not has_user_edits(previous):
-        return ()
-    saved = _back_up(plan_path, raw, now)
-    logger.info("the existing plan has user edits: copied to %s; %d exclusion(s) are kept", saved,
-                len(previous.excluded))
+    logger.info("the existing plan is copied to %s; %d exclusion(s) are kept", saved, len(previous.excluded))
     return previous.excluded
 
 

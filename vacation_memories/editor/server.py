@@ -556,10 +556,13 @@ class EditorHandler(BaseHTTPRequestHandler):
         self._dispatch("GET", head=True)
 
     def do_OPTIONS(self) -> None:
-        self._send_error(ApiError(405, "method_not_allowed", "there is no CORS: OPTIONS is not served"))
+        self._dispatch("OPTIONS")
 
     def _dispatch(self, method: str, head: bool = False) -> None:
+        self._body_read = False
         try:
+            if method == "OPTIONS":
+                raise ApiError(405, "method_not_allowed", "there is no CORS: OPTIONS is not served")
             parts = urlsplit(self.path)
             path = unquote(parts.path)
             self.query = {key: values[0] for key, values in parse_qs(parts.query).items()}
@@ -582,6 +585,10 @@ class EditorHandler(BaseHTTPRequestHandler):
         except Exception:
             logger.exception("unexpected error serving %s", self.command)
             self._send_error(ApiError(500, "internal_error", "internal error"))
+        finally:
+            if self._has_unread_body():  # it would be taken for the next request, with headers of its own choosing
+                self._discard_body()
+                self.close_connection = True
 
     def _route(self, method: str, path: str, head: bool) -> None:
         known = False
@@ -613,12 +620,19 @@ class EditorHandler(BaseHTTPRequestHandler):
         if length > MAX_BODY_BYTES:
             raise ApiError(413, "body_too_large", "the body is too large")
         raw = self.rfile.read(length) if length else b""
+        self._body_read = True
         if not raw:
             return {}
         try:
             return json.loads(raw.decode("utf-8"))
         except ValueError:
             raise bad_request("invalid_json", "the body is not valid JSON") from None
+
+    def _has_unread_body(self) -> bool:
+        """Whether the request has a body that no handler read. A chunked one never is: `_body` does not decode it."""
+        if "Transfer-Encoding" in self.headers:
+            return True
+        return not self._body_read and self.headers.get("Content-Length", "0") != "0"
 
     def _discard_body(self) -> None:
         """Read and drop what the client is still sending, so closing does not reset the connection under it."""
@@ -642,6 +656,8 @@ class EditorHandler(BaseHTTPRequestHandler):
             self.send_header(key, value)
         for key, value in (extra or {}).items():
             self.send_header(key, value)
+        if self._has_unread_body():
+            self.send_header("Connection", "close")
         self.end_headers()
 
     def _send_json(self, body: object, status: int = 200) -> None:
@@ -655,10 +671,6 @@ class EditorHandler(BaseHTTPRequestHandler):
             self._send_json(error.to_dict(), error.status)
         except (BrokenPipeError, ConnectionResetError):
             self.close_connection = True
-            return
-        if error.status in (413, 415):
-            self._discard_body()
-            self.close_connection = True  # the unread body would be taken for the next request
 
     def _static(self, path: str) -> "FileResponse":
         relative = path.lstrip("/") or "index.html"

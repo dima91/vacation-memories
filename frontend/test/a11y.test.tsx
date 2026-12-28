@@ -459,12 +459,13 @@ test("the notice after a removal has an undo button and a close button", () => {
   assert.equal(all(parseHtml(render(<Toast text="x" closeLabel="Chiudi" onClose={noop} />)), (node) => node.tag === "button").length, 1, "a notice that only informs");
 });
 
-test("the confirmation of a regeneration says what is kept when the plan has edits, and the settings offer it", () => {
+test("the confirmation of a regeneration says that a copy is kept and, with edits, what is not chosen again; the settings offer it", () => {
   const plain = render(<RegenerateDialog edited={false} working={false} onConfirm={noop} onCancel={noop} />);
   const edited = render(<RegenerateDialog edited working={false} onConfirm={noop} onCancel={noop} />);
   const root = auditHtml(edited, "regenerate");
   assert.equal(root.children[0]?.attrs.role, "alertdialog");
-  assert.doesNotMatch(plain, /plan_history/);
+  assert.match(plain, /plan_history/);
+  assert.doesNotMatch(plain, /nascoste e i momenti eliminati/);
   assert.match(edited, /plan_history/);
   assert.match(edited, /nascoste e i momenti eliminati/);
   assert.equal(all(root, (node) => node.tag === "button").length, 2);
