@@ -57,7 +57,7 @@
     "audio_analysis": true,
     "auto_preview": true,
     "duration": "0:45",
-    "hwaccel": "none",
+    "hwaccel": "auto",
     "jobs": "auto",
     "music": [],
     "nice": 0,

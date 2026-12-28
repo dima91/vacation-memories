@@ -37,7 +37,7 @@ _VIDEO_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._ -]{0,63}\Z")
 PREVIEW_SUFFIX = "_preview"
 PARTIAL_SUFFIX = ".partial"
 
-# What a new project starts with: the CLI's own defaults, but 1440p; the jobs get these values as options.
+# What a new project starts with: the CLI's own defaults, but 1440p and hwaccel auto. The jobs get them as options.
 DEFAULT_SETTINGS: dict = {
     "ai": None,  # None: with the AI if Ollama and the model are available, otherwise without
     "ai_time_budget": int(DEFAULT_AI_TIME_BUDGET_SECONDS),
@@ -51,7 +51,7 @@ DEFAULT_SETTINGS: dict = {
     "resolution": "1440p",
     "music": [],
     "jobs": "auto",
-    "hwaccel": "none",
+    "hwaccel": "auto",
     "nice": 0,
     "auto_preview": True,  # the preview job starts by itself after every new plan (section 6)
 }

@@ -11,6 +11,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 - Editor: a new project starts at 1440p instead of 1080p. Saved projects keep their resolution, and the CLI default is
   still 1080p. The export takes longer with the software encoder, and 1080p sources are scaled up.
+- Editor: a new project starts with hardware acceleration `auto` instead of `none` (the CLI default is still `none`). The
+  Docker images have no access to a GPU for encoding, so the encoder stays software.
 
 ### Added
 
