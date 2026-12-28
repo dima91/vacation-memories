@@ -67,7 +67,8 @@ def live_documents(root: Path) -> dict[str, object]:
         _, _, opened = client.post("/api/projects", {"folder": FOLDER})
         project = opened["id"]
         documents["project_new.json"] = client.get(f"/api/projects/{project}")[2]
-        assert client.put(f"/api/projects/{project}/settings", {"duration": "0:45"})[0] == 200
+        # 1080p keeps the export within wait_for_job; the default (1440p) is only in project_new.
+        assert client.put(f"/api/projects/{project}/settings", {"duration": "0:45", "resolution": "1080p"})[0] == 200
         status, _, job = client.post(f"/api/projects/{project}/jobs", {"type": "plan", "ai": False})
         assert status == 202, job
         finished = wait_for_job(client, project)

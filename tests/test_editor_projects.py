@@ -87,8 +87,8 @@ class TestSettings:
     def test_a_new_project_has_the_defaults(self, projects):
         settings = projects.open("trip").settings()
         assert settings["duration"] == "5:00" and settings["structure"] == "narrative"
-        assert settings["aspect"] == "16:9" and settings["resolution"] == "1080p"
-        assert settings["ai"] is None and settings["music"] == []
+        assert settings["aspect"] == "16:9" and settings["resolution"] == "1440p"
+        assert settings["ai"] is None and settings["music"] == [] and settings["hwaccel"] == "auto"
 
     def test_they_are_saved_and_say_what_they_require(self, projects):
         project = projects.open("trip")

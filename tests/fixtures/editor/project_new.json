@@ -40,11 +40,11 @@
     "audio_analysis": true,
     "auto_preview": true,
     "duration": "5:00",
-    "hwaccel": "none",
+    "hwaccel": "auto",
     "jobs": "auto",
     "music": [],
     "nice": 0,
-    "resolution": "1080p",
+    "resolution": "1440p",
     "structure": "narrative"
   }
 }
