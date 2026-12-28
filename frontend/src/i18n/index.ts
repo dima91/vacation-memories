@@ -86,3 +86,12 @@ export function exitText(translator: Translator, key: string, message: string): 
   const full = `exit.${key}`;
   return translator.has(full) ? translator.t(full as MessageKey) : message;
 }
+
+/** The tooltip of a report button that warns: the problems a new run may solve, one per line with its count. */
+export function retryableText(translator: Translator, problems: readonly { code: string; count: number }[]): string {
+  const line = ({ code, count }: { code: string; count: number }) => {
+    const title = `report.problem.${code}.title`;
+    return `• ${translator.has(title) ? translator.t(title as MessageKey) : code}: ${count}`;
+  };
+  return [translator.t("top.report.retryable"), ...problems.map(line)].join("\n");
+}

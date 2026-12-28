@@ -1,7 +1,7 @@
 // The bar of the editor: project, state of the analysis and of the jobs, requested duration, settings.
 // Undo, redo and the state of the saving come with the editing (U5); "Export video" and the state of the preview with U7.
 import type { Catalog, JobType, ProjectState } from "../api/types";
-import { useI18n, type MessageKey } from "../i18n";
+import { retryableText, useI18n, type MessageKey } from "../i18n";
 import { clock } from "../lib/format";
 import type { SaveState } from "../lib/session";
 import { CheckIcon, AlertIcon, FilmIcon, FolderIcon, GearIcon, ListIcon, RedoIcon, UndoIcon } from "./icons";
@@ -38,13 +38,10 @@ interface Props {
 }
 
 export function TopBar({ project, catalog, requested, working, jobType, previewOutdated, edit, exporting, onChangeFolder, onSettings, onReport }: Props) {
-  const { t, plural, has } = useI18n();
+  const i18n = useI18n();
+  const { t, plural } = i18n;
   const analysis = project.analysis;
   const troubled = analysis.problems.length > 0;
-  const problemLine = ({ code, count }: { code: string; count: number }) => {
-    const title = `report.problem.${code}.title`;
-    return `• ${has(title) ? t(title as MessageKey) : code}: ${count}`;
-  };
   const complete = analysis.present && analysis.complete;
   const folder = project.folder === "." ? t("folders.root") : project.folder;
   return (
@@ -78,7 +75,7 @@ export function TopBar({ project, catalog, requested, working, jobType, previewO
       {onReport && analysis.present ? (
         <button type="button" className={`btn ${troubled ? "btn--warn" : "btn--icon"}`} onClick={onReport}
           aria-label={troubled ? plural("top.report.warning", analysis.problems.length) : t("top.report")}
-          title={troubled ? [t("top.report"), t("top.report.retryable"), ...analysis.problems.map(problemLine)].join("\n") : t("top.report")}>
+          title={troubled ? `${t("top.report")}\n${retryableText(i18n, analysis.problems)}` : t("top.report")}>
           {troubled ? <AlertIcon /> : null}<ListIcon />
         </button>
       ) : null}

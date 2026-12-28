@@ -80,6 +80,9 @@ test("a file that cannot be read is named with the reason, and what it means", a
   await expect(page.getByText(/il piano è ancora quello di prima/)).toHaveCount(0);
   await page.getByRole("button", { name: "Completa l'analisi" }).click();
   await expect(page.getByText("Analisi completata: il piano non è cambiato")).toBeVisible({ timeout: 180_000 });
+  const report = page.getByRole("button", { name: "Vedi il report dell'analisi" });
+  await expect(report).toHaveAttribute("title", /File illeggibili: 1/); // the file is still broken
+  await expect(report.locator("svg")).toHaveCount(1);
   expect(stopped).toBe(true);
   expect(await revision()).toBe(before);
   await page.getByRole("button", { name: "Vedi il report dell'analisi" }).click();

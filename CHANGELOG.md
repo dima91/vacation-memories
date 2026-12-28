@@ -16,8 +16,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - Analysis: `candidates.json` version 3 records the time of every phase, the files that were skipped with the reason (`issues`),
   how much came from the cache, the format and date source of every file, the quality measures of every candidate and what
   became of the AI frame of every eligible candidate. The editor serves it as `GET /projects/{p}/report`.
-- Editor: the report button of the top bar warns when the analysis has problems that a new run may solve, with the reasons
-  in its tooltip, and the report offers to regenerate the plan. It says when the last run got no new answer from the model.
+- Editor: the report button, in the top bar and at the end of an analysis, warns when the analysis has problems that a new
+  run may solve, with the reasons in its tooltip, and the report offers to regenerate the plan. It says when the last run
+  got no new answer from the model.
 - Editor: "Completa l'analisi" in the report tries again only what is missing (files that could not be read, AI frames
   without an answer) and leaves the plan alone. The report then says that the plan is still the old one.
 - Analysis: a frame the vision model did not answer in time (`model_timeout`) is told apart from one without a usable

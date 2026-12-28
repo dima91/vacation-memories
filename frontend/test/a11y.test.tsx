@@ -13,7 +13,7 @@ import { Toast } from "../src/components/ui";
 import { FolderList } from "../src/screens/FoldersScreen";
 import { RegenerateDialog, SettingsForm, SettingsScreen } from "../src/screens/SettingsScreen";
 import { Workspace } from "../src/screens/EditorScreen";
-import { ProgressScreen } from "../src/screens/ProgressScreen";
+import { ProgressScreen, ReportButton } from "../src/screens/ProgressScreen";
 import { ReportView, RetryAnalysis } from "../src/screens/ReportScreen";
 import type { JobInfo, ProjectState, StatusResponse } from "../src/api/types";
 import { withPlan } from "../src/lib/catalog";
@@ -1007,6 +1007,17 @@ test("the report button warns, with the reasons, only when a new run may solve s
   assert.equal(warned.attrs["aria-label"], "Report analisi: 2 tipi di problema da rivedere");
   assert.match(warned.attrs.title ?? "", /Il modello non ha risposto in tempo: 4\n• Fotogrammi fuori dal tempo dell(&#x27;|')IA: 12/);
   assert.equal(all(warned, (node) => node.tag === "svg").length, 2, "an icon, not only the colour");
+});
+
+test("the report button at the end of an analysis warns, with the reasons, only when a new run may solve something", () => {
+  const button = (problems: ProjectState["analysis"]["problems"]) =>
+    all(auditHtml(render(<ReportButton problems={problems} onReport={noop} />), "report button"), (node) => node.tag === "button")[0]!;
+  const clean = button([]);
+  assert.equal(all(clean, (node) => node.tag === "svg").length, 0);
+  assert.equal(clean.attrs.title, undefined);
+  const warned = button([{ code: "ai_model_timeout", severity: "warning", count: 4 }]);
+  assert.equal(all(warned, (node) => node.tag === "svg").length, 1);
+  assert.match(warned.attrs.title ?? "", /nuovo tentativo può risolvere:\n• .+: 4$/);
 });
 
 test("the report offers to complete the analysis, a new plan and the settings, and says when the last run got nothing", () => {

@@ -389,13 +389,13 @@ other web page open in your browser can use it.
   for what must not come back use
   "Nascondi" or "Elimina".
 - **Problems of the analysis.** When something failed that a new run may solve (a file that could not be read, an AI frame
-  that timed out or was left out of the time budget), the report button of the top bar shows a warning, and its tooltip
-  says what and how many. The report explains each problem and what to do, and offers two ways out. "Completa l'analisi"
-  tries again only what is missing and leaves the plan as it is; "Rigenera il piano…" does the same and then makes a new
-  plan. The answers of the AI already obtained stay in the cache, and the frames that failed before are tried last, so a
-  few of them do not keep the others waiting. If the model does not answer in time, first raise
-  "Tempo massimo per fotogramma" in the advanced settings. A file that is really damaged keeps the warning on until it is
-  replaced or taken out of the folder.
+  that timed out or was left out of the time budget), the report button, at the end of the analysis and in the top bar,
+  shows a warning, and its tooltip says what and how many. The report explains each problem and what to do, and offers two
+  ways out. "Completa l'analisi" tries again only what is missing and leaves the plan as it is; "Rigenera il piano…"
+  does the same and then makes a new plan. The answers of the AI already obtained stay in the cache, and the frames that
+  failed before are tried last, so a few of them do not keep the others waiting. If the model does not answer in time,
+  first raise "Tempo massimo per fotogramma" in the advanced settings. A file that is really damaged keeps the warning on
+  until it is replaced or taken out of the folder.
 - **Editing the transitions.** A transition of the library (Transizioni tab: "Da colore", "A colore",
   "Passaggio per un colore") is dragged onto a clip of the timeline; without a drag, the buttons of a selected
   clip put it at its start or end ("Da colore all'inizio", "A colore alla
