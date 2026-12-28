@@ -1,10 +1,10 @@
 // The analysis in progress (section 6): `status.json` polled every second, with a stop button, and the outcome.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api/client";
-import type { StatusResponse } from "../api/types";
+import type { AnalysisInfo, StatusResponse } from "../api/types";
 import { ErrorNotice, ProgressBar } from "../components/ui";
-import { StopIcon } from "../components/icons";
-import { exitText, useI18n, type MessageKey } from "../i18n";
+import { AlertIcon, StopIcon } from "../components/icons";
+import { exitText, retryableText, useI18n, type MessageKey } from "../i18n";
 import { clock } from "../lib/format";
 
 export const POLL_MS = 1000;
@@ -58,13 +58,19 @@ export function ProgressScreen({ projectId, onDone, onBack, onPlanReady, onRepor
   const { t, format } = i18n;
   const [stopError, setStopError] = useState<unknown>(null);
   const [outcome, setOutcome] = useState<StatusResponse | null>(null);
+  const [problems, setProblems] = useState<AnalysisInfo["problems"]>([]);
   const { status, error } = useJobStatus(projectId, outcome === null, (finished) => {
     setOutcome(finished);
+    if (onReport && finished.job?.state === "done") {
+      // Without an answer the button only lacks its warning: the report tells the problems anyway.
+      api.project(projectId).then((project) => setProblems(project.analysis.problems), () => undefined);
+    }
     if (finished.job?.type === "plan" && finished.job.state === "done") onPlanReady?.();
   });
   const job = (outcome ?? status)?.job ?? null;
   const progress = (outcome ?? status)?.progress ?? null;
   const running = job?.state === "running" || job?.state === "stopping";
+  const analysis = job?.type === "plan" || job?.type === "analysis";
 
   const stop = useCallback(() => {
     api.cancel(projectId).then(() => setStopError(null), setStopError);
@@ -102,10 +108,10 @@ export function ProgressScreen({ projectId, onDone, onBack, onPlanReady, onRepor
         <section className="progress">
           {job.state === "done" ? (
             <>
-              <p className="notice notice--ok" role="status">{t("progress.done")}</p>
+              <p className="notice notice--ok" role="status">{t(job.type === "analysis" ? "progress.doneAnalysis" : "progress.done")}</p>
               <div className="actions">
-                {onReport && job.type === "plan" ? <button type="button" className="btn btn--primary" onClick={onReport}>{t("progress.report")}</button> : null}
-                <button type="button" className={onReport && job.type === "plan" ? "btn" : "btn btn--primary"} onClick={onDone}>{t("progress.open")}</button>
+                {onReport && analysis ? <ReportButton problems={problems} onReport={onReport} /> : null}
+                <button type="button" className={onReport && analysis ? "btn" : "btn btn--primary"} onClick={onDone}>{t("progress.open")}</button>
               </div>
             </>
           ) : (
@@ -124,5 +130,16 @@ export function ProgressScreen({ projectId, onDone, onBack, onPlanReady, onRepor
         </section>
       ) : null}
     </main>
+  );
+}
+
+/** The way to the report; it warns, with the reasons in its tooltip, when a new run may solve some problems. */
+export function ReportButton({ problems, onReport }: { problems: AnalysisInfo["problems"]; onReport: () => void }) {
+  const i18n = useI18n();
+  const troubled = problems.length > 0;
+  return (
+    <button type="button" className="btn btn--primary" title={troubled ? retryableText(i18n, problems) : undefined} onClick={onReport}>
+      {troubled ? <AlertIcon /> : null}{i18n.t("progress.report")}
+    </button>
   );
 }

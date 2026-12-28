@@ -3,7 +3,7 @@
 import pytest
 
 from vacation_memories.editor.catalog import file_id
-from vacation_memories.editor.report import build_report
+from vacation_memories.editor.report import build_report, retryable_problems
 
 
 def file_entry(path, kind="photo", **extra):
@@ -86,6 +86,37 @@ def test_the_ai_outcomes_are_counted_and_each_kind_is_a_problem():
     found = codes(report)
     assert found["ai_model_failed"]["count"] == 1 and found["ai_skipped_budget"]["files"][0]["path"] == "c.jpg"
     assert found["ai_aborted"]["severity"] == "error"
+
+
+def test_a_timeout_of_the_model_is_a_problem_of_its_own():
+    report = build_report(document([file_entry("a.jpg")], [candidate("a.jpg", ai_status="model_timeout")]))
+    assert codes(report)["ai_model_timeout"]["severity"] == "warning" and "ai_model_failed" not in codes(report)
+
+
+def test_the_retryable_problems_are_those_a_new_run_may_solve():
+    files = [file_entry("bad.jpg", readable=False), file_entry("odd.jpg"), file_entry("dark.jpg", date_source="mtime")]
+    issues = [{"path": "bad.jpg", "code": "metadata_unreadable", "message": "x"},
+              {"path": "odd.jpg", "code": "sampling_failed", "message": "x"}]
+    outcomes = ("frame_failed", "model_timeout", "model_failed", "skipped_budget", "skipped_after_failures", "unavailable",
+                "not_offered", "analyzed", "cached")
+    files += [file_entry(f"{outcome}.jpg") for outcome in outcomes]
+    items = [candidate(f"{outcome}.jpg", ai_status=outcome) for outcome in outcomes]
+    items.append(candidate("dark.jpg", status="discarded", discard={"reason": "mostly_black", "detail": None}))
+    freshness = {"present": True, "files": {"new_or_changed": 2, "removed": 0}}
+    analysis = document(files, items, issues=issues, ai={"used": True, "coverage": {"aborted": True, "failed": 3}})
+
+    everything = {"ai_aborted", "ai_not_offered", "all_discarded", "date_from_mtime"}
+    assert everything <= set(codes(build_report(analysis, freshness)))  # they are in the report, not in the warning
+    found = retryable_problems(analysis, freshness)
+    assert {problem["code"] for problem in found} == {
+        "metadata_unreadable", "sampling_failed", "ai_frame_failed", "ai_model_timeout", "ai_model_failed",
+        "ai_skipped_budget", "ai_skipped_after_failures", "ai_unavailable", "analysis_stale"}
+    assert found[0] == {"code": "metadata_unreadable", "severity": "error", "count": 1}
+
+
+def test_no_analysis_and_a_clean_one_have_nothing_to_retry():
+    assert retryable_problems(None) == []
+    assert retryable_problems(document([file_entry("a.jpg")], [candidate("a.jpg", ai_status="analyzed")])) == []
 
 
 def test_dates_from_the_modification_time_are_reported():

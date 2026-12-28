@@ -26,7 +26,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from vacation_memories.ai.ollama_client import OllamaAborted, OllamaClient, OllamaError
+from vacation_memories.ai.ollama_client import OllamaAborted, OllamaClient, OllamaError, OllamaTimeout
 from vacation_memories.ai.vision_schema import (
     PROMPT,
     RESPONSE_SCHEMA,
@@ -48,6 +48,7 @@ MAX_CONSECUTIVE_FAILURES = 3  # frames in a row without an answer: the model is 
 NUM_PREDICT = 200  # the answer is a small JSON object
 JPEG_QUALITY = 85
 PROGRESS_LOG_SECONDS = 10.0
+VISION_ERRORS = (OllamaError, VisionResponseError, ValueError)  # what `analyze_image` raises without a usable answer
 
 
 def prepare_image(image: Image.Image, resolution: int) -> str:
@@ -82,8 +83,8 @@ class VisionAnalyzer:
         """What changes the answers, and so belongs in the cache key."""
         return f"model={self.model}|prompt={prompt_fingerprint()}|resolution={self.resolution}"
 
-    def analyze_image(self, image: Image.Image) -> VisionResult | None:
-        """The validated answer, or None if the model did not give a usable one after the retry.
+    def analyze_image(self, image: Image.Image) -> VisionResult:
+        """The validated answer; one of `VISION_ERRORS` if the model did not give a usable one after the retry.
 
         Raises `OllamaAborted` when the job is stopping: that is not a failure of the model.
         """
@@ -96,9 +97,11 @@ class VisionAnalyzer:
                 return VisionResult.from_response(json.loads(content))
             except OllamaAborted:
                 raise
-            except (OllamaError, VisionResponseError, ValueError) as error:
+            except VISION_ERRORS as error:
                 logger.warning("vision request failed (attempt %d of %d): %s", attempt, ATTEMPTS, error)
-        return None
+                if attempt == ATTEMPTS:
+                    raise
+        raise AssertionError("unreachable")
 
     def lookup(self, media: MediaFile, timestamp: float | None) -> VisionResult | None:
         cached = self.cache.get_vision(media, timestamp, self.params) if self.cache else None
@@ -107,6 +110,14 @@ class VisionAnalyzer:
     def store(self, media: MediaFile, timestamp: float | None, result: VisionResult) -> None:
         if self.cache:
             self.cache.put_vision(media, timestamp, self.params, result.to_dict())
+
+    def failures(self, media: MediaFile, timestamp: float | None) -> int:
+        """How many earlier runs failed on this frame."""
+        return self.cache.vision_failures(media, timestamp, self.params) if self.cache else 0
+
+    def store_failure(self, media: MediaFile, timestamp: float | None) -> None:
+        if self.cache:
+            self.cache.add_vision_failure(media, timestamp, self.params)
 
     def close(self) -> None:
         """At the end of the job: free the model's memory (unless configured otherwise)."""
@@ -127,7 +138,8 @@ class VisionAnalyzer:
 AI_ANALYZED = "analyzed"  # the model answered
 AI_CACHED = "cached"  # answered in an earlier run
 AI_FRAME_FAILED = "frame_failed"  # the frame could not be decoded
-AI_MODEL_FAILED = "model_failed"  # the model gave no usable answer
+AI_MODEL_TIMEOUT = "model_timeout"  # the model did not answer within `ai_timeout`, not even at the retry
+AI_MODEL_FAILED = "model_failed"  # the model gave no usable answer for another reason
 AI_SKIPPED_BUDGET = "skipped_budget"  # the time budget was spent before its turn
 AI_SKIPPED_FAILURES = "skipped_after_failures"  # the phase stopped after repeated failures
 AI_UNAVAILABLE = "unavailable"  # Ollama or the model was not there, so the frame was not sent
@@ -175,7 +187,7 @@ class _Target:
 class _Done:
     target: _Target
     result: VisionResult | None = None
-    failure: str | None = None  # "frame" (cannot be decoded) or "model" (no usable answer)
+    failure: str | None = None  # AI_FRAME_FAILED, AI_MODEL_TIMEOUT or AI_MODEL_FAILED
     seconds: float = 0.0
     skipped: bool = False
     stopped: bool = False  # the job is stopping
@@ -236,6 +248,9 @@ def analyze_candidates(
         else:
             run.accept(target, cached, from_cache=True)
 
+    # The frames that failed least go first, or the same ones could stop the phase at every run and the others never
+    # get their turn. The sort is stable: equal counts keep the priority order.
+    to_compute.sort(key=lambda target: analyzer.failures(target.media, target.timestamp))
     if to_compute:
         logger.info("AI analysis: %d frame(s) to analyze, %d already in the cache", len(to_compute), coverage.from_cache)
         _compute(run, to_compute, warmup_frames, max_concurrency, probe_placement, stop or (lambda: False))
@@ -287,7 +302,7 @@ class _Run:
             self.consecutive_failures = 0
             self.accept(done.target, done.result)
         else:
-            if done.failure == "model":
+            if done.failure != AI_FRAME_FAILED:
                 self.consecutive_failures += 1
                 if self.consecutive_failures >= MAX_CONSECUTIVE_FAILURES and not self.coverage.aborted:
                     self.coverage.aborted = True
@@ -296,7 +311,8 @@ class _Run:
                         "the remaining frames keep only their non-semantic scores",
                         self.consecutive_failures,
                     )
-            self.count_failure(done.target.candidate_id, AI_MODEL_FAILED if done.failure == "model" else AI_FRAME_FAILED)
+            self.analyzer.store_failure(done.target.media, done.target.timestamp)
+            self.count_failure(done.target.candidate_id, done.failure)
 
     def skip(self, targets: list[_Target], *, after_failures: bool) -> None:
         if after_failures:
@@ -342,12 +358,16 @@ def _compute(
             image = _load_frame(target)
         except SamplingError as error:
             logger.warning("cannot read %s for the AI analysis: %s", target.media.rel_path, error)
-            return _Done(target, failure="frame")
+            return _Done(target, failure=AI_FRAME_FAILED)
         try:
             result = run.analyzer.analyze_image(image)
         except OllamaAborted:
             return _Done(target, stopped=True)
-        return _Done(target, result, None if result else "model", run.clock() - start)
+        except OllamaTimeout:
+            return _Done(target, failure=AI_MODEL_TIMEOUT)
+        except VISION_ERRORS:
+            return _Done(target, failure=AI_MODEL_FAILED)
+        return _Done(target, result, seconds=run.clock() - start)
 
     # Warm-up, one request at a time: it measures the speed of the machine and loads the model.
     timings: list[float] = []

@@ -11,8 +11,9 @@
       "removed": 0,
       "total": 18
     },
-    "generated_at": "2026-12-22T20:52:46+00:00",
-    "present": true
+    "generated_at": "2026-12-27T20:04:55+00:00",
+    "present": true,
+    "problems": []
   },
   "busy": false,
   "exports": [],
@@ -25,11 +26,11 @@
       "key": "done",
       "message": "the job finished"
     },
-    "finished_at": "2026-12-22T20:52:47+00:00",
-    "id": "81828045b7bb",
+    "finished_at": "2026-12-27T20:04:56+00:00",
+    "id": "04ff6f4941d1",
     "name": null,
     "plan_revision": null,
-    "started_at": "2026-12-22T20:52:44+00:00",
+    "started_at": "2026-12-27T20:04:53+00:00",
     "state": "done",
     "type": "plan"
   },
@@ -50,6 +51,7 @@
     "ai": null,
     "ai_frames": null,
     "ai_time_budget": 3000,
+    "ai_timeout": null,
     "aspect": "16:9",
     "assume_tz": null,
     "audio_analysis": true,

@@ -22,6 +22,7 @@ export interface Settings {
   ai: boolean | null; // null: with the AI if it is available
   ai_time_budget: number | null;
   ai_frames: number | null;
+  ai_timeout: number | null; // seconds for one frame; null: what the server's configuration says
   audio_analysis: boolean; // score the sound of the clips during the analysis
   assume_tz: string | null;
   duration: string;
@@ -69,6 +70,8 @@ export interface AnalysisInfo {
   files: { total: number; analyzed: number; new_or_changed: number | null; removed: number };
   ai: AiUsage | null;
   generated_at: string | null;
+  /** The problems of the report that a new run may solve. */
+  problems: Pick<ReportProblem, "code" | "severity" | "count">[];
 }
 
 export interface PlanInfo {
@@ -94,7 +97,7 @@ export interface ExportEntry {
   partial: boolean;
 }
 
-export type JobType = "plan" | "preview" | "export";
+export type JobType = "plan" | "analysis" | "preview" | "export";
 export type JobState = "running" | "stopping" | "done" | "failed" | "interrupted";
 
 export interface ExitInfo {

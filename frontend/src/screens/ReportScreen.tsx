@@ -1,26 +1,34 @@
 // The report of the analysis (section 6 of UI-SPEC.md): what happened to every file, how long it took, and for every
 // problem what it means and what to do. It comes after the analysis, before the editor, and the top bar of the editor
 // opens it again. Everything is read from `GET /projects/{p}/report`; nothing is analyzed again.
-import { useEffect, useState } from "react";
-import { api, urls } from "../api/client";
-import type { AnalysisReport, ReportFile, ReportProblem } from "../api/types";
+import { useEffect, useState, type ReactNode } from "react";
+import { ApiFailure, api, urls } from "../api/client";
+import type { AnalysisReport, ProjectState, ReportFile, ReportProblem } from "../api/types";
 import { AlertIcon, CheckIcon } from "../components/icons";
 import { ErrorNotice, Spinner } from "../components/ui";
 import { useI18n, type MessageKey } from "../i18n";
-import { duration, fileProblems, needsAttention, share, sortedProblems } from "../lib/report";
+import { isRunning } from "../lib/render";
+import { duration, fileProblems, lastRunGotNothing, needsAttention, share, sortedProblems } from "../lib/report";
+import { AiChoiceDialog, RegenerateDialog } from "./SettingsScreen";
 
 const FILES_PAGE = 100;
+const STOP_POLL_MS = 500;
+const STOP_POLLS = 40; // 20 s: an orderly stop takes about 5 s
 /** Phases and AI outcomes whose texts exist; anything the server adds later shows its own name. */
 const text = (i18n: ReturnType<typeof useI18n>, key: string, fallback: string): string =>
   (i18n.has(key) ? i18n.t(key as MessageKey) : fallback);
 
 interface ScreenProps {
-  projectId: string;
+  project: ProjectState;
   onOpenEditor: () => void;
+  onSettings: () => void;
+  /** The analysis is running, with or without a new plan after it. */
+  onStarted: () => void;
 }
 
-export function ReportScreen({ projectId, onOpenEditor }: ScreenProps) {
+export function ReportScreen({ project, onOpenEditor, onSettings, onStarted }: ScreenProps) {
   const { t } = useI18n();
+  const projectId = project.id;
   const [report, setReport] = useState<AnalysisReport | "absent" | null>(null);
   const [error, setError] = useState<unknown>(null);
 
@@ -47,10 +55,82 @@ export function ReportScreen({ projectId, onOpenEditor }: ScreenProps) {
       </main>
     );
   }
-  return <ReportView projectId={projectId} report={report} onOpenEditor={onOpenEditor} />;
+  return <ReportView projectId={projectId} report={report} onOpenEditor={onOpenEditor}
+    retry={project.analysis.problems.length > 0 || completedAlone(project)
+      ? <RetryAnalysis project={project} ai={report.ai} onSettings={onSettings} onStarted={onStarted} /> : null} />;
 }
 
-export function ReportView({ projectId, report, onOpenEditor }: { projectId: string; report: AnalysisReport; onOpenEditor: () => void }) {
+/** The last job completed the analysis and left the plan as it was: the plan does not know the new results. */
+const completedAlone = (project: ProjectState): boolean => project.job?.type === "analysis" && project.job.state === "done";
+
+/** The preview that started by itself holds the only job: it is stopped (it can be made again from the editor). */
+async function stopPreview(projectId: string): Promise<void> {
+  let { job } = await api.status(projectId);
+  if (job?.type !== "preview" || !isRunning(job)) return;
+  await api.cancel(projectId);
+  for (let polls = 0; isRunning(job) && polls < STOP_POLLS; polls += 1) {
+    await new Promise((resolve) => window.setTimeout(resolve, STOP_POLL_MS));
+    ({ job } = await api.status(projectId));
+  }
+}
+
+/** The way out of the problems a new run may solve: the missing part of the analysis, a new plan, or the settings first. */
+export function RetryAnalysis({ project, ai, onSettings, onStarted }: { project: ProjectState; ai: AnalysisReport["ai"]; onSettings: () => void; onStarted: () => void }) {
+  const { t } = useI18n();
+  const [error, setError] = useState<unknown>(null);
+  const [working, setWorking] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const [choice, setChoice] = useState<string | null>(null);
+  const [aiOff, setAiOff] = useState(false);
+  const troubled = project.analysis.problems.length > 0;
+  // After an analysis with the AI, "automatic" must not fall back without it: the answers in the cache would be ignored.
+  const withAi = ai.coverage !== null && project.settings.ai !== false ? true : undefined;
+
+  const start = async (type: "plan" | "analysis", useAi: boolean | undefined) => {
+    setWorking(true);
+    setError(null);
+    setConfirming(false);
+    setChoice(null);
+    setAiOff(false);
+    try {
+      await stopPreview(project.id);
+      await api.startAnalysis(project.id, type, useAi);
+      onStarted();
+    } catch (failure) {
+      if (!(failure instanceof ApiFailure) || failure.code !== "ai_unavailable") setError(failure);
+      // Going on without the AI would take its answers out of the report: only a new plan offers it.
+      else if (type === "analysis") setAiOff(true);
+      else setChoice(String(failure.details.reason ?? ""));
+    } finally {
+      setWorking(false);
+    }
+  };
+
+  return (
+    <>
+      <div className={`notice notice--${troubled ? "warn" : "info"}`}>
+        {troubled ? <AlertIcon /> : null}
+        <div>
+          {completedAlone(project) ? <p>{t("report.retry.completed")}</p> : null}
+          {troubled ? <p>{t("report.retry.body")}</p> : null}
+          {troubled && lastRunGotNothing(ai) ? <p><strong>{t("report.retry.nothingNew")}</strong></p> : null}
+          <div className="actions actions--tight">
+            {troubled ? <button type="button" className="btn btn--primary" disabled={working || project.busy} onClick={() => void start("analysis", withAi)}>{t("report.retry.complete")}</button> : null}
+            <button type="button" className="btn" disabled={working || project.busy} onClick={() => setConfirming(true)}>{t("regenerate.button")}</button>
+            <button type="button" className="btn" onClick={onSettings}>{t("top.settings")}</button>
+          </div>
+        </div>
+      </div>
+      <ErrorNotice error={error} />
+      {aiOff ? <p className="notice notice--warn" role="alert">{t("report.retry.aiOff")}</p> : null}
+      {working ? <p className="loading" role="status">{t("progress.starting")}</p> : null}
+      {confirming ? <RegenerateDialog edited={project.plan.edited} working={working} onConfirm={() => void start("plan", withAi)} onCancel={() => setConfirming(false)} /> : null}
+      {choice !== null ? <AiChoiceDialog reason={choice} onWait={() => void start("plan", withAi)} onWithout={() => void start("plan", false)} /> : null}
+    </>
+  );
+}
+
+export function ReportView({ projectId, report, onOpenEditor, retry }: { projectId: string; report: AnalysisReport; onOpenEditor: () => void; retry?: ReactNode }) {
   const i18n = useI18n();
   const { t, format } = i18n;
   const total = report.timing.total_seconds;
@@ -78,7 +158,7 @@ export function ReportView({ projectId, report, onOpenEditor }: { projectId: str
         </dl>
       </section>
 
-      <ProblemsSection projectId={projectId} problems={report.problems} />
+      <ProblemsSection projectId={projectId} problems={report.problems} retry={retry} />
       <TimeSection report={report} />
       <DiscardsSection report={report} />
       <QualitySection projectId={projectId} report={report} />
@@ -111,13 +191,14 @@ function Thumb({ projectId, media }: { projectId: string; media: string }) {
   return <img className="report-thumb" alt="" loading="lazy" draggable={false} src={urls.thumb(projectId, media)} onError={() => setFailed(true)} />;
 }
 
-function ProblemsSection({ projectId, problems }: { projectId: string; problems: readonly ReportProblem[] }) {
+function ProblemsSection({ projectId, problems, retry }: { projectId: string; problems: readonly ReportProblem[]; retry?: ReactNode }) {
   const i18n = useI18n();
   const { t } = i18n;
   const known = (code: string, part: string, fallback: string) => text(i18n, `report.problem.${code}.${part}`, fallback);
   return (
     <section aria-labelledby="report-problems">
       <h2 id="report-problems">{t("report.problems.title")}</h2>
+      {retry}
       {problems.length === 0 ? (
         <p className="notice notice--ok" role="status"><CheckIcon />{t("report.problems.none")}</p>
       ) : (

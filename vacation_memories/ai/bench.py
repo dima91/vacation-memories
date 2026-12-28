@@ -16,7 +16,7 @@ from pathlib import Path
 from PIL import Image
 
 from vacation_memories.ai.ollama_client import OllamaClient
-from vacation_memories.ai.vision_analyzer import VisionAnalyzer
+from vacation_memories.ai.vision_analyzer import VISION_ERRORS, VisionAnalyzer
 from vacation_memories.analysis.frame_sampler import SamplingError, photo_color_frame
 from vacation_memories.analysis.media_scanner import scan_media
 from vacation_memories.core import exit_codes
@@ -74,11 +74,12 @@ def run_bench_vision(
                 out(f"{label}: unreadable ({error})")
                 continue
             start = clock()
-            result = analyzer.analyze_image(image)
-            seconds = clock() - start
-            if result is None:
-                out(f"{label}: failed")
+            try:
+                result = analyzer.analyze_image(image)
+            except VISION_ERRORS as error:
+                out(f"{label}: failed ({error})")
                 continue
+            seconds = clock() - start
             timings.append(seconds)
             out(f"{label}: {seconds:.2f} s  {_describe(result)}")
             if len(timings) == 1:  # the model is loaded now

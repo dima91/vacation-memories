@@ -142,3 +142,33 @@ class TestTechnicalAnalysis:
             assert cache.get_technical(media_file(), "p2") is None
             assert cache.get_technical(media_file(size=11), "p1") is None
             assert cache.count_technical() == 1
+
+
+class TestVisionFailures:
+    PARAMS = "model=m|prompt=p|resolution=512"
+
+    def test_the_failures_of_a_frame_are_counted_across_runs(self, tmp_path):
+        for _run in range(2):
+            with CacheManager(tmp_path) as cache:
+                cache.add_vision_failure(media_file(), 1.5, self.PARAMS)
+        with CacheManager(tmp_path) as cache:
+            assert cache.vision_failures(media_file(), 1.5, self.PARAMS) == 2
+            assert cache.vision_failures(media_file(), None, self.PARAMS) == 0
+            assert cache.vision_failures(media_file(), 1.5, "model=other") == 0
+
+    def test_a_changed_file_starts_again_from_zero(self, tmp_path):
+        with CacheManager(tmp_path) as cache:
+            cache.add_vision_failure(media_file(), None, self.PARAMS)
+            assert cache.vision_failures(media_file(size=11), None, self.PARAMS) == 0
+            cache.add_vision_failure(media_file(size=11), None, self.PARAMS)
+            assert cache.vision_failures(media_file(size=11), None, self.PARAMS) == 1
+
+    def test_a_cache_made_before_the_failures_were_counted_keeps_its_answers(self, tmp_path):
+        with CacheManager(tmp_path) as cache:
+            cache.put_vision(media_file(), None, self.PARAMS, {"a": 1})
+            path = cache.path
+        with sqlite3.connect(path) as conn:
+            conn.execute("DROP TABLE IF EXISTS vision_failures")
+        with CacheManager(tmp_path) as cache:
+            assert cache.get_vision(media_file(), None, self.PARAMS) == {"a": 1}
+            assert cache.vision_failures(media_file(), None, self.PARAMS) == 0

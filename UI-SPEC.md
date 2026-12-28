@@ -17,12 +17,14 @@ It is not a generic video editor: it works only on what the plan can express and
 1. **Start.** The launcher (step U8, D15): a double click opens a Google Chrome `--app` window that asks the folders on the first start, starts the containers and shows the editor; closing the window stops them. Or `docker compose up -d editor nginx`, then the browser at `http://127.0.0.1:8080`.
 2. **Input folder.** The folders under the media root (`MEDIA_DIR`, mounted at `/media`), with the number of photos and videos and the state of their project: not analyzed, analysis incomplete, analyzed, plan edited, video rendered. Choosing a folder opens its project, or creates it (section 5). Subfolders are included, as in the scanner.
 3. **Settings and analysis**, only when the analysis is missing or incomplete (new or changed files, interrupted job). The settings screen (section 7), then "Analyze": a job with progress (section 6) that ends with the plan already generated. If the analysis is complete, the flow goes straight to step 4. The settings stay reachable from the top bar. "Change folder", next to the folder name on the settings screen, goes back to step 2.
-   When the job ends, the progress screen leads to the **analysis report** (below) before the editor: "View the analysis report" is the main button, "Open the editor" the other one. The report stays reachable from the top bar (the list button, only when an analysis exists).
+   When the job ends, the progress screen leads to the **analysis report** (below) before the editor: "View the analysis report" is the main button, "Open the editor" the other one. When the analysis has problems a new run may solve (below), that main button shows a warning icon and lists them in its tooltip. The report stays reachable from the top bar (the list button, only when an analysis exists).
 4. **Review.** The timeline with the selected moments; the Media panel with every candidate, selected, not selected and discarded; the preview of the whole video, rendered in low resolution by a job that starts by itself after every new plan (it can be stopped).
 5. **Editing** (optional). Sections 10–13.
 6. **Rendering.** "Export video" starts the final render (section 6). At the end the editor shows where the file is (path relative to `WORK_DIR`) and offers it for download.
 
 **The analysis report** (`GET /projects/{p}/report`, section 9) tells whether a clip or a photo was analyzed badly. Order of the screen: summary cards (files, candidates, time, problems); **problems**, always first, each with what happened, what it means, what to do and, in a collapsible list, the files it names with the tool's message (paths relative to the project, never absolute); time per phase and cache use; discards by reason and duplicate groups; histogram of the technical score; AI coverage (analyzed, cached, failed, skipped by budget or after failures, never offered); audio; capture dates (range, days, files dated by `mtime`); formats (low resolution, variable frame rate, rotated); and a table of every file with its thumbnail, candidates and outcome, with the filter "only files with problems" and 100 rows per page. The texts of the explanations are catalog entries keyed by the problem `code`; an unknown code shows the raw message. A project analyzed before `candidates.json` version 3 shows what it has and says that the rest was not recorded.
+
+When the analysis has **problems a new run may solve** (`analysis.problems` of the project, section 9: unreadable or undecodable files, AI frames that failed, timed out or were skipped, a changed folder), the report button of the top bar shows a warning icon, and its tooltip lists them with their counts. Problems a new run cannot solve (dates from `mtime`, blurred or repeated moments, moments never offered to the AI) stay in the report only. At the top of its problems the report then offers "Complete the analysis", which tries again only what is missing and leaves the plan alone (the "Analysis" job of section 6), "Regenerate the plan…", with the confirmation of section 5, and the settings; it says when the last run got no new answer from the model. After an analysis completed this way the report says that the plan is still the old one and offers to regenerate it, even with no problems left. A job started there stops a running preview first (never an export) and, if the last analysis used the AI, asks for the AI explicitly, so an Ollama that is off leads to the choice of section 6 and not to a plan that ignores the cached answers; completing the analysis offers no way without the AI, which would take its answers out of the report.
 
 Going back: a change of the settings that alters the plan (duration, structure) regenerates it, after a confirmation, with a backup of the previous plan and the exclusions carried over (section 5). Resolution and aspect change only the rendering, as in `SPEC.md`, and do not regenerate the plan.
 
@@ -77,7 +79,8 @@ browser (host) ──► nginx ────────────────�
 
 | Job | Child process (CLI) | When |
 |---|---|---|
-| Analysis and plan | `--dry-run` with the project's options: `--input`, `--workdir`, `--duration`, `--structure`, `--aspect`, `--resolution`, `--assume-tz`, `--ai-time-budget` or `--ai-frames`, and `--require-ai` or `--no-ai` | after the settings of a new project; after a change of duration or structure; "Complete the analysis" |
+| Analysis and plan | `--dry-run` with the project's options: `--input`, `--workdir`, `--duration`, `--structure`, `--aspect`, `--resolution`, `--assume-tz`, `--ai-time-budget` or `--ai-frames`, `--ai-timeout` when set, and `--require-ai` or `--no-ai` | after the settings of a new project; after a change of duration or structure; "Complete the analysis" in the settings of a project with no plan |
+| Analysis | `--analyze-only` with the same options: `candidates.json` is updated, `edit_plan.json` is not touched | "Complete the analysis" in the report |
 | Preview | `--render-only --preview --output <name>.mp4` (writes `<name>_preview.mp4`) | by itself after every new plan (setting, on by default); "Full preview" |
 | Export | `--render-only --output <name>.mp4` | "Export video" |
 
@@ -85,7 +88,7 @@ browser (host) ──► nginx ────────────────�
 - **AI**: before a job with AI the server checks Ollama as `doctor` does (reachable, model present). If it is not available the user chooses between waiting (e.g. model still downloading) and the analysis without AI. With AI the job gets `--require-ai`, so it never produces a result without AI silently; without AI it gets `--no-ai`. Review, editing and rendering never use the AI.
 - **Progress**: `GET …/status` returns `status.json` (phase, items done and total, remaining time, state) plus the job type and, at the end, its exit code.
 - **Stop**: SIGTERM to the child's process group, orderly shutdown with code 143. Running the same job again resumes it: the cache and the finished segments are reused.
-- **The plan while a job runs**: during "Analysis and plan" it is read-only (a `PUT` gets 409). During a render it can be saved, with a warning that the render uses the version read when it started.
+- **The plan while a job runs**: during "Analysis and plan" it is read-only (a `PUT` gets 409). During an "Analysis" it can be saved. During a render it can be saved too, with a warning that the render uses the version read when it started.
 - **Exit codes** shown as messages: 0 done; 2 invalid settings or plan, with the message; 3 final check failed (the `.partial.mp4` stays, as in `SPEC.md`); 4 missing requirements (FFmpeg, space; Ollama or model with AI); 5 project busy; 130/143 interrupted, resumable.
 - **Per-clip previews** are not jobs: short FFmpeg runs of the server itself (same runner: `-nostdin`, process group), one at a time and one more for those over 30 s, so that a long one does not hold the others; they read only the media and write only in `ui/clips/`. They do not take the lock and do not write `status.json`.
 
@@ -95,7 +98,7 @@ Shown before the first analysis and reachable later from the top bar. Every fiel
 
 - **Analysis**: AI yes or no (default yes if Ollama and the model are available, otherwise no, with the reason); AI time budget (`--ai-time-budget`, default 3000 s), or an exact number of frames (`--ai-frames`, under "Advanced"); assumed time zone for the `mtime` fallback (`--assume-tz`, default `ASSUME_TZ` of the compose file). The model is shown but not chosen: it is `OLLAMA_MODEL` of the compose file, the one `ollama-pull` downloads.
 - **Edit**: duration (`--duration`, same formats and limits, default 5:00), asked before the analysis because it sizes the AI budget; structure (narrative or chronological); aspect; resolution; music (tracks from the music root, optional).
-- **Advanced** (collapsed): `--jobs`, `--hwaccel`, `--nice`.
+- **Advanced** (collapsed): time for one AI frame (`--ai-timeout`; empty by default: the value of the configuration, 120 s), `--jobs`, `--hwaccel`, `--nice`.
 - **What each change requires** (as in `SPEC.md`): model or AI → AI analysis again (cache); duration or structure → new plan (regeneration, section 5), no analysis; resolution or aspect → only the `output` of the plan and the rendering; music → only the `music` block of the plan.
 - Saved in `project.json`. The child process receives them as CLI options, which take precedence over `docker/compose.toml` (precedence of "Headless execution" in `SPEC.md`).
 - The `[selection]` table of the configuration file is not exposed: it stays an expert setting in TOML.
@@ -140,7 +143,7 @@ All under `/api`, JSON. `{p}` is the project id.
 | GET | `/ai` | Ollama reachable and model present, as `doctor` |
 | GET | `/folders` | Folders under the media root (relative paths), number of photos and videos, state of the project |
 | POST | `/projects` | Opens or creates the project of a folder; returns its id |
-| GET | `/projects/{p}` | State: settings, analysis (files analyzed out of total, new or changed files, AI coverage), plan present or edited, preview present or outdated, exported videos, running job |
+| GET | `/projects/{p}` | State: settings, analysis (files analyzed out of total, new or changed files, AI coverage, and `problems`: `code`, `severity` and `count` of those of the report that a new run may solve), plan present or edited, preview present or outdated, exported videos, running job |
 | PUT | `/projects/{p}/settings` | Saves the settings; errors with the field |
 | GET | `/projects/{p}/plan` | Current plan, `revision` and `limits` (an object next to the plan, keyed by element and effect id) |
 | PUT | `/projects/{p}/plan` | Saves the whole plan. Requires `If-Match: <revision>`; returns the normalized plan, the limits and the warnings. Validation errors with message and field path. Atomic write. 409 with an outdated `revision` or during "Analysis and plan" |
@@ -152,7 +155,7 @@ All under `/api`, JSON. `{p}` is the project id.
 | GET | `/projects/{p}/clip/{element}` | Low-resolution preview of one element (`ui/clips/`, cache), with `Range`; a clip with `audio` plays its stretch with its volume and fades, without music and without the video's transitions |
 | GET | `/projects/{p}/stretch/{media}?start=&end=` | Low-resolution preview of any range of a video, in the plan or not, in seconds of the video (`ui/clips/`, cache), with `Range`; `end` may pass the declared duration by 0.5 s; 400 `invalid_time` for a bad range, 404 for a photo |
 | GET | `/projects/{p}/source/{media}` | Low-resolution preview of a whole video of the folder (`ui/clips/`, cache, made on first use), with `Range`; 404 for a photo |
-| POST | `/projects/{p}/jobs` | Starts a job (`plan`, `preview`, `export` with the file name); returns its id; 409 if a job is running |
+| POST | `/projects/{p}/jobs` | Starts a job (`plan`, `analysis`, `preview`, `export` with the file name); returns its id; 409 if a job is running |
 | GET | `/projects/{p}/status` | `status.json`, job type, exit code at the end |
 | POST | `/projects/{p}/jobs/cancel` | Orderly stop |
 | GET | `/projects/{p}/video/{name}` | Preview or exported video, with `Range`; download with `Content-Disposition` |

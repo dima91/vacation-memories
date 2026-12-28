@@ -42,6 +42,7 @@ DEFAULT_SETTINGS: dict = {
     "ai": None,  # None: with the AI if Ollama and the model are available, otherwise without
     "ai_time_budget": int(DEFAULT_AI_TIME_BUDGET_SECONDS),
     "ai_frames": None,
+    "ai_timeout": None,  # seconds for one frame; None: what the configuration says
     "audio_analysis": True,  # score the sound of the clips (`--no-audio-analysis` when off)
     "assume_tz": None,
     "duration": "5:00",
@@ -57,7 +58,7 @@ DEFAULT_SETTINGS: dict = {
 # What each change requires (section 7): the analysis again, a new plan, only the rendering, only the music block.
 _REQUIRES = {
     "ai": "analysis", "ai_time_budget": "analysis", "ai_frames": "analysis", "assume_tz": "analysis",
-    "audio_analysis": "analysis",
+    "ai_timeout": "analysis", "audio_analysis": "analysis",
     "duration": "plan", "structure": "plan",
     "aspect": "render", "resolution": "render",
     "music": "music",
@@ -336,7 +337,8 @@ class Projects:
         music = self._check_music(settings["music"])
         options = {"input": project.input_dir, "workdir": project.workdir, "music": music, "music_dir": self.music_root,
                    **{key: settings[key] for key in ("duration", "structure", "aspect", "resolution", "assume_tz",
-                                                     "ai_time_budget", "ai_frames", "jobs", "hwaccel", "nice")}}
+                                                     "ai_time_budget", "ai_frames", "ai_timeout", "jobs", "hwaccel",
+                                                     "nice")}}
         options["no_ai"] = settings["ai"] is False
         try:
             resolve_settings({key: value for key, value in options.items() if value is not None}, _VALIDATION_ENV)

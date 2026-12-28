@@ -36,7 +36,7 @@ from vacation_memories.editor.errors import ApiError, bad_request, conflict, not
 from vacation_memories.editor.ids import is_opaque_id, opaque_id
 from vacation_memories.editor.jobs import JobManager
 from vacation_memories.editor.projects import DEFAULT_NAME, Project, Projects, revision_of, valid_video_name
-from vacation_memories.editor.report import build_report
+from vacation_memories.editor.report import build_report, retryable_problems
 from vacation_memories.planning.edit_plan import (
     DIP,
     FADE_IN,
@@ -200,9 +200,11 @@ class EditorApp:
                 and job["state"] == "done" and job["name"] is not None and preview["name"] == f"{job['name']}_preview"
                 and job["plan_revision"] and plan["revision"] and job["plan_revision"] != plan["revision"]):
             preview = {**preview, "outdated": True}
+        analysis = project.analysis()
+        analysis["problems"] = retryable_problems(self._document(project), analysis)
         return {
             "id": project.id, "folder": project.folder, "settings": project.settings(),
-            "analysis": project.analysis(), "plan": plan, "preview": preview,
+            "analysis": analysis, "plan": plan, "preview": preview,
             "exports": videos["exports"], "job": job, "busy": self._busy_elsewhere(project),
         }
 
@@ -463,9 +465,10 @@ class EditorApp:
         if self._busy_elsewhere(project):
             raise conflict("project_busy", "another process is using this project")
         settings = project.settings()
-        if kind == job_module.PLAN:
-            arguments = job_module.plan_arguments(project.input_dir, project.workdir, settings,
-                                                  ai=self._wants_ai(settings, body))
+        analysis = kind in (job_module.PLAN, job_module.ANALYSIS)
+        if analysis:
+            arguments = job_module.analysis_arguments(project.input_dir, project.workdir, settings,
+                                                      ai=self._wants_ai(settings, body), plan=kind == job_module.PLAN)
             name = None
         else:
             if not project.plan_path.is_file():
@@ -475,7 +478,7 @@ class EditorApp:
                 raise bad_request("invalid_name", "the name must be a plain file name without extension", field="name")
             arguments = job_module.render_arguments(project.input_dir, project.workdir, settings, name=name,
                                                     preview=kind == job_module.PREVIEW)
-        revision = None if kind == job_module.PLAN else project.plan_info()["revision"]
+        revision = None if analysis else project.plan_info()["revision"]
         job = self.jobs.start(project.id, project.workdir, kind, arguments, name=name, plan_revision=revision)
         return 202, job.to_dict()
 

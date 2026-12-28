@@ -13,8 +13,8 @@ import { Toast } from "../src/components/ui";
 import { FolderList } from "../src/screens/FoldersScreen";
 import { RegenerateDialog, SettingsForm, SettingsScreen } from "../src/screens/SettingsScreen";
 import { Workspace } from "../src/screens/EditorScreen";
-import { ProgressScreen } from "../src/screens/ProgressScreen";
-import { ReportView } from "../src/screens/ReportScreen";
+import { ProgressScreen, ReportButton } from "../src/screens/ProgressScreen";
+import { ReportView, RetryAnalysis } from "../src/screens/ReportScreen";
 import type { JobInfo, ProjectState, StatusResponse } from "../src/api/types";
 import { withPlan } from "../src/lib/catalog";
 import { clock } from "../src/lib/format";
@@ -953,7 +953,7 @@ test("the preview of a clip has a new address after a saved change, or the brows
 /** The fixture report with a problem of every kind the interface explains, so every text is rendered. */
 function troubledReport() {
   const broken = report.files[0]!;
-  const codes = ["metadata_unreadable", "sampling_failed", "no_candidates", "all_discarded", "all_duplicates", "ai_frame_failed", "ai_model_failed",
+  const codes = ["metadata_unreadable", "sampling_failed", "no_candidates", "all_discarded", "all_duplicates", "ai_frame_failed", "ai_model_timeout", "ai_model_failed",
     "ai_skipped_budget", "ai_skipped_after_failures", "ai_unavailable", "ai_not_offered", "ai_aborted", "date_from_mtime", "analysis_stale", "not_recorded"];
   const severity = (code: string) => (code.includes("aborted") || code.includes("unreadable") || code === "sampling_failed" ? "error" : code === "not_recorded" || code === "ai_not_offered" || code === "all_duplicates" ? "info" : "warning");
   return {
@@ -970,9 +970,9 @@ test("the report: sections have headings, the table has headers, every problem e
   assert.equal(all(root, (node) => node.tag === "h1").length, 1);
   assert.ok(all(root, (node) => node.tag === "h2").length >= 8);
   assert.ok(all(root, (node) => node.tag === "th" && node.attrs.scope === "col").length >= 6);
-  assert.equal(all(root, (node) => node.tag === "li" && /problem--/.test(node.attrs.class ?? "")).length, 15);
-  assert.equal((html.match(/Cosa è successo/g) ?? []).length, 15);
-  assert.equal((html.match(/Cosa fare/g) ?? []).length, 15);
+  assert.equal(all(root, (node) => node.tag === "li" && /problem--/.test(node.attrs.class ?? "")).length, 16);
+  assert.equal((html.match(/Cosa è successo/g) ?? []).length, 16);
+  assert.equal((html.match(/Cosa fare/g) ?? []).length, 16);
   assert.doesNotMatch(html, /report\.problem\./, "every code has its texts");
   assert.ok(all(root, (node) => node.attrs.role === "img").length >= 2, "the charts have a text for assistive technology");
 });
@@ -986,4 +986,75 @@ test("a clean report says so, and an old one says what it does not know", () => 
   auditHtml(html, "report (old)");
   assert.match(html, /I tempi non sono stati registrati/);
   assert.match(html, /non registrato/);
+});
+
+const troubledProject = (): ProjectState => {
+  const project = clone(projectPlanned);
+  project.analysis.problems = [{ code: "ai_model_timeout", severity: "warning", count: 4 }, { code: "ai_skipped_budget", severity: "warning", count: 12 }];
+  return project;
+};
+
+test("the report button warns, with the reasons, only when a new run may solve something", () => {
+  const button = (project: ProjectState) => {
+    const root = auditHtml(render(<TopBar project={project} catalog={catalog} requested={30} working={false} onChangeFolder={noop} onSettings={noop} onReport={noop} />), "top bar with the report");
+    return all(root, (node) => node.tag === "button" && (node.attrs["aria-label"] ?? "").startsWith("Report analisi"))[0]!;
+  };
+  const calm = button(projectPlanned);
+  assert.equal(calm.attrs["aria-label"], "Report analisi");
+  assert.equal(calm.attrs.title, "Report analisi");
+  assert.equal(all(calm, (node) => node.tag === "svg").length, 1);
+  const warned = button(troubledProject());
+  assert.equal(warned.attrs["aria-label"], "Report analisi: 2 tipi di problema da rivedere");
+  assert.match(warned.attrs.title ?? "", /Il modello non ha risposto in tempo: 4\n• Fotogrammi fuori dal tempo dell(&#x27;|')IA: 12/);
+  assert.equal(all(warned, (node) => node.tag === "svg").length, 2, "an icon, not only the colour");
+});
+
+test("the report button at the end of an analysis warns, with the reasons, only when a new run may solve something", () => {
+  const button = (problems: ProjectState["analysis"]["problems"]) =>
+    all(auditHtml(render(<ReportButton problems={problems} onReport={noop} />), "report button"), (node) => node.tag === "button")[0]!;
+  const clean = button([]);
+  assert.equal(all(clean, (node) => node.tag === "svg").length, 0);
+  assert.equal(clean.attrs.title, undefined);
+  const warned = button([{ code: "ai_model_timeout", severity: "warning", count: 4 }]);
+  assert.equal(all(warned, (node) => node.tag === "svg").length, 1);
+  assert.match(warned.attrs.title ?? "", /nuovo tentativo può risolvere:\n• .+: 4$/);
+});
+
+test("the report offers to complete the analysis, a new plan and the settings, and says when the last run got nothing", () => {
+  const troubled = troubledReport();
+  const box = (ai: typeof troubled.ai) => render(<ReportView projectId="p" report={troubled} onOpenEditor={noop}
+    retry={<RetryAnalysis project={troubledProject()} ai={ai} onSettings={noop} onStarted={noop} />} />);
+  const html = box(troubled.ai);
+  const root = auditHtml(html, "report with the retry");
+  assert.equal(all(root, (node) => node.tag === "button" && accessibleName(node, root) === "Completa l'analisi").length, 1);
+  assert.equal(all(root, (node) => node.tag === "button" && accessibleName(node, root) === "Rigenera il piano…").length, 1);
+  assert.equal(all(root, (node) => node.tag === "button" && accessibleName(node, root) === "Impostazioni").length, 1);
+  assert.doesNotMatch(html, /Rigenerare il piano\?/, "the confirmation appears on the click");
+  assert.doesNotMatch(html, /nessuna risposta nuova/);
+  assert.doesNotMatch(html, /il piano è ancora quello di prima/);
+  assert.match(box({ ...troubled.ai, coverage: { ...troubled.ai.coverage, from_cache: 4 } }), /nessuna risposta nuova/);
+});
+
+test("after an analysis completed on its own the report says the plan is the old one, even with no problems left", () => {
+  const completed = (project: ProjectState): ProjectState => {
+    project.job = { id: "j", type: "analysis", name: null, state: "done", started_at: "now", finished_at: "now", exit: null, plan_revision: null };
+    return project;
+  };
+  const box = (project: ProjectState) => auditHtml(render(<RetryAnalysis project={project} ai={troubledReport().ai} onSettings={noop} onStarted={noop} />), "completed analysis");
+  const names = (root: HtmlNode) => all(root, (node) => node.tag === "button").map((node) => accessibleName(node, root));
+  assert.deepEqual(names(box(completed(clone(projectPlanned)))), ["Rigenera il piano…", "Impostazioni"], "nothing left to complete");
+  assert.deepEqual(names(box(completed(troubledProject()))), ["Completa l'analisi", "Rigenera il piano…", "Impostazioni"]);
+  assert.match(render(<RetryAnalysis project={completed(clone(projectPlanned))} ai={troubledReport().ai} onSettings={noop} onStarted={noop} />), /il piano è ancora quello di prima/);
+});
+
+test("the settings have the time for one frame, empty when the configuration decides", () => {
+  const field = (change: (project: ProjectState) => void) => {
+    const project = clone(projectPlanned);
+    change(project);
+    const root = auditHtml(render(<SettingsForm project={project} mode="edit" onSaved={noop} onStarted={noop} ai={aiAvailable} tracks={[]} />), "settings with the time for one frame");
+    return all(root, (node) => node.attrs.id === "s-ai-timeout")[0]!;
+  };
+  assert.equal(field((project) => { project.settings.ai = null; }).attrs.value, "");
+  assert.equal(field((project) => { project.settings.ai_timeout = 300; }).attrs.value, "300");
+  assert.ok("disabled" in field((project) => { project.settings.ai = false; }).attrs);
 });

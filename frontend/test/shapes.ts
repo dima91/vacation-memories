@@ -117,18 +117,19 @@ export const catalog = obj<Catalog>({
 export const waveform = obj<Waveform & { signature: unknown }>({ duration: num, peaks: arr(num), signature: any });
 
 const settings = obj<Settings>({
-  ai: nullable(bool), ai_time_budget: nullable(num), ai_frames: nullable(num), audio_analysis: bool, assume_tz: nullable(str), duration: str,
+  ai: nullable(bool), ai_time_budget: nullable(num), ai_frames: nullable(num), ai_timeout: nullable(num), audio_analysis: bool, assume_tz: nullable(str), duration: str,
   structure: oneOf("narrative", "chronological"), aspect: str, resolution: str, music: arr(str), jobs: any, hwaccel: str, nice: num, auto_preview: bool,
 });
 const analysis = obj<AnalysisInfo>({
   present: bool, complete: bool, files: obj({ total: num, analyzed: num, new_or_changed: nullable(num), removed: num }),
   ai: nullable(aiUsage), generated_at: nullable(str),
+  problems: arr(obj({ code: str, severity: oneOf("error", "warning", "info"), count: num })),
 });
 const planInfo = obj<PlanInfo>({ present: bool, edited: bool, valid: bool, revision: nullable(str), error: nullable(str) });
 const preview = obj<PreviewInfo>({ present: bool, name: nullable(str), modified: nullable(str), outdated: bool });
 const exit = obj<ExitInfo>({ code: num, key: str, message: str, detail: nullable(str) });
 const job = obj<JobInfo>({
-  id: str, type: oneOf("plan", "preview", "export"), name: nullable(str), state: oneOf("running", "stopping", "done", "failed", "interrupted"),
+  id: str, type: oneOf("plan", "analysis", "preview", "export"), name: nullable(str), state: oneOf("running", "stopping", "done", "failed", "interrupted"),
   started_at: str, finished_at: nullable(str), exit: nullable(exit), plan_revision: nullable(str),
 });
 export const projectState = obj<ProjectState>({
