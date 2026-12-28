@@ -1,7 +1,7 @@
 // The editor's JSON API (section 9). Same origin: the browser sends the `Origin` and the `Host` the server checks.
 import type {
   AiStatus, ApiErrorBody, Catalog, FoldersResponse, JobInfo, OpenedProject, Plan, PlanDocument, ProjectState, Settings,
-  SettingsSaved, StatusResponse, Waveform,
+  ReportResponse, SettingsSaved, StatusResponse, Waveform,
 } from "./types";
 
 export class ApiFailure extends Error {
@@ -65,10 +65,13 @@ export const api = {
   /** Saves the whole plan. `revision` is the one read; `"*"` overwrites whatever is there (the server keeps a copy in plan_history). */
   savePlan: (id: string, plan: Plan, revision: string) => request<PlanDocument>("PUT", `${project(id)}/plan`, plan, { "If-Match": revision }),
   catalog: (id: string) => request<Catalog>("GET", `${project(id)}/catalog`),
+  /** What happened to every file of the analysis, and why (`present: false` before the first analysis). */
+  report: (id: string) => request<ReportResponse>("GET", `${project(id)}/report`),
   waveform: (id: string, track: string) => request<Waveform>("GET", `${project(id)}/waveform/${track}`),
   /** The peaks of the sound of a whole video (its opaque id); the error `no_sound` for a video without. */
   sound: (id: string, media: string) => request<Waveform>("GET", `${project(id)}/sound/${media}`),
-  startPlan: (id: string, ai?: boolean) => request<unknown>("POST", `${project(id)}/jobs`, ai === undefined ? { type: "plan" } : { type: "plan", ai }),
+  /** The analysis, from the cache where it can: with a new plan (`plan`) or leaving the existing one alone (`analysis`). */
+  startAnalysis: (id: string, type: "plan" | "analysis", ai?: boolean) => request<unknown>("POST", `${project(id)}/jobs`, ai === undefined ? { type } : { type, ai }),
   /** A preview of the whole video, or the export with its name (without extension). */
   startRender: (id: string, type: "preview" | "export", name?: string) =>
     request<JobInfo>("POST", `${project(id)}/jobs`, name === undefined ? { type } : { type, name }),
@@ -82,7 +85,7 @@ export const urls = {
     `/api${project(id)}/thumb/${media}${seconds === undefined ? "" : `?t=${seconds}`}`,
   /** `version` is what the clip shows and plays: the browser keeps the data of a video it has under the same address. */
   clip: (id: string, element: string, version?: string) => `/api${project(id)}/clip/${element}${version === undefined ? "" : `?v=${encodeURIComponent(version)}`}`,
-  candidateClip: (id: string, clip: string) => `/api${project(id)}/candidate/${clip}`,
+  stretch: (id: string, media: string, start: number, end: number) => `/api${project(id)}/stretch/${media}?start=${start}&end=${end}`,
   source: (id: string, media: string) => `/api${project(id)}/source/${media}`,
   /** `version` is the file's modification time: a preview made again keeps its name, and the browser would mix the old bytes with the new. */
   video: (id: string, name: string, version?: string | null) =>

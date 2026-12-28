@@ -271,6 +271,14 @@ def test_a_part_cut_short_by_its_track_is_reported_as_a_warning(media, library, 
     assert any("ends after the track" in warning for warning in result.report["warnings"])
 
 
+@pytest.mark.parametrize("offset", [0.0, 1.0, -1.0])
+def test_a_music_with_no_part_left_gives_a_silent_video_with_a_warning(media, library, tmp_path, offset):
+    plan = music_plan(MusicTrack("loud.wav", (MusicPart(12.0, 14.0),)), offset=offset, elements=[clip("red4.mp4")])
+    result = play(plan, media, library, tmp_path)
+    assert result.report["music"] is None and level(result.output, 0.5, 3.0) < -60
+    assert any("the video has no music" in warning for warning in result.report["warnings"])
+
+
 def test_a_missing_track_stops_the_render_before_any_work(media, library, tmp_path):
     from vacation_memories.core import exit_codes
     from vacation_memories.rendering.renderer import RenderError

@@ -87,8 +87,8 @@ class TestSettings:
     def test_a_new_project_has_the_defaults(self, projects):
         settings = projects.open("trip").settings()
         assert settings["duration"] == "5:00" and settings["structure"] == "narrative"
-        assert settings["aspect"] == "16:9" and settings["resolution"] == "1080p"
-        assert settings["ai"] is None and settings["music"] == []
+        assert settings["aspect"] == "16:9" and settings["resolution"] == "1440p"
+        assert settings["ai"] is None and settings["music"] == [] and settings["hwaccel"] == "auto"
 
     def test_they_are_saved_and_say_what_they_require(self, projects):
         project = projects.open("trip")
@@ -118,6 +118,13 @@ class TestSettings:
         saved = project.save_settings({"audio_analysis": False})
         assert saved["requires"] == ["analysis"] and project.settings()["audio_analysis"] is False
 
+    def test_the_ai_timeout_is_left_to_the_configuration_until_it_is_set(self, projects):
+        project = projects.open("trip")
+        assert project.settings()["ai_timeout"] is None
+        assert project.save_settings({"ai_timeout": 300})["requires"] == ["analysis"]
+        assert project.settings()["ai_timeout"] == 300
+        assert project.save_settings({"ai_timeout": None})["settings"]["ai_timeout"] is None
+
     @pytest.mark.parametrize(("settings", "field"), [
         ({"duration": "soon"}, "duration"),
         ({"duration": "5"}, "duration"),  # below the 15 s minimum
@@ -126,6 +133,8 @@ class TestSettings:
         ({"resolution": "huge"}, "resolution"),
         ({"ai_frames": 10, "ai_time_budget": 60}, None),
         ({"nice": 99}, "nice"),
+        ({"ai_timeout": 0}, "ai_timeout"),
+        ({"ai_timeout": "long"}, "ai_timeout"),
         ({"colour": "red"}, "colour"),
         ({"ai": "yes"}, "ai"),
         ({"auto_preview": "yes"}, "auto_preview"),

@@ -9,20 +9,26 @@ import { MediaPanel, type MediaTab } from "../src/components/MediaPanel";
 import { Timeline } from "../src/components/Timeline";
 import { TopBar, type EditBar } from "../src/components/TopBar";
 import { ExportDialog } from "../src/components/ExportDialog";
+import { ExitButton, ExitDialog } from "../src/components/ExitButton";
 import { Toast } from "../src/components/ui";
 import { FolderList } from "../src/screens/FoldersScreen";
-import { RegenerateDialog, SettingsForm } from "../src/screens/SettingsScreen";
+import { RegenerateDialog, SettingsForm, SettingsScreen } from "../src/screens/SettingsScreen";
 import { Workspace } from "../src/screens/EditorScreen";
-import { ProgressScreen } from "../src/screens/ProgressScreen";
+import { ProgressScreen, ReportButton } from "../src/screens/ProgressScreen";
+import { ReportView, RetryAnalysis } from "../src/screens/ReportScreen";
 import type { JobInfo, ProjectState, StatusResponse } from "../src/api/types";
+import { withPlan } from "../src/lib/catalog";
+import { clock } from "../src/lib/format";
 import { NO_SELECTION, type Selection } from "../src/lib/selection";
 import { editable, readOnly, rendering } from "./actions";
 import { accessibleName, all, parseHtml, type HtmlNode } from "./dom";
-import { aiAvailable, catalog, clone, folders, planDocument, projectNew, projectPlanned, projectRendered, waveform } from "./fixtures";
+import { aiAvailable, catalog, clone, folders, planDocument, projectNew, projectPlanned, projectRendered, report, waveform } from "./fixtures";
 
 const waveforms = new Map([["brano.wav", waveform]]);
 const sounds = new Map(catalog.videos.map((video) => [video.media, waveform] as const));
 const noop = () => undefined;
+/** The catalog as the Media panel gets it. */
+const shown = withPlan(catalog, planDocument.plan);
 
 const NEEDS_NAME = ["button", "input", "select", "textarea", "video", "summary"];
 const ROLES_WITH_NAME = ["slider", "tab", "tablist", "progressbar", "separator", "tabpanel", "alertdialog"];
@@ -55,7 +61,7 @@ export function auditHtml(html: string, where: string): HtmlNode {
 const render = (element: ReactElement): string => renderToStaticMarkup(element);
 
 const detail = (selection: Selection, overrides: Partial<DetailProps> = {}): ReactElement => (
-  <DetailPanel projectId={projectPlanned.id} project={projectPlanned} document={planDocument} savedPlan={planDocument.plan} catalog={catalog} waveforms={waveforms} sounds={sounds}
+  <DetailPanel projectId={projectPlanned.id} project={projectPlanned} document={planDocument} savedPlan={planDocument.plan} catalog={shown} waveforms={waveforms} sounds={sounds}
     selection={selection} playhead={3} seekVersion={0} job={null} collapsed={false} actions={editable} render={rendering} playerRef={createRef<HTMLVideoElement>()}
     onTime={noop} onSelect={noop} onToggle={noop} {...overrides} />
 );
@@ -78,6 +84,12 @@ test("the settings form: every field has a label and the hints are linked to the
   assert.ok(all(root, (node) => node.tag === "details").length === 1, "the advanced options are collapsed");
 });
 
+test("the settings screen of a folder not analyzed yet leads back to the choice of the folder", () => {
+  const html = render(<SettingsScreen project={projectNew} mode="analyze" onSaved={noop} onStarted={noop} onChangeFolder={noop} />);
+  const root = auditHtml(html, "settings screen");
+  assert.equal(all(root, (node) => node.tag === "button" && accessibleName(node, root) === "Cambia cartella").length, 1);
+});
+
 test("the settings form of an existing project saves instead of analyzing, and offers to complete an incomplete analysis", () => {
   const incomplete = clone(projectPlanned);
   incomplete.analysis.complete = false;
@@ -91,7 +103,7 @@ test("the settings form of an existing project saves instead of analyzing, and o
 
 for (const tab of ["photos", "videos", "transitions", "music"] as MediaTab[]) {
   test(`the Media panel, ${tab} tab: tabs, groups and items have names`, () => {
-    const html = render(<MediaPanel projectId={projectPlanned.id} catalog={catalog} document={planDocument} waveforms={waveforms}
+    const html = render(<MediaPanel projectId={projectPlanned.id} catalog={shown} document={planDocument} waveforms={waveforms}
       selection={NO_SELECTION} tab={tab} actions={editable} color="black" onTab={noop} onColor={noop} onSelect={noop} />);
     const root = auditHtml(html, `media ${tab}`);
     const tabs = all(root, (node) => node.attrs.role === "tab");
@@ -102,7 +114,7 @@ for (const tab of ["photos", "videos", "transitions", "music"] as MediaTab[]) {
 }
 
 test("a thumbnail says its score, whether it is in the timeline and how many similar photos there are", () => {
-  const html = render(<MediaPanel projectId={projectPlanned.id} catalog={catalog} document={planDocument} waveforms={waveforms}
+  const html = render(<MediaPanel projectId={projectPlanned.id} catalog={shown} document={planDocument} waveforms={waveforms}
     selection={NO_SELECTION} tab="photos" actions={editable} color="black" onTab={noop} onColor={noop} onSelect={noop} />);
   const root = parseHtml(html);
   const used = all(root, (node) => node.tag === "button" && /Nella timeline/.test(node.attrs["aria-label"] ?? ""));
@@ -111,7 +123,7 @@ test("a thumbnail says its score, whether it is in the timeline and how many sim
 });
 
 test("the photo tab shows the threshold slider with its value and the groups collapse", () => {
-  const html = render(<MediaPanel projectId={projectPlanned.id} catalog={catalog} document={planDocument} waveforms={waveforms}
+  const html = render(<MediaPanel projectId={projectPlanned.id} catalog={shown} document={planDocument} waveforms={waveforms}
     selection={NO_SELECTION} tab="photos" actions={editable} color="black" onTab={noop} onColor={noop} onSelect={noop} />);
   assert.match(html, /Soglia di interesse/);
   assert.match(html, /≥ 0,00/);
@@ -126,6 +138,7 @@ const selections: [string, Selection][] = [
   ["a moment of the plan", { kind: "element", id: planDocument.plan.elements.find((element) => element.type === "video")!.id }],
   ["a candidate that is not in the plan", { kind: "candidate", id: catalog.photos.find((item) => item.status !== "selected")!.id }],
   ["a video", { kind: "video", media: catalog.videos[0]!.media }],
+  ["a point of a moment of a video", { kind: "moment", media: catalog.videos[1]!.media, at: 1 }],
   ["a transition of the library", { kind: "library", type: "fade_in" }],
   ["a transition on a clip", (() => { const element = planDocument.plan.elements.find((entry) => entry.effects.length > 0)!; return { kind: "effect", element: element.id, id: element.effects[0]!.id } as Selection; })()],
   ["a track", { kind: "track", file: "brano.wav" }],
@@ -253,12 +266,12 @@ test("the Detail panel of a moment has its start and its end, inside the bounds 
 });
 
 test("a read-only plan offers no edit control in the Detail panel", () => {
-  for (const selection of [{ kind: "element", id: firstPhoto.id }, { kind: "candidate", id: catalog.photos.find((item) => item.status !== "selected")!.id }, { kind: "video", media: catalog.videos[0]!.media }] as Selection[]) {
+  for (const selection of [{ kind: "element", id: firstPhoto.id }, { kind: "candidate", id: catalog.photos.find((item) => item.status !== "selected")!.id }, { kind: "video", media: catalog.videos[0]!.media }, { kind: "moment", media: catalog.videos[1]!.media, at: 1 }] as Selection[]) {
     const html = render(detail(selection, { actions: readOnly }));
     const root = auditHtml(html, "detail read-only");
     assert.equal(all(root, (node) => node.tag === "input" && node.attrs.type === "range").length, 0);
     assert.match(html, /in sola lettura/);
-    assert.doesNotMatch(html, /Aggiungi alla timeline|Rimuovi dalla timeline|Nascondi la foto|Aggiungi tutti i momenti/);
+    assert.doesNotMatch(html, /Aggiungi alla timeline|Aggiungi qui alla timeline|Elimina il momento|Rimuovi dalla timeline|Nascondi la foto|Aggiungi tutti i momenti/);
   }
 });
 
@@ -270,14 +283,73 @@ test("a candidate offers to add it or hide it, a hidden one to restore it", () =
   assert.ok(names(hidden.id).includes("Ripristina") && !names(hidden.id).includes("Aggiungi alla timeline"));
 });
 
-test("the video panel can add all the moments that are not used and a new moment, and lists no deleted one", () => {
-  const html = render(detail({ kind: "video", media: catalog.videos[1]!.media }));
-  auditHtml(html, "detail video");
-  for (const text of ["Aggiungi tutti i momenti", "Aggiungi un momento", "Un clic su un punto libero"]) assert.match(html, new RegExp(text));
+// --- the detail of a video moment ---
+
+const buttonNames = (root: HtmlNode) => all(root, (node) => node.tag === "button").map((node) => accessibleName(node, root));
+const buttonNamed = (root: HtmlNode, name: string) => all(root, (node) => node.tag === "button" && accessibleName(node, root) === name)[0]!;
+
+/** The Detail panel after a test changed the plan or the catalog. */
+const detailWith = (selection: Selection, change: (doc: typeof planDocument, found: typeof catalog) => void) => {
+  const doc = clone(planDocument);
+  const found = clone(catalog);
+  change(doc, found);
+  return render(detail(selection, { document: doc, catalog: withPlan(found, doc.plan) }));
+};
+
+test("a point of a moment offers to add there or delete the moment, and plays the whole of it", () => {
+  const { media } = catalog.videos[1]!;
+  const html = render(detail({ kind: "moment", media, at: 1 }));
+  const root = auditHtml(html, "detail of a moment");
+  const names = buttonNames(root);
+  assert.ok(names.includes("Aggiungi qui alla timeline") && names.includes("Elimina il momento"), names.join());
+  assert.equal(all(root, (node) => node.tag === "video")[0]?.attrs.src, `/api/projects/${projectPlanned.id}/stretch/${media}?start=0&end=12`);
+  assert.match(html, /0:00 – 0:12/);
+  assert.match(html, /Aggiunge circa sei secondi attorno a 0:01\./);
+  assert.match(html, /quella tratteggiata si può aggiungere/);
+});
+
+test("a moment with a clip is partly in the timeline and offers no place to add where the clip is", () => {
+  const { media } = catalog.videos[0]!;
+  const addHere = (at: number) => buttonNamed(parseHtml(render(detail({ kind: "moment", media, at }))), "Aggiungi qui alla timeline");
+  assert.match(render(detail({ kind: "moment", media, at: 1 })), /In parte nella timeline/);
+  assert.ok(!("disabled" in addHere(1).attrs));
+  assert.ok("disabled" in addHere(5).attrs, "the clip runs from 4.25 to 7.75");
+});
+
+test("a discarded part of a video says why and is added whole", () => {
+  const { media } = catalog.videos[1]!;
+  const html = detailWith({ kind: "moment", media, at: 9 }, (_, found) => { found.videos[1]!.moments[2]!.discard = { reason: "mostly_black", detail: null }; });
+  const root = auditHtml(html, "detail of a discarded part");
+  const names = buttonNames(root);
+  assert.ok(names.includes("Aggiungi alla timeline") && !names.includes("Aggiungi qui alla timeline"), names.join());
+  assert.match(html, /Scartata: quasi tutta nera/);
+  assert.match(html, /\/stretch\/[0-9a-f]+\?start=8&amp;end=12/);
+  assert.match(html, /non ha superato i filtri dell&#x27;analisi/);
+  assert.doesNotMatch(html, /quella tratteggiata/, "the help of a moment is about another part of the bar");
+});
+
+test("a point that nothing of the bar holds shows the summary", () => {
+  for (const selection of [{ kind: "moment", media: catalog.videos[1]!.media, at: 40 }, { kind: "moment", media: "gone", at: 1 }] as Selection[]) {
+    assert.match(render(detail(selection)), /0:44 di 0:45/);
+  }
+});
+
+test("the video panel lists and counts the moments of the bar, adds them all or a new one, and lists no deleted one", () => {
+  const video = catalog.videos[1]!;
+  const html = detailWith({ kind: "video", media: video.media }, (doc) => { doc.plan.excluded.push({ source: video.source, start: 4, end: 8, reason: "user" }); });
+  const root = auditHtml(html, "detail video");
+  for (const text of ["Aggiungi tutti i momenti", "Aggiungi un momento", "Un clic su un punto vuoto", "2 momenti"]) assert.match(html, new RegExp(text));
+  assert.deepEqual(buttonNames(root).filter((name) => /^\d:\d\d – /.test(name)), ["0:00 – 0:04 · 0,68 · disponibile", "0:08 – 0:12 · 0,67 · disponibile"]);
   assert.doesNotMatch(html, /Ripristina i momenti eliminati/, "deleted moments are not brought back");
 });
 
-const mediaTab = (tab: MediaTab, actions = editable, view = catalog) => render(
+test("a video whose only moment has its clip has nothing left to add in one go", () => {
+  const root = parseHtml(render(detail({ kind: "video", media: catalog.videos[0]!.media })));
+  assert.ok("disabled" in buttonNamed(root, "Aggiungi tutti i momenti").attrs);
+  assert.deepEqual(buttonNames(root).filter((name) => /^\d:\d\d – /.test(name)), ["0:00 – 0:12 · 0,71 · nella timeline"]);
+});
+
+const mediaTab = (tab: MediaTab, actions = editable, view = shown) => render(
   <MediaPanel projectId={projectPlanned.id} catalog={view} document={planDocument} waveforms={waveforms} selection={NO_SELECTION}
     tab={tab} actions={actions} color="black" onTab={noop} onColor={noop} onSelect={noop} />);
 
@@ -287,7 +359,7 @@ test("every photo can be hidden or restored with a named button, and a group can
   const names = all(root, (node) => node.tag === "button").map((node) => accessibleName(node, root));
   assert.ok(names.some((name) => /^Nascondi la foto IMG_\d+\.jpg$/.test(name)));
   assert.ok(!names.some((name) => /^Aggiungi alla timeline le foto del gruppo/.test(name)), "every photo of the fixture is already in the timeline");
-  const spare = clone(catalog);
+  const spare = clone(shown);
   spare.photos.forEach((photo) => { if (photo.status === "selected") photo.status = "available"; });
   const rootSpare = auditHtml(mediaTab("photos", editable, spare), "photos with something to add");
   const addAll = all(rootSpare, (node) => node.tag === "button" && /^Aggiungi alla timeline le foto del gruppo/.test(node.attrs["aria-label"] ?? ""));
@@ -300,23 +372,67 @@ test("every photo can be hidden or restored with a named button, and a group can
 });
 
 test("the photos that can be added are draggable, the ones in the timeline are not", () => {
-  const spare = clone(catalog);
+  const spare = clone(shown);
   spare.photos.forEach((photo, index) => { photo.status = index % 2 === 0 ? "available" : "selected"; photo.discard = null; });
   const cells = all(parseHtml(mediaTab("photos", editable, spare)), (node) => node.tag === "li" && node.attrs.class === "thumbcell");
   assert.ok(cells.length > 0);
   assert.ok(cells.some((cell) => cell.attrs.draggable === "true") && cells.some((cell) => cell.attrs.draggable !== "true"));
 });
 
-test("the bar of a video has handles for the moments in the timeline and drags for the others", () => {
-  const view = clone(catalog);
-  const root = auditHtml(mediaTab("videos", editable, view), "videos with handles");
+const hitNames = (root: HtmlNode) => all(root, (node) => node.attrs.class === "moment__hit").map((node) => accessibleName(node, root));
+const boxes = (root: HtmlNode) => all(root, (node) => node.attrs.class?.startsWith("moment ") === true);
+
+/** The Videos tab for a plan where the only clip of the first video has another range (and the video another length). */
+const barWith = (range: { start: number; end: number }, length = 12, selection: Selection = NO_SELECTION) => {
+  const doc = clone(planDocument);
+  Object.assign(doc.plan.elements.find((element) => element.type === "video")!, range, { duration: range.end - range.start });
+  const videos = clone(catalog);
+  videos.videos[0]!.duration = length;
+  return parseHtml(render(<MediaPanel projectId={projectPlanned.id} catalog={withPlan(videos, doc.plan)} document={doc} waveforms={waveforms}
+    selection={selection} tab="videos" actions={editable} color="black" onTab={noop} onColor={noop} onSelect={noop} />));
+};
+
+test("the bar of a video has a box per moment and one per clip, handles on the clips and drags on the moments", () => {
+  const root = auditHtml(mediaTab("videos"), "videos with handles");
   const handles = all(root, (node) => node.attrs.role === "separator");
-  assert.equal(handles.length, 2, "one moment of the first video is in the timeline: a start and an end");
+  assert.equal(handles.length, 2, "one clip of the first video: a start and an end");
   assert.deepEqual(handles.map((node) => node.attrs["aria-valuenow"]), [String(firstMoment.start), String(firstMoment.end)]);
   assert.match(handles[0]!.attrs["aria-label"] ?? "", /^Inizio del momento: VID_0000\.mp4$/);
-  assert.ok(all(root, (node) => node.attrs.class?.startsWith("moment ") === true && node.attrs.draggable === "true").length >= 2);
-  assert.equal(all(parseHtml(mediaTab("videos", readOnly, view)), (node) => node.attrs.role === "separator").length, 0);
-  assert.match(mediaTab("videos"), /Aggiungi i momenti/);
+  assert.deepEqual(boxes(root).map((node) => [node.attrs.class, node.attrs.draggable === "true"]), [["moment moment--available", true], ["moment moment--selected", false]]);
+  assert.deepEqual(hitNames(root), ["Momento da 0:00 a 0:12, disponibile", `Nella timeline da ${clock(firstMoment.start ?? 0)} a ${clock(firstMoment.end ?? 0)}`]);
+  assert.equal(all(parseHtml(mediaTab("videos", readOnly)), (node) => node.attrs.role === "separator").length, 0);
+  assert.equal(boxes(parseHtml(mediaTab("videos", readOnly))).filter((node) => node.attrs.draggable === "true").length, 0);
+  const addable = all(root, (node) => /^Aggiungi alla timeline i momenti non usati/.test(node.attrs["aria-label"] ?? ""));
+  assert.deepEqual(addable.map((node) => node.attrs["aria-label"]), ["Aggiungi alla timeline i momenti non usati di VID_0001.mp4"], "the moment of the first video has its clip");
+});
+
+test("a video whose free moments are too short for a clip does not offer to add them", () => {
+  const video = catalog.videos[1]!;
+  const sliver = (doc: typeof planDocument) => { doc.plan.excluded.push({ source: video.source, start: 0, end: 11.5, reason: "user" }); };
+  const doc = clone(planDocument);
+  sliver(doc);
+  const tab = parseHtml(mediaTab("videos", editable, withPlan(catalog, doc.plan)));
+  assert.equal(all(tab, (node) => /^Aggiungi alla timeline i momenti non usati/.test(node.attrs["aria-label"] ?? "")).length, 0);
+  assert.equal(all(tab, (node) => node.attrs.class === "video__row" && node.attrs.draggable === "true").length, 0);
+  assert.ok("disabled" in buttonNamed(parseHtml(detailWith({ kind: "video", media: video.media }, sliver)), "Aggiungi tutti i momenti").attrs);
+});
+
+test("a selected point of a video marks the moment that holds it", () => {
+  const root = barWith({ start: 4, end: 8 }, 12, { kind: "moment", media: catalog.videos[0]!.media, at: 1 });
+  assert.equal(all(root, (node) => node.attrs.class === "moment moment--available is-selected").length, 1);
+  assert.equal(all(root, (node) => node.attrs.class === "moment__hit" && node.attrs["aria-pressed"] === "true").length, 1);
+});
+
+test("a moment its clip covers whole keeps its frame and has no button of its own", () => {
+  const root = barWith({ start: 0, end: 12 });
+  assert.deepEqual(boxes(root).map((node) => node.attrs.class), ["moment moment--available", "moment moment--selected"]);
+  assert.deepEqual(hitNames(root), ["Nella timeline da 0:00 a 0:12"]);
+});
+
+test("on a long video the boxes keep their real width and the bar scrolls", () => {
+  const root = barWith({ start: 4, end: 7 }, 600);
+  assert.match(all(root, (node) => node.attrs.class === "momentbar")[0]!.attrs.style ?? "", /min-width:2400px/);
+  assert.match(all(root, (node) => node.attrs.class === "moment moment--selected")[0]!.attrs.style ?? "", /width:0\.5%/);
 });
 
 test("the top bar has undo and redo with their shortcuts, and says whether the plan is saved", () => {
@@ -343,12 +459,13 @@ test("the notice after a removal has an undo button and a close button", () => {
   assert.equal(all(parseHtml(render(<Toast text="x" closeLabel="Chiudi" onClose={noop} />)), (node) => node.tag === "button").length, 1, "a notice that only informs");
 });
 
-test("the confirmation of a regeneration says what is kept when the plan has edits, and the settings offer it", () => {
+test("the confirmation of a regeneration says that a copy is kept and, with edits, what is not chosen again; the settings offer it", () => {
   const plain = render(<RegenerateDialog edited={false} working={false} onConfirm={noop} onCancel={noop} />);
   const edited = render(<RegenerateDialog edited working={false} onConfirm={noop} onCancel={noop} />);
   const root = auditHtml(edited, "regenerate");
   assert.equal(root.children[0]?.attrs.role, "alertdialog");
-  assert.doesNotMatch(plain, /plan_history/);
+  assert.match(plain, /plan_history/);
+  assert.doesNotMatch(plain, /nascoste e i momenti eliminati/);
   assert.match(edited, /plan_history/);
   assert.match(edited, /nascoste e i momenti eliminati/);
   assert.equal(all(root, (node) => node.tag === "button").length, 2);
@@ -379,7 +496,6 @@ const dip = allEffects.find(({ effect }) => effect.type === "dip")!;
 const fadeIn = allEffects.find(({ effect }) => effect.type === "fade_in")!;
 const fadeOut = allEffects.find(({ effect }) => effect.type === "fade_out")!;
 const effectSelection = ({ element, effect }: (typeof allEffects)[number]): Selection => ({ kind: "effect", element: element.id, id: effect.id });
-const buttonNames = (root: HtmlNode) => all(root, (node) => node.tag === "button").map((node) => accessibleName(node, root));
 
 test("the transitions on the clips can be dragged, and so can the track names of the music lane, unless the plan is read-only", () => {
   const draggable = (html: string, pattern: RegExp) => all(parseHtml(html), (node) => node.attrs.draggable === "true" && pattern.test(node.attrs.class ?? "")).length;
@@ -509,7 +625,7 @@ test("the Music tab adds a track with a named button, all of them, and restores 
   assert.ok(toolbar.every((node) => "disabled" in node.attrs), "the track is in the video and nothing is deleted (it is whole: 20 s of 20 s)");
   const trimmed = clone(planDocument);
   trimmed.plan.music!.tracks[0]!.parts = [{ start: 0, end: 12, muted: false, fade_in: 1, fade_out: 0 }];
-  const withGap = render(<MediaPanel projectId="p" catalog={catalog} document={trimmed} waveforms={waveforms} selection={NO_SELECTION} tab="music" actions={editable} color="black" onTab={noop} onColor={noop} onSelect={noop} />);
+  const withGap = render(<MediaPanel projectId="p" catalog={shown} document={trimmed} waveforms={waveforms} selection={NO_SELECTION} tab="music" actions={editable} color="black" onTab={noop} onColor={noop} onSelect={noop} />);
   const rootGap = auditHtml(withGap, "music tab with a deleted stretch");
   assert.ok(!("disabled" in all(rootGap, (node) => node.tag === "button" && accessibleName(node, rootGap) === "Ripristina le parti eliminate")[0]!.attrs));
   const locked = all(parseHtml(mediaTab("music", readOnly)), (node) => node.tag === "button" && ["Aggiungi i brani", "Ripristina le parti eliminate", "Aggiungi al video: brano.wav"].includes(node.attrs["aria-label"] ?? "") || node.attrs.draggable === "true");
@@ -740,7 +856,7 @@ function withSound(has: boolean | null = true) {
   const clip = document.plan.elements.find((element) => element.type === "video")!;
   const from = clip.start ?? 0;
   clip.audio = { start: from + 1, end: from + 3, volume: 0.8, fade_in: 0.5, fade_out: 0, origin: "user" };
-  const library = clone(catalog);
+  const library = withPlan(clone(catalog), document.plan);
   for (const video of library.videos) video.has_audio = has;
   return { document, library, clip };
 }
@@ -833,4 +949,122 @@ test("the preview of a clip has a new address after a saved change, or the brows
   assert.notEqual(address(louder), address(document));
   assert.equal(address(clone(document)), address(document), "the same clip, the same address");
   assert.equal(address(document, louder), address(document), "an edit still to save keeps the address");
+});
+
+
+/** The fixture report with a problem of every kind the interface explains, so every text is rendered. */
+function troubledReport() {
+  const broken = report.files[0]!;
+  const codes = ["metadata_unreadable", "sampling_failed", "no_candidates", "all_discarded", "all_duplicates", "ai_frame_failed", "ai_model_timeout", "ai_model_failed",
+    "ai_skipped_budget", "ai_skipped_after_failures", "ai_unavailable", "ai_not_offered", "ai_aborted", "date_from_mtime", "analysis_stale", "not_recorded"];
+  const severity = (code: string) => (code.includes("aborted") || code.includes("unreadable") || code === "sampling_failed" ? "error" : code === "not_recorded" || code === "ai_not_offered" || code === "all_duplicates" ? "info" : "warning");
+  return {
+    ...clone(report),
+    ai: { used: true, coverage: { model: "m", mode: "time_budget", limit: 60, candidates: 9, selected: 9, analyzed: 4, from_cache: 1, failed: 2, skipped_by_budget: 3, skipped_after_failures: 0, aborted: false, seconds_per_frame: 31.5, placement: "gpu" }, outcomes: { analyzed: 4, model_failed: 2, skipped_budget: 3 } },
+    problems: codes.map((code) => ({ code, severity: severity(code) as "error" | "warning" | "info", count: 2, files: [{ path: broken.path, media: broken.media, message: "ffprobe said no" }] })),
+    files: [{ ...broken, readable: false, issue: { path: broken.path, code: "metadata_unreadable", message: "ffprobe said no" }, candidates: 0, eligible: 0 }, ...report.files.slice(1)],
+  };
+}
+
+test("the report: sections have headings, the table has headers, every problem explains itself", () => {
+  const html = render(<ReportView projectId={projectPlanned.id} report={troubledReport()} onOpenEditor={noop} />);
+  const root = auditHtml(html, "report");
+  assert.equal(all(root, (node) => node.tag === "h1").length, 1);
+  assert.ok(all(root, (node) => node.tag === "h2").length >= 8);
+  assert.ok(all(root, (node) => node.tag === "th" && node.attrs.scope === "col").length >= 6);
+  assert.equal(all(root, (node) => node.tag === "li" && /problem--/.test(node.attrs.class ?? "")).length, 16);
+  assert.equal((html.match(/Cosa è successo/g) ?? []).length, 16);
+  assert.equal((html.match(/Cosa fare/g) ?? []).length, 16);
+  assert.doesNotMatch(html, /report\.problem\./, "every code has its texts");
+  assert.ok(all(root, (node) => node.attrs.role === "img").length >= 2, "the charts have a text for assistive technology");
+});
+
+test("a clean report says so, and an old one says what it does not know", () => {
+  const clean = render(<ReportView projectId="p" report={{ ...clone(report), problems: [] }} onOpenEditor={noop} />);
+  auditHtml(clean, "report (clean)");
+  assert.match(clean, /Nessun problema/);
+  const old = { ...clone(report), recorded: false, timing: { ...report.timing, recorded: false, total_seconds: null, phases: [] }, ai: { ...report.ai, outcomes: null } };
+  const html = render(<ReportView projectId="p" report={old} onOpenEditor={noop} />);
+  auditHtml(html, "report (old)");
+  assert.match(html, /I tempi non sono stati registrati/);
+  assert.match(html, /non registrato/);
+});
+
+const troubledProject = (): ProjectState => {
+  const project = clone(projectPlanned);
+  project.analysis.problems = [{ code: "ai_model_timeout", severity: "warning", count: 4 }, { code: "ai_skipped_budget", severity: "warning", count: 12 }];
+  return project;
+};
+
+test("the report button warns, with the reasons, only when a new run may solve something", () => {
+  const button = (project: ProjectState) => {
+    const root = auditHtml(render(<TopBar project={project} catalog={catalog} requested={30} working={false} onChangeFolder={noop} onSettings={noop} onReport={noop} />), "top bar with the report");
+    return all(root, (node) => node.tag === "button" && (node.attrs["aria-label"] ?? "").startsWith("Report analisi"))[0]!;
+  };
+  const calm = button(projectPlanned);
+  assert.equal(calm.attrs["aria-label"], "Report analisi");
+  assert.equal(calm.attrs.title, "Report analisi");
+  assert.equal(all(calm, (node) => node.tag === "svg").length, 1);
+  const warned = button(troubledProject());
+  assert.equal(warned.attrs["aria-label"], "Report analisi: 2 tipi di problema da rivedere");
+  assert.match(warned.attrs.title ?? "", /Il modello non ha risposto in tempo: 4\n• Fotogrammi fuori dal tempo dell(&#x27;|')IA: 12/);
+  assert.equal(all(warned, (node) => node.tag === "svg").length, 2, "an icon, not only the colour");
+});
+
+test("the report button at the end of an analysis warns, with the reasons, only when a new run may solve something", () => {
+  const button = (problems: ProjectState["analysis"]["problems"]) =>
+    all(auditHtml(render(<ReportButton problems={problems} onReport={noop} />), "report button"), (node) => node.tag === "button")[0]!;
+  const clean = button([]);
+  assert.equal(all(clean, (node) => node.tag === "svg").length, 0);
+  assert.equal(clean.attrs.title, undefined);
+  const warned = button([{ code: "ai_model_timeout", severity: "warning", count: 4 }]);
+  assert.equal(all(warned, (node) => node.tag === "svg").length, 1);
+  assert.match(warned.attrs.title ?? "", /nuovo tentativo può risolvere:\n• .+: 4$/);
+});
+
+test("the report offers to complete the analysis, a new plan and the settings, and says when the last run got nothing", () => {
+  const troubled = troubledReport();
+  const box = (ai: typeof troubled.ai) => render(<ReportView projectId="p" report={troubled} onOpenEditor={noop}
+    retry={<RetryAnalysis project={troubledProject()} ai={ai} onSettings={noop} onStarted={noop} />} />);
+  const html = box(troubled.ai);
+  const root = auditHtml(html, "report with the retry");
+  assert.equal(all(root, (node) => node.tag === "button" && accessibleName(node, root) === "Completa l'analisi").length, 1);
+  assert.equal(all(root, (node) => node.tag === "button" && accessibleName(node, root) === "Rigenera il piano…").length, 1);
+  assert.equal(all(root, (node) => node.tag === "button" && accessibleName(node, root) === "Impostazioni").length, 1);
+  assert.doesNotMatch(html, /Rigenerare il piano\?/, "the confirmation appears on the click");
+  assert.doesNotMatch(html, /nessuna risposta nuova/);
+  assert.doesNotMatch(html, /il piano è ancora quello di prima/);
+  assert.match(box({ ...troubled.ai, coverage: { ...troubled.ai.coverage, from_cache: 4 } }), /nessuna risposta nuova/);
+});
+
+test("after an analysis completed on its own the report says the plan is the old one, even with no problems left", () => {
+  const completed = (project: ProjectState): ProjectState => {
+    project.job = { id: "j", type: "analysis", name: null, state: "done", started_at: "now", finished_at: "now", exit: null, plan_revision: null };
+    return project;
+  };
+  const box = (project: ProjectState) => auditHtml(render(<RetryAnalysis project={project} ai={troubledReport().ai} onSettings={noop} onStarted={noop} />), "completed analysis");
+  const names = (root: HtmlNode) => all(root, (node) => node.tag === "button").map((node) => accessibleName(node, root));
+  assert.deepEqual(names(box(completed(clone(projectPlanned)))), ["Rigenera il piano…", "Impostazioni"], "nothing left to complete");
+  assert.deepEqual(names(box(completed(troubledProject()))), ["Completa l'analisi", "Rigenera il piano…", "Impostazioni"]);
+  assert.match(render(<RetryAnalysis project={completed(clone(projectPlanned))} ai={troubledReport().ai} onSettings={noop} onStarted={noop} />), /il piano è ancora quello di prima/);
+});
+
+test("the settings have the time for one frame, empty when the configuration decides", () => {
+  const field = (change: (project: ProjectState) => void) => {
+    const project = clone(projectPlanned);
+    change(project);
+    const root = auditHtml(render(<SettingsForm project={project} mode="edit" onSaved={noop} onStarted={noop} ai={aiAvailable} tracks={[]} />), "settings with the time for one frame");
+    return all(root, (node) => node.attrs.id === "s-ai-timeout")[0]!;
+  };
+  assert.equal(field((project) => { project.settings.ai = null; }).attrs.value, "");
+  assert.equal(field((project) => { project.settings.ai_timeout = 300; }).attrs.value, "300");
+  assert.ok("disabled" in field((project) => { project.settings.ai = false; }).attrs);
+});
+
+test("leaving the application asks first; without the launcher there is no button", () => {
+  assert.equal(render(<ExitButton />), "");
+  const root = auditHtml(render(<ExitDialog onConfirm={noop} onCancel={noop} />), "exit dialog");
+  const dialog = all(root, (node) => node.tag === "dialog")[0]!;
+  assert.equal(accessibleName(dialog, root), "Chiudere Vacation Memories?");
+  assert.deepEqual(all(root, (node) => node.tag === "button").map((node) => accessibleName(node, root)), ["Esci", "Annulla"]);
 });

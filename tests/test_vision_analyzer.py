@@ -9,7 +9,7 @@ from fake_ollama import VALID_ANSWER, Reply
 from PIL import Image
 from system_fakes import MODEL
 
-from vacation_memories.ai.ollama_client import OllamaClient
+from vacation_memories.ai.ollama_client import OllamaClient, OllamaError, OllamaTimeout
 from vacation_memories.ai.vision_analyzer import (
     MAX_CONSECUTIVE_FAILURES,
     VisionAnalyzer,
@@ -85,7 +85,8 @@ class TestAnalyzeImage:
 
     def test_no_more_than_one_retry(self, fake_ollama):
         fake_ollama.script.extend([Reply(status=500)] * 3)
-        assert make_analyzer(fake_ollama).analyze_image(Image.new("RGB", (64, 64))) is None
+        with pytest.raises(OllamaError, match="500"):
+            make_analyzer(fake_ollama).analyze_image(Image.new("RGB", (64, 64)))
         assert len(fake_ollama.chat_requests) == 2
 
     @pytest.mark.parametrize("content", ["not json {", '"just text"', "[1, 2]", ""])
@@ -100,6 +101,11 @@ class TestAnalyzeImage:
         result = make_analyzer(fake_ollama, timeout=0.2).analyze_image(Image.new("RGB", (64, 64)))
         assert result is not None
         assert len(fake_ollama.chat_requests) == 2
+
+    def test_two_timeouts_are_told_apart_from_the_other_failures(self, fake_ollama):
+        fake_ollama.script.extend([Reply(VALID_ANSWER, delay=0.5)] * 2)
+        with pytest.raises(OllamaTimeout):
+            make_analyzer(fake_ollama, timeout=0.2).analyze_image(Image.new("RGB", (64, 64)))
 
     def test_an_invalid_field_is_null_and_does_not_cost_a_retry(self, fake_ollama):
         fake_ollama.script.append(Reply({**VALID_ANSWER, "moment_type": "party", "narrative_value": 9}))
@@ -412,3 +418,63 @@ class TestStop:
         assert outcome.coverage.failed == 0 and not outcome.coverage.aborted
         analyzer.close()
         assert fake_ollama.unload_requests == 0  # nothing to unload from a job that is stopping
+
+
+class TestOutcomes:
+    """What became of the frame of every candidate, for the report of the editor."""
+
+    def test_every_frame_has_the_outcome_it_got(self, fake_ollama, media, candidates):
+        clock = FakeClock()
+        fake_ollama.script.extend([Reply(status=500)] * 2)  # the best frame fails on both attempts
+        fake_ollama.on_chat = lambda body: (clock.advance(2.0), Reply(VALID_ANSWER))[1]
+        outcome = analyze_candidates(candidates, media, make_analyzer(fake_ollama), time_budget=10.0, clock=clock)
+        assert outcome.outcomes[BY_PRIORITY[0]] == "model_failed"
+        assert [outcome.outcomes[name] for name in BY_PRIORITY[1:6]] == ["analyzed"] * 5  # the warm-up and what is affordable
+        assert [outcome.outcomes[name] for name in BY_PRIORITY[6:]] == ["skipped_budget"] * 4
+        assert sorted(outcome.outcomes) == sorted(BY_PRIORITY)
+
+    def test_an_unreadable_file_is_a_frame_failure(self, fake_ollama, photos, candidates):
+        (photos / "p3.jpg").write_bytes(b"not an image")
+        files = {file.rel_path: file for file in scan_media(photos)}
+        outcome = analyze_candidates(candidates, files, make_analyzer(fake_ollama), frames=3)
+        assert outcome.outcomes["p3.jpg"] == "frame_failed"
+        assert {outcome.outcomes[name] for name in BY_PRIORITY[1:3]} == {"analyzed"}
+
+    def test_a_frame_that_times_out_twice_has_its_own_outcome(self, fake_ollama, media, candidates):
+        fake_ollama.script.extend([Reply(VALID_ANSWER, delay=0.6)] * 2)
+        outcome = analyze_candidates(candidates, media, make_analyzer(fake_ollama, timeout=0.3), frames=3)
+        assert outcome.outcomes[BY_PRIORITY[0]] == "model_timeout" and outcome.coverage.failed == 1
+        assert {outcome.outcomes[name] for name in BY_PRIORITY[1:3]} == {"analyzed"}
+
+    def test_timeouts_in_a_row_stop_the_phase_like_the_other_failures(self, fake_ollama, media, candidates):
+        fake_ollama.on_chat = lambda body: Reply(VALID_ANSWER, delay=0.4)
+        outcome = analyze_candidates(candidates, media, make_analyzer(fake_ollama, timeout=0.1), frames=10)
+        counts = {name: list(outcome.outcomes.values()).count(name) for name in set(outcome.outcomes.values())}
+        assert outcome.coverage.aborted
+        assert counts == {"model_timeout": MAX_CONSECUTIVE_FAILURES, "skipped_after_failures": 10 - MAX_CONSECUTIVE_FAILURES}
+
+    def test_the_frames_left_after_an_outage_are_skipped_after_failures(self, fake_ollama, media, candidates):
+        fake_ollama.on_chat = lambda body: Reply(status=500)
+        outcome = analyze_candidates(candidates, media, make_analyzer(fake_ollama), frames=10)
+        counts = {name: list(outcome.outcomes.values()).count(name) for name in set(outcome.outcomes.values())}
+        assert counts == {"model_failed": MAX_CONSECUTIVE_FAILURES, "skipped_after_failures": 10 - MAX_CONSECUTIVE_FAILURES}
+
+
+class TestOrderAfterFailures:
+    def test_the_frames_that_failed_least_go_first_so_every_frame_gets_its_turn(self, fake_ollama, media, candidates,
+                                                                                tmp_path):
+        fake_ollama.on_chat = lambda body: Reply(status=500)
+        failed = []
+        for _run in range(4):
+            with CacheManager(tmp_path / "work") as cache:
+                outcome = analyze_candidates(candidates, media, make_analyzer(fake_ollama, cache), frames=10)
+            failed.append({name for name, what in outcome.outcomes.items() if what == "model_failed"})
+        assert failed == [set(BY_PRIORITY[:3]), set(BY_PRIORITY[3:6]), set(BY_PRIORITY[6:9]),
+                          {BY_PRIORITY[9], *BY_PRIORITY[:2]}]
+
+    def test_the_failures_do_not_change_which_frames_are_selected(self, fake_ollama, media, candidates, tmp_path):
+        with CacheManager(tmp_path / "work") as cache:
+            fake_ollama.script.extend([Reply(status=500)] * 2)
+            analyze_candidates(candidates, media, make_analyzer(fake_ollama, cache), frames=4)
+            again = analyze_candidates(candidates, media, make_analyzer(fake_ollama, cache), frames=4)
+        assert set(again.results) == set(BY_PRIORITY[:4])

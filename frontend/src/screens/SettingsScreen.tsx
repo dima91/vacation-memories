@@ -21,6 +21,7 @@ interface Form {
   ai: AiChoice;
   aiTimeBudget: string;
   aiFrames: string;
+  aiTimeout: string;
   audioAnalysis: boolean;
   assumeTz: string;
   duration: string;
@@ -39,6 +40,7 @@ export function formFrom(settings: Settings): Form {
     ai: settings.ai === null ? "auto" : settings.ai ? "yes" : "no",
     aiTimeBudget: settings.ai_time_budget === null ? "" : String(settings.ai_time_budget),
     aiFrames: settings.ai_frames === null ? "" : String(settings.ai_frames),
+    aiTimeout: settings.ai_timeout === null ? "" : String(settings.ai_timeout),
     audioAnalysis: settings.audio_analysis,
     assumeTz: settings.assume_tz ?? "",
     duration: settings.duration,
@@ -61,6 +63,7 @@ export function settingsFrom(form: Form): Settings {
     ai: form.ai === "auto" ? null : form.ai === "yes",
     ai_time_budget: numberOrNull(form.aiTimeBudget),
     ai_frames: numberOrNull(form.aiFrames),
+    ai_timeout: numberOrNull(form.aiTimeout),
     audio_analysis: form.audioAnalysis,
     assume_tz: form.assumeTz.trim() === "" ? null : form.assumeTz.trim(),
     duration: form.duration.trim(),
@@ -101,6 +104,23 @@ export function RegenerateDialog({ edited, working, onConfirm, onCancel }: { edi
   );
 }
 
+/** The AI was asked for but is not available: wait and try again, or go on without it. */
+export function AiChoiceDialog({ reason, onWait, onWithout }: { reason: string; onWait: () => void; onWithout: () => void }) {
+  const { t } = useI18n();
+  return (
+    <div className="notice notice--warn" role="alertdialog" aria-labelledby="ai-choice-title" aria-describedby="ai-choice-body">
+      <div>
+        <p id="ai-choice-title"><strong>{t("ai.choice.title")}</strong></p>
+        <p id="ai-choice-body">{t(aiChoiceBody(reason))}</p>
+        <div className="actions">
+          <button type="button" className="btn" onClick={onWait}>{t("ai.choice.wait")}</button>
+          <button type="button" className="btn" onClick={onWithout}>{t("ai.choice.without")}</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function SettingsForm({ project, mode, onSaved, onStarted, onBack, ai, tracks, initial }: Props & { ai: AiStatus | null; tracks: string[]; initial?: Form }) {
   const { t, languages, language, setLanguage } = useI18n();
   const [form, setForm] = useState<Form>(() => initial ?? formFrom(project.settings));
@@ -135,7 +155,7 @@ export function SettingsForm({ project, mode, onSaved, onStarted, onBack, ai, tr
     setConfirming(false);
     try {
       if (withAi === undefined && !(await save())) return;
-      await api.startPlan(project.id, withAi);
+      await api.startAnalysis(project.id, "plan", withAi);
       onStarted();
     } catch (failure) {
       if (failure instanceof ApiFailure && failure.code === "ai_unavailable") setChoice(String(failure.details.reason ?? ""));
@@ -261,6 +281,10 @@ export function SettingsForm({ project, mode, onSaved, onStarted, onBack, ai, tr
           <input id="s-frames" type="number" min={1} inputMode="numeric" value={form.aiFrames} disabled={form.ai === "no"}
             onChange={(event) => set("aiFrames", event.target.value)} aria-describedby="s-frames-hint" />
         </Field>
+        <Field id="s-ai-timeout" label={t("settings.aiTimeout")} hint={t("settings.aiTimeout.hint")} error={fieldError("ai_timeout")}>
+          <input id="s-ai-timeout" type="number" min={1} inputMode="numeric" value={form.aiTimeout} disabled={form.ai === "no"}
+            onChange={(event) => set("aiTimeout", event.target.value)} aria-describedby="s-ai-timeout-hint" />
+        </Field>
         <Field id="s-jobs" label={t("settings.jobs")} hint={t("settings.jobs.hint")} error={fieldError("jobs")}>
           <input id="s-jobs" type="text" value={form.jobs} onChange={(event) => set("jobs", event.target.value)} aria-describedby="s-jobs-hint" />
         </Field>
@@ -285,18 +309,7 @@ export function SettingsForm({ project, mode, onSaved, onStarted, onBack, ai, tr
 
       {confirming ? <RegenerateDialog edited={project.plan.edited} working={working} onConfirm={() => void start()} onCancel={() => setConfirming(false)} /> : null}
 
-      {choice !== null ? (
-        <div className="notice notice--warn" role="alertdialog" aria-labelledby="ai-choice-title" aria-describedby="ai-choice-body">
-          <div>
-            <p id="ai-choice-title"><strong>{t("ai.choice.title")}</strong></p>
-            <p id="ai-choice-body">{t(aiChoiceBody(choice))}</p>
-            <div className="actions">
-              <button type="button" className="btn" onClick={() => void start()}>{t("ai.choice.wait")}</button>
-              <button type="button" className="btn" onClick={() => void start(false)}>{t("ai.choice.without")}</button>
-            </div>
-          </div>
-        </div>
-      ) : null}
+      {choice !== null ? <AiChoiceDialog reason={choice} onWait={() => void start()} onWithout={() => void start(false)} /> : null}
 
       <div className="actions">
         {mode === "analyze" ? (
@@ -314,7 +327,7 @@ export function SettingsForm({ project, mode, onSaved, onStarted, onBack, ai, tr
   );
 }
 
-export function SettingsScreen(props: Props) {
+export function SettingsScreen({ onChangeFolder, ...props }: Props & { onChangeFolder: () => void }) {
   const { t } = useI18n();
   const [ai, setAi] = useState<AiStatus | null>(null);
   const [catalog, setCatalog] = useState<Catalog | null>(null);
@@ -330,7 +343,10 @@ export function SettingsScreen(props: Props) {
     <main className="screen screen--narrow" id="content">
       <h1>{t("settings.title")}</h1>
       <p className="screen__intro">{t("settings.intro")}</p>
-      <p className="screen__sub">{t("settings.folder", { folder: props.project.folder === "." ? t("folders.root") : props.project.folder })}</p>
+      <p className="screen__sub">
+        {t("settings.folder", { folder: props.project.folder === "." ? t("folders.root") : props.project.folder })}{" "}
+        <button type="button" className="link" onClick={onChangeFolder}>{t("top.change")}</button>
+      </p>
       <SettingsForm {...props} ai={ai} tracks={catalog?.music.tracks.map((track) => track.file) ?? []} />
     </main>
   );

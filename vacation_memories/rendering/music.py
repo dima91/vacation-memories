@@ -119,6 +119,9 @@ def load_music(
             fitted = _fit_part(part, path, known, where, warn)
             if fitted is not None:
                 parts.append(fitted)
+    if not parts:  # FFmpeg cannot join zero parts
+        warn("the plan has music, but none of its parts can be played: the video has no music")
+        return None
     return PartsMusic(tuple(parts), music.offset, tuple(entry.file for entry in music.tracks))
 
 

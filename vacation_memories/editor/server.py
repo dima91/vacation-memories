@@ -28,7 +28,6 @@ from vacation_memories.editor import jobs as job_module
 from vacation_memories.editor import media
 from vacation_memories.editor.catalog import (
     build_catalog,
-    candidate_clip_id,
     file_id,
     music_tracks,
     transition_library,
@@ -37,6 +36,7 @@ from vacation_memories.editor.errors import ApiError, bad_request, conflict, not
 from vacation_memories.editor.ids import is_opaque_id, opaque_id
 from vacation_memories.editor.jobs import JobManager
 from vacation_memories.editor.projects import DEFAULT_NAME, Project, Projects, revision_of, valid_video_name
+from vacation_memories.editor.report import build_report, retryable_problems
 from vacation_memories.planning.edit_plan import (
     DIP,
     FADE_IN,
@@ -64,6 +64,8 @@ MAX_BODY_BYTES = 8 * 1024 * 1024
 MAX_DISCARD_BYTES = 32 * 1024 * 1024
 CHUNK_BYTES = 64 * 1024
 DEFAULT_PREVIEW_OUTPUT = OutputSpec(1920, 1080, 30.0)  # the frame of the previews while there is no plan
+# The segments of the analysis end with the last decoded frame, which may be a little past the declared duration.
+PREVIEW_OVERRUN_SECONDS = 0.5
 DURATION_TOLERANCE = 0.05  # of the requested duration (section 14)
 STATIC_DIR = Path(__file__).parent / "static"
 SECURITY_HEADERS = {
@@ -198,9 +200,11 @@ class EditorApp:
                 and job["state"] == "done" and job["name"] is not None and preview["name"] == f"{job['name']}_preview"
                 and job["plan_revision"] and plan["revision"] and job["plan_revision"] != plan["revision"]):
             preview = {**preview, "outdated": True}
+        analysis = project.analysis()
+        analysis["problems"] = retryable_problems(self._document(project), analysis)
         return {
             "id": project.id, "folder": project.folder, "settings": project.settings(),
-            "analysis": project.analysis(), "plan": plan, "preview": preview,
+            "analysis": analysis, "plan": plan, "preview": preview,
             "exports": videos["exports"], "job": job, "busy": self._busy_elsewhere(project),
         }
 
@@ -362,6 +366,9 @@ class EditorApp:
         catalog["revision"] = None if plan is None else revision_of(project.plan_path.read_bytes())
         return catalog
 
+    def report(self, project: Project) -> dict:
+        return build_report(self._document(project), project.analysis())
+
     def thumb(self, project: Project, media_id: str, at: str | None) -> FileResponse:
         document = self._document(project)
         entry = next((item for item in (document or {}).get("files", []) if file_id(item["path"]) == media_id), None)
@@ -400,15 +407,22 @@ class EditorApp:
         path = media.clip_preview(project.workdir, project.input_dir, element, plan.output, self.runner)
         return FileResponse(path, "video/mp4")
 
-    def candidate_clip(self, project: Project, clip_id: str) -> FileResponse:
-        """The preview of a moment of the analysis, whether or not it is in the plan."""
-        document = self._document(project) or {}
-        candidate = next((item for item in document.get("candidates", [])
-                          if item["type"] == "video" and candidate_clip_id(item["id"]) == clip_id), None)
-        if candidate is None:
-            raise not_found("candidate")
-        start, end = candidate["start"], candidate["end"]
-        element = PlanElement(candidate["source"], VIDEO, end - start, start=start, end=end, id=f"candidate:{candidate['id']}")
+    def stretch_clip(self, project: Project, media_id: str, start: str | None, end: str | None) -> FileResponse:
+        """The preview of any range of a video: a stretch of its bar, in the plan or not."""
+        entry = self._video_entry(project, media_id)
+        duration = entry.get("duration")
+        if not duration:
+            raise ApiError(422, "unreadable_media", "cannot make the preview of this video")
+        refused = bad_request("invalid_time", "start and end must be seconds of the video", field="start")
+        try:
+            first, last = float(start or ""), float(end or "")
+        except ValueError:
+            raise refused from None
+        if not 0 <= first < last <= duration + PREVIEW_OVERRUN_SECONDS:  # NaN fails too
+            raise refused
+        # The start is in the id: making a preview deletes the other files of the same id.
+        element = PlanElement(entry["path"], VIDEO, last - first, start=first, end=last,
+                              id=f"stretch:{media_id}:{first:.1f}")
         return self._preview_of(project, element)
 
     def source_clip(self, project: Project, media_id: str) -> FileResponse:
@@ -451,9 +465,10 @@ class EditorApp:
         if self._busy_elsewhere(project):
             raise conflict("project_busy", "another process is using this project")
         settings = project.settings()
-        if kind == job_module.PLAN:
-            arguments = job_module.plan_arguments(project.input_dir, project.workdir, settings,
-                                                  ai=self._wants_ai(settings, body))
+        analysis = kind in (job_module.PLAN, job_module.ANALYSIS)
+        if analysis:
+            arguments = job_module.analysis_arguments(project.input_dir, project.workdir, settings,
+                                                      ai=self._wants_ai(settings, body), plan=kind == job_module.PLAN)
             name = None
         else:
             if not project.plan_path.is_file():
@@ -463,7 +478,7 @@ class EditorApp:
                 raise bad_request("invalid_name", "the name must be a plain file name without extension", field="name")
             arguments = job_module.render_arguments(project.input_dir, project.workdir, settings, name=name,
                                                     preview=kind == job_module.PREVIEW)
-        revision = None if kind == job_module.PLAN else project.plan_info()["revision"]
+        revision = None if analysis else project.plan_info()["revision"]
         job = self.jobs.start(project.id, project.workdir, kind, arguments, name=name, plan_revision=revision)
         return 202, job.to_dict()
 
@@ -541,10 +556,13 @@ class EditorHandler(BaseHTTPRequestHandler):
         self._dispatch("GET", head=True)
 
     def do_OPTIONS(self) -> None:
-        self._send_error(ApiError(405, "method_not_allowed", "there is no CORS: OPTIONS is not served"))
+        self._dispatch("OPTIONS")
 
     def _dispatch(self, method: str, head: bool = False) -> None:
+        self._body_read = False
         try:
+            if method == "OPTIONS":
+                raise ApiError(405, "method_not_allowed", "there is no CORS: OPTIONS is not served")
             parts = urlsplit(self.path)
             path = unquote(parts.path)
             self.query = {key: values[0] for key, values in parse_qs(parts.query).items()}
@@ -567,6 +585,10 @@ class EditorHandler(BaseHTTPRequestHandler):
         except Exception:
             logger.exception("unexpected error serving %s", self.command)
             self._send_error(ApiError(500, "internal_error", "internal error"))
+        finally:
+            if self._has_unread_body():  # it would be taken for the next request, with headers of its own choosing
+                self._discard_body()
+                self.close_connection = True
 
     def _route(self, method: str, path: str, head: bool) -> None:
         known = False
@@ -598,12 +620,19 @@ class EditorHandler(BaseHTTPRequestHandler):
         if length > MAX_BODY_BYTES:
             raise ApiError(413, "body_too_large", "the body is too large")
         raw = self.rfile.read(length) if length else b""
+        self._body_read = True
         if not raw:
             return {}
         try:
             return json.loads(raw.decode("utf-8"))
         except ValueError:
             raise bad_request("invalid_json", "the body is not valid JSON") from None
+
+    def _has_unread_body(self) -> bool:
+        """Whether the request has a body that no handler read. A chunked one never is: `_body` does not decode it."""
+        if "Transfer-Encoding" in self.headers:
+            return True
+        return not self._body_read and self.headers.get("Content-Length", "0") != "0"
 
     def _discard_body(self) -> None:
         """Read and drop what the client is still sending, so closing does not reset the connection under it."""
@@ -627,6 +656,8 @@ class EditorHandler(BaseHTTPRequestHandler):
             self.send_header(key, value)
         for key, value in (extra or {}).items():
             self.send_header(key, value)
+        if self._has_unread_body():
+            self.send_header("Connection", "close")
         self.end_headers()
 
     def _send_json(self, body: object, status: int = 200) -> None:
@@ -640,10 +671,6 @@ class EditorHandler(BaseHTTPRequestHandler):
             self._send_json(error.to_dict(), error.status)
         except (BrokenPipeError, ConnectionResetError):
             self.close_connection = True
-            return
-        if error.status in (413, 415):
-            self._discard_body()
-            self.close_connection = True  # the unread body would be taken for the next request
 
     def _static(self, path: str) -> "FileResponse":
         relative = path.lstrip("/") or "index.html"
@@ -728,6 +755,10 @@ class EditorHandler(BaseHTTPRequestHandler):
     def catalog(self, p):
         return self.app.catalog(self._project(p))
 
+    @route("GET", r"/projects/(?P<p>[^/]+)/report")
+    def report(self, p):
+        return self.app.report(self._project(p))
+
     @route("GET", r"/projects/(?P<p>[^/]+)/thumb/(?P<media>[^/]+)")
     def thumb(self, p, media):
         if not is_opaque_id(media):
@@ -752,11 +783,11 @@ class EditorHandler(BaseHTTPRequestHandler):
             raise not_found("element")
         return self.app.clip(self._project(p), element)
 
-    @route("GET", r"/projects/(?P<p>[^/]+)/candidate/(?P<clip>[^/]+)")
-    def candidate_clip(self, p, clip):
-        if not is_opaque_id(clip):
-            raise not_found("candidate")
-        return self.app.candidate_clip(self._project(p), clip)
+    @route("GET", r"/projects/(?P<p>[^/]+)/stretch/(?P<media>[^/]+)")
+    def stretch_clip(self, p, media):
+        if not is_opaque_id(media):
+            raise not_found("media")
+        return self.app.stretch_clip(self._project(p), media, self.query.get("start"), self.query.get("end"))
 
     @route("GET", r"/projects/(?P<p>[^/]+)/source/(?P<media>[^/]+)")
     def source_clip(self, p, media):

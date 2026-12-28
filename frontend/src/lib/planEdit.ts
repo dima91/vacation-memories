@@ -91,26 +91,6 @@ export function newMoment(plan: Plan, source: string, range: { start: number; en
   };
 }
 
-/**
- * The elements to add for some candidates: a moment that overlaps one already in the plan, or one added just before it, is left
- * out (the rules do not let moments of a video overlap) and counted.
- */
-export function selectAddable(plan: Plan, items: readonly CatalogItem[]): { elements: PlanElement[]; skipped: number } {
-  const elements: PlanElement[] = [];
-  let skipped = 0;
-  const taken = [...plan.elements];
-  for (const item of items) {
-    if (taken.some((element) => element.id === item.id)) continue;
-    const element = elementFromCandidate(item, plan);
-    const clash = element.type === "video" && taken.some((other) => other.type === "video" && other.source === element.source
-      && (element.start ?? 0) < (other.end ?? 0) - OVERLAP_SECONDS && (other.start ?? 0) < (element.end ?? 0) - OVERLAP_SECONDS);
-    if (clash) { skipped += 1; continue; }
-    elements.push(element);
-    taken.push(element);
-  }
-  return { elements, skipped };
-}
-
 // --- settling the transitions -----------------------------------------------------------------------------------
 
 type Span = [number, number];
@@ -208,14 +188,17 @@ export function conclude(plan: Plan, _previous: Plan, minimum: number): Plan {
 
 // --- the edits -------------------------------------------------------------------------------------------------------
 
-/** Adds elements at a slot (0 to n, before the clip there; the end by default). Adding a hidden one brings it back. */
+/**
+ * Adds elements at a slot (0 to n, before the clip there; the end by default). Adding a hidden photo brings it back; a deleted part
+ * of a video stays deleted under the new clip, which is shown anyway.
+ */
 export function addElements(plan: Plan, additions: readonly PlanElement[], slot: number | null = null, minimum = MIN_EFFECT_SECONDS): Plan {
   const known = new Set(plan.elements.map((element) => element.id));
   const fresh = additions.filter((element, index) => !known.has(element.id) && additions.findIndex((other) => other.id === element.id) === index);
   if (fresh.length === 0) return plan;
   const at = slot === null ? plan.elements.length : clamp(slot, 0, plan.elements.length);
   const elements = [...plan.elements.slice(0, at), ...fresh, ...plan.elements.slice(at)];
-  const excluded = plan.excluded.filter((entry) => !fresh.some((element) => covers(entry, element.source, element.start, element.end)));
+  const excluded = plan.excluded.filter((entry) => entry.start !== null || !fresh.some((element) => covers(entry, element.source, element.start, element.end)));
   return conclude({ ...plan, elements, excluded }, plan, minimum);
 }
 
@@ -256,9 +239,9 @@ export function seamEffects(plan: Plan, id: string): number {
 
 /**
  * Joins a moment to the next one when their edges touch: one clip, with the first's id, from the start of the first to the end of
- * the second. The two moments are gone for good: their stretch goes into `excluded`, so they are not listed again and the planner
- * does not pick them again (a clip of the plan may lie over an exclusion; the rules do not look at it). The seam is no longer an edge, so what sat on it goes: the fade out of the first and the fade in of
- * the second. The rest stays, the second's transitions moved by the length of the first.
+ * the second. Nothing is deleted: without the joined clip, its video is free again. The seam is no longer an edge, so what sat on
+ * it goes: the fade out of the first and the fade in of the second. The rest stays, the second's transitions moved by the length
+ * of the first.
  */
 export function mergeElements(plan: Plan, id: string, minimum = MIN_EFFECT_SECONDS): Plan {
   const second = mergeableWith(plan, id);
@@ -282,7 +265,39 @@ export function mergeElements(plan: Plan, id: string, minimum = MIN_EFFECT_SECON
     ...(audio ? { audio } : {}),
   };
   const elements = plan.elements.flatMap((element, position) => (position === index ? [merged] : position === index + 1 ? [] : [element]));
-  return withExclusion(conclude({ ...plan, elements }, plan, minimum), exclusionOf(first.source, first.start, second.end));
+  return conclude({ ...plan, elements }, plan, minimum);
+}
+
+/**
+ * Cuts a moment in two at `at` (seconds of its video): the inverse of a merge. The first half keeps the id, the second is a new
+ * moment of the user right after it. Each half must last at least `minLength`, or the plan comes back as it is. The fade in and the
+ * dips stay with the half that holds them, the fade out goes to the second; the stretch of sound is cut in two, with no fade at the cut.
+ */
+export function splitElement(
+  plan: Plan, id: string, at: number, minLength: number, minimum = MIN_EFFECT_SECONDS, soundMinimum = SOUND_MIN_SECONDS,
+): Plan {
+  const index = plan.elements.findIndex((element) => element.id === id);
+  const element = plan.elements[index];
+  if (!element || element.type !== "video" || element.start === undefined || element.end === undefined) return plan;
+  const cut = round6(snap(at));
+  const firstLength = round6(cut - element.start);
+  const secondLength = round6(element.end - cut);
+  if (firstLength < minLength - TOLERANCE || secondLength < minLength - TOLERANCE) return plan;
+
+  const stays = (effect: Effect): boolean => effect.type === "fade_in" || (effect.type === "dip" && effect.offset < firstLength);
+  const audio = element.audio;
+  const first: PlanElement = {
+    ...element, origin: "user", end: cut, duration: firstLength, effects: element.effects.filter(stays),
+    ...(audio && audio.end > cut ? { audio: { ...audio, fade_out: 0, origin: "user" as const } } : {}),
+  };
+  const second: PlanElement = {
+    ...element, id: nextUserId(plan), origin: "user", start: cut, duration: secondLength,
+    effects: element.effects.filter((effect) => !stays(effect)).map((effect) => ({ ...effect, offset: Math.max(0, round6(effect.offset - firstLength)) })),
+    ...(audio && audio.start < cut ? { audio: { ...audio, fade_in: 0, origin: "user" as const } } : {}),
+  };
+  const halves = [fitSound(element, first, soundMinimum), fitSound(element, second, soundMinimum)];
+  const elements = plan.elements.flatMap((entry, position) => (position === index ? halves : [entry]));
+  return conclude({ ...plan, elements }, plan, minimum);
 }
 
 /** A photo hidden or a moment deleted: it leaves the timeline and the planner will not choose it again. */
@@ -293,10 +308,17 @@ export function excludeElement(plan: Plan, id: string, minimum = MIN_EFFECT_SECO
   return withExclusion(removeElement(plan, id, minimum), entry);
 }
 
+/** A stretch of a video deleted: the clip in it, if any, leaves the timeline, and the planner will not choose the range again. */
+export function excludeRange(
+  plan: Plan, source: string, range: { start: number; end: number }, clipId: string | null, minimum = MIN_EFFECT_SECONDS,
+): Plan {
+  const without = clipId === null ? plan : removeElement(plan, clipId, minimum);
+  return withExclusion(without, exclusionOf(source, range.start, range.end));
+}
+
+/** A photo of the catalog hidden, in the timeline or not. */
 export function excludeCandidate(plan: Plan, item: CatalogItem, minimum = MIN_EFFECT_SECONDS): Plan {
-  const isMoment = item.start !== undefined && item.end !== undefined;
-  const without = removeElement(plan, item.id, minimum);
-  return withExclusion(without, exclusionOf(item.source, isMoment ? item.start : null, isMoment ? item.end : null));
+  return withExclusion(removeElement(plan, item.id, minimum), exclusionOf(item.source));
 }
 
 /** Takes back the exclusions the predicate selects. */
@@ -306,7 +328,7 @@ export function restoreWhere(plan: Plan, selected: (exclusion: Exclusion) => boo
 }
 
 export const restoreCandidate = (plan: Plan, item: CatalogItem): Plan =>
-  restoreWhere(plan, (exclusion) => covers(exclusion, item.source, item.start, item.end));
+  restoreWhere(plan, (exclusion) => covers(exclusion, item.source));
 
 /** The duration of a photo, in the server's range and on the grid of a tenth of a second; it becomes the user's. */
 export function setPhotoDuration(plan: Plan, id: string, seconds: number, bounds: Range = PHOTO_BOUNDS, minimum = MIN_EFFECT_SECONDS): Plan {

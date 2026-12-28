@@ -391,7 +391,7 @@ class _Run:
         self.progress.phase("planning", 1)
         ranking = analysis.ranking
         rules = RenderConfig.from_settings(settings).rules
-        # A plan with user edits is copied into plan_history/ before it is overwritten; its exclusions stay.
+        # The existing plan is copied into plan_history/ before it is overwritten; its exclusions stay.
         excluded = keep_user_edits(self.workdir / PLAN_NAME)
         result = plan_edit(ranking, target=params.duration, output=self._output_spec(), config=settings.selection,
                            rules=rules, structure=params.structure, assumed_tz=params.assume_tz, excluded=excluded,

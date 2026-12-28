@@ -4,7 +4,8 @@
 It runs on the host, with the standard library only (PyInstaller bundles the interpreter, `scripts/build_launcher.py`
 builds the executable). It extracts the compose files it carries, asks the few environment variables on the first
 start in a small page shown in a Google Chrome `--app` window, pulls the published image, starts `editor` and
-`nginx`, and sends the same window to the editor. When the window is closed it runs `docker compose stop`.
+`nginx`, and sends the same window to the editor. On close it runs `docker compose stop`, with a closing dialog on
+screen until every container is stopped.
 
 The server never opens a browser and the containers do not depend on a display: only this host-side program does.
 """
@@ -39,6 +40,7 @@ PROJECT_NAME = "vacation-memories-app"
 MODELS_VOLUME = "vacation-ollama-models"
 # What the application writes at the top of the work folder; the exported videos live in `projects/`.
 WORK_ENTRIES = ("projects", "tmp", "run.log", "runtime_profile.json", ".lock", "status.json", ".cache")
+PROJECT_FOLDER = re.compile(r"^[a-z0-9-]+-[0-9a-f]{8}$")  # `project_id` of the editor
 WINDOW_TITLE = "Vacation Memories"
 EDITOR_URL = "http://127.0.0.1:8080"
 HEALTH_URL = EDITOR_URL + "/api/health"
@@ -57,6 +59,11 @@ PAYLOAD_FILES = (
 UP_WAIT_SECONDS = 240
 OLLAMA_NOTICE_SECONDS = 8
 HEALTH_WAIT_SECONDS = 30
+START_CANCEL_SECONDS = 20
+CLOSED_SECONDS = 1.5  # the page asks for the state every second: enough to show how the close ended
+WINDOW_SIZE = "1440,900"
+CLOSING_WINDOW_SIZE = "520,420"
+STILL_RUNNING_NOTICE = "Some containers may still be running. Run the launcher with --stop."
 MAX_BODY_BYTES = 8192
 MAX_LOG_LINES = 12
 MAX_LINE_CHARS = 300
@@ -238,6 +245,32 @@ def _existing_ancestor(path: Path) -> Path:
     return path
 
 
+def app_projects(work: Path) -> List[Path]:
+    """The editor's projects in a work folder. Anything else in `projects/` is not ours, whatever its name."""
+    try:
+        folders = list((work / "projects").iterdir())
+    except OSError:
+        return []
+    return [folder for folder in folders if PROJECT_FOLDER.match(folder.name) and not folder.is_symlink()
+            and (folder / "project.json").is_file()]
+
+
+def holds_home(folder: Path) -> bool:
+    """Whether the folder is the home folder or one above it."""
+    return Path.home().resolve().is_relative_to(folder.resolve())
+
+
+def work_folder_error(work: Path, media: Optional[Path]) -> Optional[str]:
+    """Why a work folder cannot be used: the application must be able to tell its files from the person's."""
+    if holds_home(work):
+        return "Choose a folder of its own, for example VacationMemories in your home folder."
+    if media and work.resolve().is_relative_to(media.resolve()):  # the containers see two folders and cannot tell
+        return "Choose a folder outside the one with the vacations: the videos made here would be taken for clips."
+    if work.is_dir() and not app_projects(work) and any(entry.name not in WORK_ENTRIES for entry in work.iterdir()):
+        return "This folder has other files in it. Choose a new or empty one, for example a subfolder of it."
+    return None
+
+
 def validate_answers(raw: dict, layout: Layout) -> Tuple[Answers, Dict[str, str]]:
     """Return the cleaned answers and the error of every field that cannot be used."""
     errors: Dict[str, str] = {}
@@ -279,6 +312,10 @@ def validate_answers(raw: dict, layout: Layout) -> Tuple[Answers, Dict[str, str]
     work = folder("work_dir", must_exist=False, writable=True)
     if not work and "work_dir" not in errors:
         errors["work_dir"] = "Choose a folder for the projects and the videos."
+    if "work_dir" not in errors:
+        problem = work_folder_error(Path(work), Path(media) if "media_dir" not in errors else None)
+        if problem:
+            errors["work_dir"] = problem
 
     timezone = text("assume_tz")
     if timezone and not TIMEZONE.match(timezone):
@@ -388,8 +425,8 @@ class Runner:
                     self._children.remove(process)
 
     def cancel(self) -> None:
-        with self._lock:
-            children = list(self._children)
+        with self._lock:  # one signal per child: compose gives up at once, leaving work half done, after a few
+            children, self._children = self._children, []
         for process in children:
             with contextlib.suppress(OSError):
                 process.terminate()
@@ -515,6 +552,8 @@ class Launcher:
         self.session = Session()
         self.answers = default_answers(environ)
         self.stack_started = False
+        self.quit = threading.Event()  # set by a signal, by `--stop` through it, or by the page
+        self._quit_from_page = False
         self._urlopen = urlopen
         self._sleep = sleep
         self._clock = clock
@@ -573,16 +612,17 @@ class Launcher:
             self._start_stack()
         except StartError as error:
             log.error("start failed: %s", error)
-            failure = None if self._stopping.is_set() else str(error)
+            failure = str(error)
         except Exception as error:  # a bug must reach the person as a message, not as a window that never changes
             log.exception("unexpected failure")
             failure = f"Unexpected error: {error}"
         finally:
             self._busy.release()
+        if self._stopping.is_set():  # the close owns the page now
+            return
         if failure:
             self.session.update("error", error=failure)
-            notify(failure)
-        elif not self._stopping.is_set():
+        else:
             self.session.update("ready", "")
 
     def _check_stopping(self) -> None:
@@ -678,14 +718,62 @@ class Launcher:
 
     # closing
 
-    def shutdown(self) -> None:
+    def request_quit(self) -> None:
+        """The page asked to close, so the window already shows this launcher."""
+        self._quit_from_page = True
+        self.quit.set()
+
+    def page_shown(self) -> bool:
+        """Whether the window shows the launcher's page: the editor takes it over only once all is ready."""
+        return self._quit_from_page or self.session.snapshot()["phase"] != "ready"
+
+    def begin_closing(self) -> None:
         self._stopping.set()
-        self.runner.cancel()
-        if self.stack_started:
-            compose = Compose(self.runner, self.layout, compose_files(self.answers))
-            code, lines = compose.run("stop")
-            if code != 0:
-                log.warning("docker compose stop failed: %s", " | ".join(lines[-3:]))
+        self.session.update("closing", error="")
+
+    def linger(self) -> None:
+        self._sleep(CLOSED_SECONDS)
+
+    def shutdown(self) -> bool:
+        """Return only when the containers are stopped (True), or after a second failed attempt to stop them."""
+        self.begin_closing()
+        self._cancel_start()
+        if not self.stack_started:
+            self.session.update("closed")
+            return True
+        self.session.clear_progress()
+        if self._stop_stack() or self._stop_stack():
+            log.info("all the containers are stopped")
+            self.session.update("closed")
+            return True
+        log.warning(STILL_RUNNING_NOTICE)
+        self.session.update("stuck", error=STILL_RUNNING_NOTICE)
+        return False
+
+    def _cancel_start(self) -> None:
+        """Wait for the start to end, so that no container starts after the stop."""
+        deadline = self._clock() + START_CANCEL_SECONDS
+        for thread in self._threads:
+            while thread.is_alive():
+                if self._clock() >= deadline:
+                    log.warning("the start did not end in time")
+                    return
+                self.runner.cancel()  # again at every turn: the start may have just launched another command
+                thread.join(0.5)
+
+    def _stop_stack(self) -> bool:
+        compose = Compose(self.runner, self.layout, compose_files(self.answers))
+        code, lines = compose.run("stop", on_line=self.session.track)  # the dialog shows each service stopping
+        if code != 0:
+            log.warning("docker compose stop failed: %s", " | ".join(lines[-3:]))
+            return False
+        # Not `compose ps`: the runner merges stderr, and a compose warning would look like a container.
+        code, lines = self.runner.run(
+            ["docker", "ps", "-q", "--filter", f"label=com.docker.compose.project={PROJECT_NAME}"])
+        if code != 0 or lines:
+            log.warning("containers still running, or not checked: %s", " | ".join(lines[-3:]))
+            return False
+        return True
 
 
 # --- the folder browser of the setup page ---
@@ -725,9 +813,12 @@ PAGE = """<!doctype html>
 * { box-sizing: border-box; }
 body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: var(--bg); color: var(--text);
        font: 16px/1.5 system-ui, sans-serif; padding: 16px; }
-main { width: min(560px, 100%); background: var(--card); border: 1px solid var(--line); border-radius: 12px;
-       padding: 28px; }
+main, dialog { width: min(560px, 100%); background: var(--card); color: var(--text); border: 1px solid var(--line);
+               border-radius: 12px; padding: 28px; }
 main:has(#picker:not([hidden])) { width: min(900px, 100%); }
+main:not(:has(> section:not([hidden]))) { background: none; border-color: transparent; }  /* only the dialog */
+dialog { width: min(480px, calc(100% - 32px)); }
+dialog::backdrop { background: rgb(0 0 0 / .5); }
 h1 { font-size: 22px; margin: 0 0 4px; }
 p { margin: 0 0 16px; color: var(--muted); }
 label { display: block; font-weight: 600; margin-top: 14px; }
@@ -755,17 +846,17 @@ button.secondary { background: transparent; color: var(--text); border: 1px soli
 pre { margin: 16px 0 0; padding: 10px; background: var(--bg); border-radius: 8px; font-size: 13px;
       white-space: pre-wrap; word-break: break-word; max-height: 220px; overflow: auto; }
 .error { color: var(--error); font-weight: 600; }
-#services { width: 100%; margin-top: 16px; border-collapse: collapse; font-size: 15px; }
-#services td { padding: 7px 4px; border-top: 1px solid var(--line); }
-#services td:last-child { text-align: right; color: var(--muted); white-space: nowrap; }
-#services td:last-child::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 8px;
+.services { width: 100%; margin-top: 16px; border-collapse: collapse; font-size: 15px; }
+.services td { padding: 7px 4px; border-top: 1px solid var(--line); }
+.services td:last-child { text-align: right; color: var(--muted); white-space: nowrap; }
+.services td:last-child::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 8px;
                                   border-radius: 50%; background: var(--accent); animation: pulse 1s ease-in-out infinite; }
-#services tr[data-done] td:last-child { color: var(--text); }
-#services tr[data-done] td:last-child::before { background: var(--ok); animation: none; }
+.services tr[data-done] td:last-child { color: var(--text); }
+.services tr[data-done] td:last-child::before { background: var(--ok); animation: none; }
 @keyframes pulse { 50% { opacity: .3; } }
 .spinner { width: 22px; height: 22px; border: 3px solid var(--line); border-top-color: var(--accent);
            border-radius: 50%; animation: spin 1s linear infinite; margin-bottom: 12px; }
-@media (prefers-reduced-motion: reduce) { .spinner, #services td::before { animation: none !important; } }
+@media (prefers-reduced-motion: reduce) { .spinner, .services td::before { animation: none !important; } }
 @keyframes spin { to { transform: rotate(360deg); } }
 [hidden] { display: none !important; }
 </style>
@@ -782,7 +873,7 @@ pre { margin: 16px 0 0; padding: 10px; background: var(--bg); border-radius: 8px
       <div class="field-error" id="error-media_dir" role="alert"></div>
 
       <label for="work_dir">Folder for the projects and the videos</label>
-      <div class="hint">Analysis, plans, previews and the finished videos are written here.</div>
+      <div class="hint">Analysis, plans, previews and the finished videos are written here. Choose a new or empty folder.</div>
       <div class="pick"><input type="text" id="work_dir" name="work_dir" autocomplete="off"><button type="button" class="secondary browse" data-for="work_dir">Browse…</button></div>
       <div class="field-error" id="error-work_dir" role="alert"></div>
 
@@ -816,7 +907,7 @@ pre { margin: 16px 0 0; padding: 10px; background: var(--bg); border-radius: 8px
     <div class="spinner" aria-hidden="true"></div>
     <h1 id="working-title">Vacation Memories</h1>
     <p id="working-message" role="status"></p>
-    <table id="services" hidden><tbody></tbody></table>
+    <table class="services" id="services" hidden><tbody></tbody></table>
   </section>
   <section id="failed" hidden>
     <h1>Vacation Memories</h1>
@@ -825,12 +916,20 @@ pre { margin: 16px 0 0; padding: 10px; background: var(--bg); border-radius: 8px
     <button type="button" id="retry">Try again</button>
     <button type="button" class="secondary" id="change">Change the folders</button>
   </section>
+  <dialog id="closing" aria-labelledby="closing-title">
+    <h1 id="closing-title">Closing Vacation Memories</h1>
+    <p id="closing-message" role="status"></p>
+    <table class="services" id="closing-services" hidden><tbody></tbody></table>
+    <button type="button" id="closing-done" hidden>Close</button>
+  </dialog>
 </main>
 <script nonce="__NONCE__">
 "use strict";
 const TOKEN = "__TOKEN__";
 const FIELDS = ["media_dir", "work_dir", "music_dir", "assume_tz", "ollama_model"];
 const FLAGS = ["intel_gpu", "selinux"];
+const CLOSING = { closing: "Stopping the containers…", closed: "All the containers are stopped. You can close this window." };
+const quitting = location.hash === "#quit=" + TOKEN;  // where the editor's Exit button leads
 let phase = null;
 
 function $(id) { return document.getElementById(id); }
@@ -856,8 +955,7 @@ function showLog(element, lines) {
   element.scrollTop = element.scrollHeight;
 }
 
-function showServices(services, layers) {
-  const table = $("services");
+function showServices(table, services, layers) {
   table.hidden = services.length === 0;
   table.tBodies[0].replaceChildren(...services.map((service) => {
     const row = document.createElement("tr");
@@ -883,26 +981,39 @@ function fillForm(answers, errors) {
   showErrors(errors);
 }
 
+function showClosing(data) {
+  if (!$("closing").open) $("closing").showModal();
+  const stuck = data.phase === "stuck";
+  $("closing-message").className = stuck ? "error" : "";
+  $("closing-message").textContent = stuck ? data.error : CLOSING[data.phase] || CLOSING.closing;
+  $("closing-done").hidden = !stuck;
+  // Until the stop begins the services are still those of the start.
+  showServices($("closing-services"), stuck || data.phase in CLOSING ? data.services : [], data.layers);
+}
+
 async function tick() {
   try {
     const { data } = await api("/api/state");
-    if (data.phase === "ready") {
+    if (quitting || data.phase === "stuck" || data.phase in CLOSING) {
+      showClosing(data);
+    } else if (data.phase === "ready") {
       location.replace(data.editor_url);
       return;
-    }
-    if (data.phase !== phase) {
-      phase = data.phase;
-      if (phase === "setup") { show("setup"); fillForm(data.answers, data.errors); $("media_dir").focus(); }
-      if (phase === "working") show("working");
-      if (phase === "error") show("failed");
-    }
-    if (phase === "working") {
-      $("working-message").textContent = data.message;
-      showServices(data.services, data.layers);
-    }
-    if (phase === "error") {
-      $("failed-message").textContent = data.error;
-      showLog($("failed-log"), data.lines);
+    } else {
+      if (data.phase !== phase) {
+        phase = data.phase;
+        if (phase === "setup") { show("setup"); fillForm(data.answers, data.errors); $("media_dir").focus(); }
+        if (phase === "working") show("working");
+        if (phase === "error") show("failed");
+      }
+      if (phase === "working") {
+        $("working-message").textContent = data.message;
+        showServices($("services"), data.services, data.layers);
+      }
+      if (phase === "error") {
+        $("failed-message").textContent = data.error;
+        showLog($("failed-log"), data.lines);
+      }
     }
   } catch (error) {
     // The launcher is closing: the window goes with it.
@@ -963,6 +1074,9 @@ $("dir-cancel").addEventListener("click", closePicker);
 document.addEventListener("keydown", (event) => { if (event.key === "Escape" && pickTarget) closePicker(); });
 $("retry").addEventListener("click", async () => { await api("/api/retry", {}); phase = null; });
 $("change").addEventListener("click", async () => { await api("/api/reconfigure", {}); phase = null; });
+$("closing").addEventListener("cancel", (event) => event.preventDefault());  // Escape does not dismiss it
+$("closing-done").addEventListener("click", () => api("/api/quit", {}).finally(() => window.close()));
+if (quitting) api("/api/quit", {});
 tick();
 </script>
 </body>
@@ -977,6 +1091,9 @@ def render_page(token: str, nonce: str) -> bytes:
 def make_handler(launcher: Launcher, token: str, port: int):
     allowed_hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
     allowed_origins = {f"http://{host}" for host in allowed_hosts}
+    # The editor gets the way back here, for its Exit button; only this page can act on the token in it.
+    quit_url = f"http://127.0.0.1:{port}/#quit={token}"
+    editor_url = f"{EDITOR_URL}/?{urllib.parse.urlencode({'quit': quit_url})}"
 
     class Handler(BaseHTTPRequestHandler):
         server_version = "VacationMemoriesLauncher"
@@ -1028,7 +1145,7 @@ def make_handler(launcher: Launcher, token: str, port: int):
             elif path == "/api/state":
                 state = launcher.session.snapshot()
                 state["answers"] = asdict(launcher.answers)
-                state["editor_url"] = EDITOR_URL
+                state["editor_url"] = editor_url
                 self._json(200, state)
             else:
                 self._json(404, {"error": "not found"})
@@ -1073,6 +1190,9 @@ def make_handler(launcher: Launcher, token: str, port: int):
             elif path == "/api/reconfigure":
                 launcher.reconfigure()
                 self._json(200, {})
+            elif path == "/api/quit":
+                launcher.request_quit()
+                self._json(200, {})
             else:
                 self._json(404, {"error": "not found"})
 
@@ -1112,7 +1232,7 @@ def find_browser(preferred: Optional[str], which=None) -> Optional[str]:
     return None
 
 
-def browser_command(browser: str, url: str, profile_dir: Path) -> List[str]:
+def browser_command(browser: str, url: str, profile_dir: Path, size: str = WINDOW_SIZE) -> List[str]:
     """A dedicated profile makes Chrome start its own process, which ends with the window."""
     return [
         browser,
@@ -1121,12 +1241,12 @@ def browser_command(browser: str, url: str, profile_dir: Path) -> List[str]:
         "--no-first-run",
         "--no-default-browser-check",
         "--disable-background-mode",
-        "--window-size=1440,900",
+        f"--window-size={size}",
     ]
 
 
 def notify(message: str, which=shutil.which, popen=subprocess.Popen) -> None:
-    """A double click has no terminal: tell the person with a desktop notification when there is one."""
+    """A double click has no terminal: a desktop notification, only for what no window of ours can show."""
     tool = which("notify-send")
     if not tool:
         return
@@ -1200,9 +1320,12 @@ def single_instance(lock_file: Path):
 
 
 def wait_for_window(process, stop_event: threading.Event, poll: float = 0.5) -> None:
-    """Block until Chrome exits; on a signal, close the window."""
+    """Block until Chrome exits or a close is asked."""
     while process.poll() is None and not stop_event.wait(poll):
         pass
+
+
+def close_window(process) -> None:
     if process.poll() is None:
         process.terminate()
         try:
@@ -1252,23 +1375,53 @@ def parse_args(argv: Optional[List[str]]) -> argparse.Namespace:
     return args
 
 
+def close_down(launcher: Launcher, window, reopen: Callable) -> None:
+    """Stop the containers with the closing dialog on screen: the window goes only once they are stopped.
+    `window` is None when there is none to watch (xdg-open); `reopen` opens a small one, or returns None."""
+    if window and launcher.stack_started and (window.poll() is not None or not launcher.page_shown()):
+        launcher.begin_closing()  # before the new page asks for the state, or it would be sent to the editor
+        close_window(window)
+        window = reopen()
+    launcher.quit.clear()  # from here on it is the "Close" button of a stop that failed
+    stopped = launcher.shutdown()
+    launcher.linger()
+    if window and not stopped:
+        if window.poll() is not None:
+            window = reopen()
+        if window:
+            wait_for_window(window, launcher.quit)
+    if window:
+        close_window(window)
+
+
 def run_window(launcher: Launcher, browser: Optional[str], reconfigure: bool, opener: Optional[str] = None) -> int:
     """Open the page in a Chrome window and wait for it to close. Without Chrome the page opens in the default
-    browser with `opener` (xdg-open), which gives no sign of the close: the launcher then waits for `--stop`."""
+    browser with `opener` (xdg-open), which gives no sign of the close: the launcher then waits for its page's
+    Exit or for `--stop`."""
     server = BootstrapServer(launcher)
     server.start()
-    stop_event = threading.Event()
     previous = {}
     for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
-        previous[number] = signal.signal(number, lambda *_: stop_event.set())
+        previous[number] = signal.signal(number, lambda *_: launcher.quit.set())
+
+    def spawn(command: List[str]):
+        return subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL)
+
+    def reopen():
+        try:
+            return spawn(browser_command(browser, server.url, launcher.layout.profile_dir, CLOSING_WINDOW_SIZE))
+        except OSError as error:  # the containers are stopped all the same
+            log.warning("the closing window could not be opened: %s", error)
+            return None
+
+    window = None
     try:
         launcher.begin(reconfigure)
         command = (browser_command(browser, server.url, launcher.layout.profile_dir) if browser
                    else [opener or "xdg-open", server.url])
         try:
-            process = subprocess.Popen(
-                command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-            )
+            process = spawn(command)
         except OSError as error:
             message = f"The browser could not be started: {error}"
             log.error(message)
@@ -1276,15 +1429,15 @@ def run_window(launcher: Launcher, browser: Optional[str], reconfigure: bool, op
             return 1
         log.info("window opened at %s", server.url)
         if browser:
-            wait_for_window(process, stop_event)
-            log.info("window closed")
+            window = process
+            wait_for_window(window, launcher.quit)
         else:
             notify("Opened in your default browser. To stop Vacation Memories use its menu action "
                    "\"Stop Vacation Memories\" or run the launcher with --stop.")
-            stop_event.wait()
-            log.info("stop requested")
+            launcher.quit.wait()
+        log.info("closing")
     finally:
-        launcher.shutdown()
+        close_down(launcher, window, reopen)
         server.stop()
         for number, handler in previous.items():
             signal.signal(number, handler)
@@ -1303,8 +1456,7 @@ def stop_running(layout: Layout, dist: DistConfig, source: Path, *, kill=os.kill
             launcher = Launcher(layout, dist, source, runner=runner)
             launcher.answers = validate_answers(saved, layout)[0]
             launcher.stack_started = True
-            launcher.shutdown()
-            print("Stopped.")
+            print("Stopped." if launcher.shutdown() else STILL_RUNNING_NOTICE)
             return 0
     try:
         pid = int(layout.lock_file.read_text(encoding="utf-8").strip())
@@ -1334,7 +1486,8 @@ def uninstall(layout: Layout, dist: DistConfig, source: Path, *, images: bool = 
               work_data: bool = False, assume_yes: bool = False, ask: Optional[Callable[[str], str]] = None,
               runner: Optional[Runner] = None, **stop_options) -> int:
     """`--uninstall`: stop the launcher, remove the stack, then the launcher's own folders. The work folder holds the
-    exported videos, so it is cleaned only when asked, and only of what the application wrote there."""
+    exported videos, so it is cleaned only when asked, and only of what the application wrote there. Earlier versions
+    accepted the home folder: there `tmp`, `.cache` and the like are the person's, so only the projects go."""
     saved = load_answers(layout)
     work = Path(saved["work_dir"]) if work_data and saved and isinstance(saved.get("work_dir"), str) \
         and saved["work_dir"] else None
@@ -1379,11 +1532,16 @@ def uninstall(layout: Layout, dist: DistConfig, source: Path, *, images: bool = 
         else:
             warn("docker volume rm", lines)
     if work:
-        for name in WORK_ENTRIES:
-            _delete(work / name)
-        with contextlib.suppress(OSError):
-            work.rmdir()  # only when nothing else is in it
-        print(f"Work data removed from {work}.")
+        for folder in app_projects(work):
+            _delete(folder)
+        if not holds_home(work):
+            for name in WORK_ENTRIES:
+                if name != "projects":
+                    _delete(work / name)
+        for folder in (work / "projects", work):
+            with contextlib.suppress(OSError):
+                folder.rmdir()  # only when nothing else is in it
+        print(f"Work data removed from {work}." + (" Other files in it were left." if work.exists() else ""))
     for path in (layout.data_root, layout.config_dir, layout.desktop_file):
         _delete(path)
     print(f"Removed {layout.data_root}, {layout.config_dir} and the menu entry.")

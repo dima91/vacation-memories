@@ -50,6 +50,18 @@ CREATE TABLE technical (
 """,
 )
 _TABLES = ("metadata", "vision", "technical")
+# Added after version 3 on its own: raising the version would throw away the answers of the model.
+_FAILURES_TABLE = """
+CREATE TABLE IF NOT EXISTS vision_failures (
+    rel_path BLOB NOT NULL,
+    timestamp_ms INTEGER NOT NULL,
+    params TEXT NOT NULL,
+    size INTEGER NOT NULL,
+    mtime_ns INTEGER NOT NULL,
+    failures INTEGER NOT NULL,
+    PRIMARY KEY (rel_path, timestamp_ms, params)
+)
+"""
 
 
 class CacheManager:
@@ -61,6 +73,8 @@ class CacheManager:
         self._conn.execute("PRAGMA journal_mode=WAL")
         self._conn.execute("PRAGMA synchronous=NORMAL")
         self._ensure_schema()
+        with self._conn:
+            self._conn.execute(_FAILURES_TABLE)
 
     def _ensure_schema(self) -> None:
         version = self._conn.execute("PRAGMA user_version").fetchone()[0]
@@ -141,6 +155,23 @@ class CacheManager:
                 "VALUES (?, ?, ?, ?, ?, ?)",
                 (os.fsencode(media.rel_path), _timestamp_ms(timestamp), params, media.size, media.mtime_ns,
                  json.dumps(data)),
+            )
+
+    def vision_failures(self, media: MediaFile, timestamp: float | None, params: str) -> int:
+        """How many runs got no answer of the vision model for one frame of this version of the file."""
+        row = self._conn.execute(
+            "SELECT size, mtime_ns, failures FROM vision_failures WHERE rel_path = ? AND timestamp_ms = ? AND params = ?",
+            (os.fsencode(media.rel_path), _timestamp_ms(timestamp), params),
+        ).fetchone()
+        return 0 if row is None or row[:2] != (media.size, media.mtime_ns) else row[2]
+
+    def add_vision_failure(self, media: MediaFile, timestamp: float | None, params: str) -> None:
+        failures = self.vision_failures(media, timestamp, params) + 1
+        with self._conn:
+            self._conn.execute(
+                "INSERT OR REPLACE INTO vision_failures (rel_path, timestamp_ms, params, size, mtime_ns, failures) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                (os.fsencode(media.rel_path), _timestamp_ms(timestamp), params, media.size, media.mtime_ns, failures),
             )
 
     def count_vision(self) -> int:

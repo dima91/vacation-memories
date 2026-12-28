@@ -3,7 +3,7 @@
 // and every confirmed change is saved with the revision that was read (sections 4, 12 and 14).
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { ApiFailure, api } from "../api/client";
-import type { Catalog, CatalogItem, Plan, PlanDocument, ProjectState, Waveform } from "../api/types";
+import type { Catalog, CatalogItem, CatalogVideo, Plan, PlanDocument, ProjectState, Waveform } from "../api/types";
 import { DetailPanel } from "../components/DetailPanel";
 import type { EditActions } from "../components/editing";
 import { ExportDialog } from "../components/ExportDialog";
@@ -26,11 +26,12 @@ import {
   MIN_PART_SECONDS, addTrack, cutAt, moveTrack, offsetBounds, removePart, removeTrack, restoreDeleted, setOffset, setPartFade, setPartMuted,
 } from "../lib/musicEdit";
 import {
-  addElements, excludeCandidate, excludeElement, lostEffects, mergeableWith, mergeElements, moveElement, newMoment, removeElement, restoreCandidate,
-  seamEffects, selectAddable, setMomentEdge, setPhotoDuration,
+  addElements, elementFromCandidate, excludeCandidate, excludeElement, excludeRange, lostEffects, mergeableWith, mergeElements, moveElement, newMoment, removeElement, restoreCandidate,
+  seamEffects, setMomentEdge, setPhotoDuration, splitElement,
 } from "../lib/planEdit";
 import { disableSound, enableSound, lostSound, setSoundEdge, setSoundFade, setSoundVolume } from "../lib/soundEdit";
 import { canRender, isRunning } from "../lib/render";
+import { clipElements, clipPicks, stretchAt, stretchesOf, type Stretch } from "../lib/stretches";
 import { NO_SELECTION, type Selection } from "../lib/selection";
 import {
   canRedoSession, canSave, canUndoSession, isDirty, saveState, sessionReducer, shown, startSession, type Session,
@@ -44,6 +45,7 @@ interface Props {
   onProjectChanged: () => void;
   onChangeFolder: () => void;
   onSettings: () => void;
+  onReport?: () => void;
 }
 
 const SAVE_DELAY_MS = 350;
@@ -61,7 +63,7 @@ interface Loaded {
   load: number;
 }
 
-export function EditorScreen({ project, onProjectChanged, onChangeFolder, onSettings }: Props) {
+export function EditorScreen({ project, onProjectChanged, onChangeFolder, onSettings, onReport }: Props) {
   const i18n = useI18n();
   const { t } = i18n;
   const [loaded, setLoaded] = useState<Loaded | null>(null);
@@ -97,11 +99,11 @@ export function EditorScreen({ project, onProjectChanged, onChangeFolder, onSett
 
   if (loaded) {
     return <Workspace key={loaded.load} project={project} initial={loaded.document} catalog={loaded.catalog} incomplete={incomplete}
-      onSaved={saved} onJobDone={onProjectChanged} onReload={reload} onChangeFolder={onChangeFolder} onSettings={onSettings} />;
+      onSaved={saved} onJobDone={onProjectChanged} onReload={reload} onChangeFolder={onChangeFolder} onSettings={onSettings} onReport={onReport} />;
   }
   return (
     <div className="editor">
-      <TopBar project={project} catalog={null} requested={null} working={false} onChangeFolder={onChangeFolder} onSettings={onSettings} />
+      <TopBar project={project} catalog={null} requested={null} working={false} onChangeFolder={onChangeFolder} onSettings={onSettings} onReport={onReport} />
       <main className="editor__main" id="content">
         {loading ? <Spinner label={t("editor.loading")} /> : null}
         {failed ? (
@@ -129,6 +131,7 @@ export interface WorkspaceProps {
   onReload: () => void;
   onChangeFolder: () => void;
   onSettings: () => void;
+  onReport?: () => void;
 }
 
 interface Notice {
@@ -139,7 +142,7 @@ interface Notice {
   version: number;
 }
 
-export function Workspace({ project, initial, catalog, incomplete, onSaved, onJobDone, onReload, onChangeFolder, onSettings }: WorkspaceProps) {
+export function Workspace({ project, initial, catalog, incomplete, onSaved, onJobDone, onReload, onChangeFolder, onSettings, onReport }: WorkspaceProps) {
   const i18n = useI18n();
   const { t, plural } = i18n;
   const [session, dispatch] = useReducer(sessionReducer, initial, startSession);
@@ -351,13 +354,31 @@ export function Workspace({ project, initial, catalog, incomplete, onSaved, onJo
       const found = next ? locate(next, id) : null;
       if (found) setSelection({ kind: "effect", element: found.element.id, id });
     };
-    const itemById = (id: string): CatalogItem | undefined =>
-      [...catalogRef.current.photos, ...catalogRef.current.videos.flatMap((video) => video.moments)].find((item) => item.id === id);
+    const videoOf = (media: string) => catalogRef.current.videos.find((entry) => entry.media === media);
+    /** The video and its moment or discarded part at a point, on the plan as it is now. */
+    const stretchOf = (media: string, at: number) => {
+      const video = videoOf(media);
+      const stretch = video && stretchAt(stretchesOf(video, latest.current), at);
+      return video && stretch ? { video, stretch } : null;
+    };
+    const addPicks = (video: CatalogVideo, picks: readonly { stretch: Stretch; at: number }[], slot: number | null) => {
+      const elements = clipElements(latest.current, video, picks);
+      if (elements.length === 0) { notify(t("notice.noRoom"), false); return; }
+      if (!apply((plan) => addElements(plan, elements, slot, minimum()))) return;
+      const only = elements.length === 1 ? elements[0] : undefined;
+      if (only) setSelection({ kind: "element", id: only.id });
+    };
+    const addClip = (media: string, at: number, slot: number | null = null) => {
+      const found = stretchOf(media, at);
+      if (found) addPicks(found.video, [{ stretch: found.stretch, at }], slot);
+    };
+    const addClips = (media: string, slot: number | null = null) => {
+      const video = videoOf(media);
+      if (video) addPicks(video, clipPicks(stretchesOf(video, latest.current)), slot);
+    };
 
     const addCandidates = (items: readonly CatalogItem[], slot: number | null = null) => {
-      const { elements, skipped } = selectAddable(latest.current, items);
-      if (skipped > 0) notify(plural("notice.skipped", skipped), false);
-      if (elements.length === 0) return;
+      const elements = items.map((item) => elementFromCandidate(item, latest.current));
       apply((plan) => addElements(plan, elements, slot, minimum()));
       const only = elements.length === 1 ? elements[0] : undefined;
       if (only) setSelection({ kind: "element", id: only.id });
@@ -366,11 +387,23 @@ export function Workspace({ project, initial, catalog, incomplete, onSaved, onJo
     return {
       readOnly,
       addCandidates,
+      addClip,
+      addClips,
+      hideStretch: (media, at) => {
+        const found = stretchOf(media, at);
+        if (!found) return;
+        const clipId = found.stretch.clip?.id ?? null;
+        if (apply((plan) => excludeRange(plan, found.video.source, found.stretch, clipId, minimum()))) {
+          setSelection((current) => ((current.kind === "moment" && current.media === media)
+            || (current.kind === "element" && current.id === clipId) ? NO_SELECTION : current));
+          notify(t("notice.deleted"), true);
+        }
+      },
       addMoment: (source, videoLength, point) => {
         const taken = latest.current.elements.filter((element) => element.type === "video" && element.source === source)
           .map((element) => ({ start: element.start ?? 0, end: element.end ?? 0 }));
         const free = freeStretches(taken, videoLength);
-        const stretch = point === null ? free.find((entry) => entry.max - entry.min >= 1) : free.find((entry) => point >= entry.min && point <= entry.max);
+        const stretch = point === null ? free.find((entry) => entry.max - entry.min >= 1 - 1e-6) : free.find((entry) => point >= entry.min && point <= entry.max);
         const range = stretch ? momentAround({ point: point ?? stretch.min + 3, freeStart: stretch.min, freeEnd: stretch.max }) : null;
         if (!range) { notify(t("notice.noRoom"), false); return; }
         const element = newMoment(latest.current, source, range);
@@ -386,6 +419,18 @@ export function Workspace({ project, initial, catalog, incomplete, onSaved, onJo
         setSelection({ kind: "element", id });
         if (dropped > 0) notify(plural("notice.mergeEffects", dropped), true);
       },
+      cut: (id, at) => {
+        const element = latest.current.elements.find((entry) => entry.id === id);
+        const minLength = element ? trimRange(limits.current.elements[id], element)?.minLength : undefined;
+        if (minLength === undefined) return;
+        const before = latest.current;
+        const next = apply((plan) => splitElement(plan, id, at, minLength, minimum(), limits.current.audio.min_length), undefined, true);
+        if (!next) return;
+        const second = next.elements[next.elements.findIndex((entry) => entry.id === id) + 1];
+        if (second) setSelection({ kind: "element", id: second.id });
+        // `lostEffects` would count the fade out that moved to the second half, so only the sound is told
+        if (lostSound(before, next) > 0) notify(t("notice.soundRemoved"), true);
+      },
       remove: (id) => {
         if (apply((plan) => removeElement(plan, id, minimum()))) {
           setSelection((current) => (current.kind === "element" && current.id === id ? NO_SELECTION : current));
@@ -394,7 +439,11 @@ export function Workspace({ project, initial, catalog, incomplete, onSaved, onJo
       },
       hide: (id) => {
         const element = latest.current.elements.find((entry) => entry.id === id);
-        if (element && apply((plan) => excludeElement(plan, id, minimum()))) {
+        if (!element) return;
+        // A clip of a video takes its whole moment with it. One in no moment (clips overlapped by hand) only its range.
+        const video = catalogRef.current.videos.find((entry) => entry.source === element.source);
+        const stretch = video && stretchesOf(video, latest.current).find((entry) => entry.clip?.id === id);
+        if (apply((plan) => (stretch ? excludeRange(plan, element.source, stretch, id, minimum()) : excludeElement(plan, id, minimum())))) {
           setSelection((current) => (current.kind === "element" && current.id === id ? NO_SELECTION : current));
           notify(t(element.type === "video" ? "notice.deleted" : "notice.hidden"), true);
         }
@@ -402,7 +451,7 @@ export function Workspace({ project, initial, catalog, incomplete, onSaved, onJo
       hideCandidate: (item) => {
         if (apply((plan) => excludeCandidate(plan, item, minimum()))) {
           setSelection((current) => (current.kind === "element" && current.id === item.id ? NO_SELECTION : current));
-          notify(t(item.start !== undefined ? "notice.deleted" : "notice.hidden"), true);
+          notify(t("notice.hidden"), true);
         }
       },
       restore: (item) => { apply((plan) => restoreCandidate(plan, item)); },
@@ -508,12 +557,9 @@ export function Workspace({ project, initial, catalog, incomplete, onSaved, onJo
       drop: (payload: DragPayload, slot: number) => {
         if (payload.kind === "transition" || payload.kind === "effect" || payload.kind === "track" || payload.kind === "musicTrack") return; // dropped on a clip or on the music lane
         if (payload.kind === "clip") { apply((plan) => moveElement(plan, payload.id, slot, minimum())); return; }
-        if (payload.kind === "video") {
-          const video = catalogRef.current.videos.find((entry) => entry.media === payload.media);
-          addCandidates(video?.moments.filter((moment) => moment.status === "available") ?? [], slot);
-          return;
-        }
-        const item = itemById(payload.id);
+        if (payload.kind === "video") { addClips(payload.media, slot); return; }
+        if (payload.kind === "moment") { addClip(payload.media, payload.at, slot); return; }
+        const item = catalogRef.current.photos.find((entry) => entry.id === payload.id);
         if (item && (item.status === "available" || item.status === "discarded")) addCandidates([item], slot);
       },
     };
@@ -544,6 +590,7 @@ export function Workspace({ project, initial, catalog, incomplete, onSaved, onJo
           else if (selection.kind === "effect") { event.preventDefault(); actions.removeEffect(selection.id); }
           else if (selection.kind === "part") { event.preventDefault(); actions.removePart(selection.track, selection.part); }
           else if (selection.kind === "sound") { event.preventDefault(); actions.disableSound(selection.element); }
+          else if (selection.kind === "moment") { event.preventDefault(); actions.hideStretch(selection.media, selection.at); }
           break;
         case "earlier":
           if (selection.kind === "element" && element > 0) { event.preventDefault(); actions.move(selection.id, element - 1); }
@@ -588,7 +635,7 @@ export function Workspace({ project, initial, catalog, incomplete, onSaved, onJo
         jobType={jobRunning ? project.job?.type : null} previewOutdated={project.preview.present && project.preview.outdated}
         exporting={{ reason: exportReason, onExport: () => setExporting(true) }}
         edit={{ canUndo: canUndoSession(session), canRedo: canRedoSession(session), onUndo: () => dispatch({ type: "undo" }), onRedo: () => dispatch({ type: "redo" }), save: state, readOnly }}
-        onChangeFolder={onChangeFolder} onSettings={onSettings} />
+        onChangeFolder={onChangeFolder} onSettings={onSettings} onReport={onReport} />
       <main className="editor__main" id="content">
         {project.busy ? <p className="banner banner--warn" role="status">{t("editor.busy")}</p> : null}
         {incomplete ? (

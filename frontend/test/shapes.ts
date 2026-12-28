@@ -3,7 +3,7 @@
 // have, or with a value of the wrong kind, fails the test. So the types, the shared fixtures
 // (`tests/fixtures/editor/`) and the server (checked by `tests/test_editor_fixtures.py`) stay in agreement.
 import type {
-  AiCoverage, AiStatus, AiUsage, AnalysisInfo, Catalog, ClipAudio, CatalogItem, CatalogVideo, Effect, EffectRoom, ElementLimits, ElementRefs,
+  AiCoverage, AiStatus, AnalysisReport, ReportFile, ReportProblem, ReportProblemFile, AiUsage, AnalysisInfo, Catalog, ClipAudio, CatalogItem, CatalogVideo, Effect, EffectRoom, ElementLimits, ElementRefs,
   ExitInfo, Exclusion, FfmpegColor, FolderEntry, FoldersResponse, JobInfo, LibraryTransition, Limits, MusicLibraryTrack, MusicPart, MusicPlan, MusicTrack,
   Plan, PlanDocument, PlanElement, PlanInfo, PlanLimits, PlanWarning, PreviewInfo, Progress, ProjectState, Score, Settings, StatusResponse,
   TrimLimits, Waveform,
@@ -101,7 +101,7 @@ export const planDocument = obj<PlanDocument>({
 });
 
 const catalogItem = obj<CatalogItem>({
-  id: str, clip: opt(str), source: str, media: str, status: oneOf("selected", "excluded", "discarded", "available"),
+  id: str, source: str, media: str, status: oneOf("selected", "excluded", "discarded", "available"),
   discard: nullable(obj({ reason: str, detail: nullable(str) })), score, moment_type: nullable(str), category: nullable(str),
   narrative_value: nullable(num), description: nullable(str), captured_at: str, day: str,
   group: nullable(obj({ representative: str, size: num })), start: opt(num), end: opt(num), thumb_time: opt(num),
@@ -117,18 +117,19 @@ export const catalog = obj<Catalog>({
 export const waveform = obj<Waveform & { signature: unknown }>({ duration: num, peaks: arr(num), signature: any });
 
 const settings = obj<Settings>({
-  ai: nullable(bool), ai_time_budget: nullable(num), ai_frames: nullable(num), audio_analysis: bool, assume_tz: nullable(str), duration: str,
+  ai: nullable(bool), ai_time_budget: nullable(num), ai_frames: nullable(num), ai_timeout: nullable(num), audio_analysis: bool, assume_tz: nullable(str), duration: str,
   structure: oneOf("narrative", "chronological"), aspect: str, resolution: str, music: arr(str), jobs: any, hwaccel: str, nice: num, auto_preview: bool,
 });
 const analysis = obj<AnalysisInfo>({
   present: bool, complete: bool, files: obj({ total: num, analyzed: num, new_or_changed: nullable(num), removed: num }),
   ai: nullable(aiUsage), generated_at: nullable(str),
+  problems: arr(obj({ code: str, severity: oneOf("error", "warning", "info"), count: num })),
 });
 const planInfo = obj<PlanInfo>({ present: bool, edited: bool, valid: bool, revision: nullable(str), error: nullable(str) });
 const preview = obj<PreviewInfo>({ present: bool, name: nullable(str), modified: nullable(str), outdated: bool });
 const exit = obj<ExitInfo>({ code: num, key: str, message: str, detail: nullable(str) });
 const job = obj<JobInfo>({
-  id: str, type: oneOf("plan", "preview", "export"), name: nullable(str), state: oneOf("running", "stopping", "done", "failed", "interrupted"),
+  id: str, type: oneOf("plan", "analysis", "preview", "export"), name: nullable(str), state: oneOf("running", "stopping", "done", "failed", "interrupted"),
   started_at: str, finished_at: nullable(str), exit: nullable(exit), plan_revision: nullable(str),
 });
 export const projectState = obj<ProjectState>({
@@ -143,6 +144,36 @@ const folder = obj<FolderEntry>({
 });
 export const folders = obj<FoldersResponse>({ folders: arr(folder) });
 export const aiStatus = obj<AiStatus>({ available: bool, reachable: bool, model: str, model_present: bool, reason: nullable(oneOf("ollama_unreachable", "model_missing")) });
+
+const reportProblemFile = obj<ReportProblemFile>({ path: str, media: str, message: nullable(str) });
+const reportProblem = obj<ReportProblem>({ code: str, severity: oneOf("error", "warning", "info"), count: num, files: arr(reportProblemFile) });
+const reportFile = obj<ReportFile>({
+  path: str, media: str, type: oneOf("photo", "video"), readable: bool, size: nullable(num), duration: nullable(num), has_audio: nullable(bool),
+  width: nullable(num), height: nullable(num), fps: nullable(num), date_source: nullable(str), cached: nullable(bool), candidates: num, eligible: num,
+  discarded: rec(num), ai: rec(num), technical_mean: nullable(num), technical_min: nullable(num),
+  issue: nullable(obj({ path: str, code: str, message: str })),
+});
+export const report = obj<AnalysisReport>({
+  present: oneOf(true as unknown as string), recorded: bool, generated_at: nullable(str),
+  summary: obj({
+    files: num, photos: num, videos: num, readable: num, unreadable: num, without_candidates: num, size_bytes: num, video_seconds: num,
+    candidates: num, eligible: num, discarded: num,
+  }),
+  timing: obj({
+    recorded: bool, total_seconds: nullable(num), phases: arr(obj({ phase: str, seconds: num })), files_from_cache: nullable(num),
+    files_analyzed_now: nullable(num), metadata_from_cache: nullable(num),
+  }),
+  discards: arr(obj({ reason: str, count: num })),
+  duplicates: obj({ groups: num, largest: num }),
+  quality: obj({ histogram: arr(num), worst: arr(obj({ path: str, media: str, technical_mean: num })) }),
+  ai: obj({ used: bool, coverage: nullable(coverage), outcomes: nullable(rec(num)) }),
+  audio: obj({ analyzed: bool, interesting: num, videos_without_audio: num }),
+  dates: obj({
+    first: nullable(str), last: nullable(str), days: num, per_day: arr(obj({ day: str, candidates: num, eligible: num })), from_mtime: num,
+  }),
+  formats: obj({ low_resolution: num, variable_frame_rate: num, rotated: num }),
+  problems: arr(reportProblem), files: arr(reportFile),
+});
 
 export function problemsOf(spec: Spec, value: unknown, name: string): string[] {
   return spec.check(value, name);

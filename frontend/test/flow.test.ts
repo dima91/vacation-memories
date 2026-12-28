@@ -27,6 +27,9 @@ test("the flow: settings without a plan, progress while the analysis runs, the e
   const stopping = clone(running);
   stopping.job!.state = "stopping";
   assert.equal(chooseView(stopping), "progress");
+  const completing = clone(projectPlanned);
+  completing.job = { ...running.job!, type: "analysis" };
+  assert.equal(chooseView(completing), "progress", "an analysis that keeps the plan has its progress too");
   const preview = clone(projectPlanned);
   preview.job = { ...running.job!, type: "preview" };
   assert.equal(chooseView(preview), "editor", "a preview or an export does not take the editor away");

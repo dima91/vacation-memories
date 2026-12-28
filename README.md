@@ -171,6 +171,7 @@ docker compose run --rm --no-deps -T app --no-ai --duration 90s
 | `--preview` | quick trial: short side 540 px, 24 fps, fast encoder; writes `<name>_preview.mp4` |
 | `--no-ai`, `--require-ai` | without the vision model; or stop (code 4) if it is not available |
 | `--model`, `--ai-frames`, `--ai-time-budget` | vision model, a fixed number of analyzed frames, or the seconds the AI may take (default 3000) |
+| `--ai-timeout` | seconds the vision model may take for one frame (default 120), with one retry |
 | `--ollama-url`, `--allow-remote-ollama` | address of Ollama; one that is not on this machine is refused unless allowed |
 | `--assume-tz` | time zone of the files without a date in their metadata, e.g. `Europe/Rome` (`ASSUME_TZ` in `.env`) |
 | `--jobs`, `--hwaccel`, `--nice` | parallel FFmpeg processes (`auto` or a number), hardware encoder (default `none`), lower priority (0-19) |
@@ -297,9 +298,8 @@ music starts later; negative, it skips its beginning. The music beyond the end o
 long as the last `fade_out` effect of the video (3 s without one), and a music that is shorter leaves the rest silent.
 A plan without a `music` block plays the `--music` file as before.
 
-A full run or `--dry-run` over a plan that holds edits made by hand (clips with `origin: user`, a changed photo
-duration, effects or clip sound of the user, `excluded`, `music`) first copies it into `WORK_DIR/plan_history/` (the last 10
-copies) and keeps its `excluded` moments out of the new plan. A plan without edits is simply replaced.
+A full run or `--dry-run` over an existing plan first copies it into `WORK_DIR/plan_history/` (the last 30 copies) and
+keeps its `excluded` moments out of the new plan.
 
 After every analysis (`--analyze-only`, `--dry-run`, a full run) the pipeline also writes
 `WORK_DIR/candidates.json`: the media files with the size and `mtime` they had, and every candidate with its
@@ -366,21 +366,34 @@ other web page open in your browser can use it.
 - **Editing the clips.** Photos and moments go into the timeline by dragging them from the Media panel (or with "Aggiungi
   alla timeline", "Aggiungi tutte" for a group and "Aggiungi i momenti" for a video); a clip is reordered by dragging it
   (or with the "Sposta prima" and "Sposta dopo" buttons, or Alt and the arrows). A photo lasts 1 to 30 seconds: drag the
-  two handles of the selected photo, use the slider of the Detail panel or the arrow keys (0.1 s, Shift 1 s). A moment is
-  trimmed from the two handles on its bar in the Videos tab or from the sliders of the Detail panel, and a click on a free
-  point of the bar adds a moment of about six seconds. "Nascondi" (a photo) and "Elimina" (a moment) take an item out of
-  the timeline and tell the planner not to choose it again; "Ripristina" brings it back. Every limit comes from the
-  server, which checks the plan again on every save.
+  two handles of the selected photo, use the slider of the Detail panel or the arrow keys (0.1 s, Shift 1 s). "Nascondi"
+  (a photo) and "Elimina" (a moment) take an item out of the timeline and tell the planner not to choose it again;
+  "Ripristina" brings a photo back, a deleted moment only returns with Undo. Every limit comes from the server, which
+  checks the plan again on every save.
+- **Moments and clips.** The bar of a video in the Videos tab shows its moments (dashed: what passed the analysis), the
+  clips in the timeline (solid, at most one in each moment) and the discarded parts (grey); on a long video it scrolls.
+  A click on a dashed part shows its preview, and "Aggiungi qui alla timeline" adds about six seconds around the point
+  clicked; dragging a moment, or "Aggiungi i momenti", adds about six seconds of its best part, and a grey part goes in
+  whole. A clip is trimmed from its two handles on the bar or from the sliders of the Detail panel, and a click on an
+  empty point of the bar adds a clip of about six seconds. "Rimuovi dalla timeline" takes out only the clip, "Elimina il
+  momento" the whole moment.
 - **Undo and saving.** Undo and redo (the top bar, Ctrl+Z, Ctrl+Shift+Z or Ctrl+Y) cover the last 60 changes; a drag or a
   slider is one step. The plan is saved after every change, with the revision that was read: if it changed elsewhere (for
   example by a command-line run) the editor offers to reload the version on disk or to overwrite it, keeping the
   overwritten one in `plan_history/`. Delete removes the selected clip, Space plays and stops the preview, Escape clears
   the selection. While another process uses the project, or the analysis runs, the plan is read-only.
-- **A new plan.** "Rigenera il piano…" in the settings builds the plan again, after a confirmation. If the current plan has
-  your edits a copy goes into `plan_history/`, and the hidden photos and deleted moments are not chosen again. A
-  reordering or a removal from the timeline, or turning the sound of a clip off, is not, by itself, recognized as an edit:
-  for what must not come back use
-  "Nascondi" or "Elimina".
+- **A new plan.** "Rigenera il piano…" in the settings builds the plan again, after a confirmation. A copy of the
+  current plan always goes into `plan_history/` (the last 30), and the hidden photos and deleted moments are not chosen
+  again. A clip only taken out of the timeline can be chosen again: for what must not come back use "Nascondi" or
+  "Elimina".
+- **Problems of the analysis.** When something failed that a new run may solve (a file that could not be read, an AI frame
+  that timed out or was left out of the time budget), the report button, at the end of the analysis and in the top bar,
+  shows a warning, and its tooltip says what and how many. The report explains each problem and what to do, and offers two
+  ways out. "Completa l'analisi" tries again only what is missing and leaves the plan as it is; "Rigenera il piano…"
+  does the same and then makes a new plan. The answers of the AI already obtained stay in the cache, and the frames that
+  failed before are tried last, so a few of them do not keep the others waiting. If the model does not answer in time,
+  first raise "Tempo massimo per fotogramma" in the advanced settings. A file that is really damaged keeps the warning on
+  until it is replaced or taken out of the folder.
 - **Editing the transitions.** A transition of the library (Transizioni tab: "Da colore", "A colore",
   "Passaggio per un colore") is dragged onto a clip of the timeline; without a drag, the buttons of a selected
   clip put it at its start or end ("Da colore all'inizio", "A colore alla
@@ -416,9 +429,10 @@ other web page open in your browser can use it.
   "Anteprima non aggiornata" (top bar and summary) and "Aggiorna l'anteprima" makes it again. It is not real time, and a plan
   saved while it renders leaves it marked as outdated. The preview of a single clip, in the Detail panel, plays the clip's
   sound with its volume and fades (no music: hear the mix in the preview of the whole video) and follows the trim, the
-  duration and the sound (a moment after the last change) and has a retry button if FFmpeg could not make it. A moment that is
-  not in the timeline, and a whole video of the Media panel, play in the same way (the first request for a long video waits
-  for FFmpeg); playing them does not move the playhead. A photo outside the timeline shows its thumbnail.
+  duration and the sound (a moment after the last change) and has a retry button if FFmpeg could not make it. A moment of a
+  video bar, and a whole video of the Media panel, play in the same way (the first request for a long one waits for
+  FFmpeg), a moment from the point clicked; playing them does not move the playhead. A photo outside the timeline shows its
+  thumbnail.
 - **Export.** "Esporta video" in the top bar asks for a file name (no extension: `memories` by default, the same as the
   last export, with a warning if it would replace a file), then shows the progress with a stop button. When it ends the
   dialog says where the file is (the path from `WORK_DIR`, for example `projects/<name>-<hash>/memories.mp4`) and offers it
@@ -479,8 +493,8 @@ server saved; the screenshots of a failure are in `frontend/e2e/results/`. A cha
 The launcher is a single executable that starts everything and opens the editor in its own window. Every release has it,
 as `vacation-memories-X.Y.Z-linux-x86_64` with its `.sha256`, on the GitHub releases page. It needs
 Docker Engine with the Compose plugin and Google Chrome on the PC, nothing else (Python is inside the file). Without
-Google Chrome the page opens in your default browser (`xdg-open`); then nothing tells the launcher that you have finished,
-so stop it with the menu action "Stop Vacation Memories" or `vacation-memories --stop`.
+Google Chrome the page opens in your default browser (`xdg-open`); then closing the tab tells the launcher nothing,
+so finish with "Esci" in the editor, the menu action "Stop Vacation Memories" or `vacation-memories --stop`.
 
 ```sh
 sha256sum -c vacation-memories-X.Y.Z-linux-x86_64.sha256     # in the folder of the download
@@ -493,11 +507,15 @@ works.
 
 On the first start the window asks the folders (the vacations, where to write the projects and videos, the music), saves
 the answers in `~/.config/vacation-memories/`, downloads the application image from Docker Hub (a few minutes, once),
-starts the editor and shows it. Closing the window stops the containers. `--reconfigure` (or the "Change folders and
-settings" action of the menu entry) asks the folders again; `--stop` stops a running launcher and its containers;
+starts the editor and shows it. To finish, press "Esci" in the editor (it asks first) or close the window: either way
+the containers are stopped, even while they are still starting, and a dialog shows them stopping. "Esci" keeps the same
+window; after you close the window a small one takes its place. It goes away only when every container is stopped; if
+some may still be running it stays and says so: then run `--stop`. `--reconfigure` (or the "Change folders and settings" action of the menu entry) asks the folders again; `--stop` stops a running launcher and its containers;
 `--browser PATH` chooses another Chrome; the log is
-`~/.config/vacation-memories/launcher.log`. Your repository `.env` is not used by the launcher. The launcher runs the
-editor (and Ollama, in the background, with the Intel GPU if `/dev/dri` exists) and creates the volume
+`~/.config/vacation-memories/launcher.log`. The folder for the projects and videos must be new, empty or already used by
+the application, not the home folder itself and not inside the folder of the vacations. Your repository `.env` is not
+used by the launcher. The launcher runs the editor (and Ollama, in the background, with the Intel GPU if `/dev/dri`
+exists) and creates the volume
 `vacation-ollama-models` if it is missing (`docker volume create`, harmless when it exists); if that fails, Ollama is
 not started and the editor works without it. For the command line and the `evaluate` commands use the repository (see
 "Installation").
@@ -507,15 +525,15 @@ the networks, deletes `~/.config/vacation-memories/`, `~/.local/share/vacation-m
 default music folder) and the menu entry. Add `--remove-images` for the Docker images, `--remove-models` for the Docker
 volume `vacation-ollama-models` (the AI models, several GB, shared with an installation from the repository) and
 `--remove-work-data` for the projects and the **exported videos** in the work folder (only what the application wrote
-there; it asks for a confirmation, or add `--yes`). `--all` is the three together. The folders with the vacations and
-the music are never touched.
+there: in `projects/`, only the folders of its projects; it asks for a confirmation, or add `--yes`).
+`--all` is the three together. The folders with the vacations and the music are never touched.
 
 To build it yourself instead, use `scripts/build.sh` (the same script the CI runs). It needs the Docker CLI, git and the
 `dev` profile of `compose.yaml`:
 
 ```sh
-scripts/build.sh yourname v0.4.0                  # image yourname/vacation-memories + dist/vacation-memories-0.4.0-linux-x86_64
-docker login && scripts/build.sh yourname v0.3.0 --push   # also push every image tag
+scripts/build.sh yourname v0.5.0                  # image yourname/vacation-memories + dist/vacation-memories-0.5.0-linux-x86_64
+docker login && scripts/build.sh yourname v0.5.0 --push   # also push every image tag
 scripts/build.sh yourname develop --skip-launcher        # only the image, tagged :develop
 scripts/build.sh --clean-by-ns yourname                  # remove the local yourname/vacation-memories:* tags (asks first)
 scripts/build.sh --clean-by-version develop --yes        # remove every */vacation-memories:develop; with both flags, only their AND
@@ -774,7 +792,7 @@ The image carries its version in the label `org.opencontainers.image.version` an
 `doctor` prints it with the FFmpeg version. Set it at build time:
 
 ```sh
-APP_VERSION=0.4.0 docker compose build app      # or APP_VERSION in .env
+APP_VERSION=0.5.0 docker compose build app      # or APP_VERSION in .env
 docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.version"}}' vacation-memories:local
 ```
 
@@ -977,8 +995,8 @@ still an error.
 
 The application tolerates this. A request is retried once, a frame without an answer keeps only its
 non-semantic scores, and after 3 frames in a row without an answer the AI analysis stops, leaving the
-remaining frames without a semantic score. It is a problem of the GPU driver stack, not of the application,
-but it can make the AI phase slow or incomplete.
+remaining frames without a semantic score. The next run starts from the frames that failed least. It is a problem of
+the GPU driver stack, not of the application, but it can make the AI phase slow or incomplete.
 
 #### What to do
 
@@ -995,10 +1013,11 @@ but it can make the AI phase slow or incomplete.
    per frame. The AI time budget adapts to the speed measured at the start of each run.
 
 On a CPU a single frame can take longer than the default request timeout of 120 s. For one run, raise it with
-the environment variable (or `ai_timeout` in the configuration file):
+`--ai-timeout` (or set `ai_timeout` in the configuration file, or the time for one frame in the advanced settings of the
+editor):
 
 ```sh
-docker compose run --rm -T -e VACATION_MEMORIES_AI_TIMEOUT=600 app bench vision --count 2
+docker compose run --rm -T app bench vision --count 2 --ai-timeout 600
 ```
 
 To go back to the GPU, comment out `OLLAMA_VULKAN=0` again (or restore the override in `COMPOSE_FILE`) and run

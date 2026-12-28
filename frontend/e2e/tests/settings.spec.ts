@@ -1,4 +1,4 @@
-// The settings screen in a real browser: the audio analysis switch. The screenshots of the test go to `results/`.
+// The settings screen in a real browser: the audio analysis switch and the way back to the folders. The screenshots go to `results/`.
 import { expect, test } from "@playwright/test";
 import { openEditor, state } from "../helpers";
 
@@ -25,4 +25,13 @@ test("the audio analysis switch is on by default, and saving it off reaches the 
   } finally {
     await request.put(`${base()}/settings`, { data: { audio_analysis: true } });
   }
+});
+
+test("the settings lead back to the choice of the folder", async ({ page }) => {
+  await openEditor(page);
+  await page.getByRole("button", { name: "Impostazioni" }).click();
+  await expect(page.getByRole("heading", { name: "Impostazioni", level: 1 })).toBeVisible();
+  await page.getByRole("button", { name: "Cambia cartella" }).click();
+  await expect(page.getByRole("heading", { name: "Scegli la cartella", level: 1 })).toBeVisible();
+  await expect(page.getByRole("list", { name: "Cartelle" })).toBeVisible();
 });

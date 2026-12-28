@@ -1,8 +1,9 @@
 """Thumbnails, waveforms and per-clip previews, cached in `<workdir>/ui/` and regenerable (section 6 of `UI-SPEC.md`).
 
 Everything here reads the originals and writes only inside the project's workdir. The previews are not
-jobs: short FFmpeg runs of the server itself, one at a time, that do not take the workdir lock and do
-not write `status.json`. They use the same runner as the rest of the program (`-nostdin`, process group).
+jobs: FFmpeg runs of the server itself, one at a time (a long one does not hold the short ones), that do
+not take the workdir lock and do not write `status.json`. They use the same runner as the rest of the
+program (`-nostdin`, process group).
 """
 
 import contextlib
@@ -35,9 +36,11 @@ SOUND_MAX_BUCKETS = 12000  # twenty minutes at that rate
 CLIP_SHORT_SIDE = 360
 CLIP_FPS = 24
 CLIP_PHOTO_LONG_SIDE = 1280
+LONG_CLIP_SECONDS = 30.0
 FFMPEG_TIMEOUT_SECONDS = 180.0
 UI_DIR = "ui"
-_clip_lock = threading.Lock()  # one per-clip preview at a time: the machine is shared with the jobs
+_clip_lock = threading.Lock()  # one short preview at a time: the machine is shared with the jobs
+_long_clip_lock = threading.Lock()  # and one long one, which would keep the short ones waiting for minutes
 
 
 def _folder(workdir: Path, name: str) -> Path:
@@ -191,7 +194,7 @@ def clip_preview(workdir: Path, input_dir: Path, element: PlanElement, output: O
     encode = ["-vf", frame, "-c:v", "libx264", "-preset", "ultrafast", "-crf", "30", "-movflags", "+faststart"]
     temporary = folder / f".{prefix}-{signature}.{os.getpid()}.partial.mp4"
     prepared = folder / f".{prefix}-{signature}.{os.getpid()}.jpg"
-    with _clip_lock:
+    with _long_clip_lock if element.duration > LONG_CLIP_SECONDS else _clip_lock:
         if target.is_file():  # made by the request that held the lock
             return target
         try:

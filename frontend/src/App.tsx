@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { ExitButton } from "./components/ExitButton";
 import { useI18n } from "./i18n";
 import { FoldersScreen } from "./screens/FoldersScreen";
 import { ProjectScreen } from "./screens/ProjectScreen";
@@ -26,6 +27,7 @@ export function App() {
     <>
       <a className="skip" href="#content">{t("app.skipToContent")}</a>
       {projectId ? <ProjectScreen projectId={projectId} onLeave={leave} /> : <FoldersScreen onOpened={open} />}
+      <ExitButton className="exit--floating" />
     </>
   );
 }

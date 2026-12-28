@@ -13,10 +13,18 @@ export interface EditActions {
    * free stretch. It needs a free second between the moments already in the timeline.
    */
   addMoment(source: string, videoLength: number, point: number | null): void;
+  /** About six seconds of the moment of a video around a point (seconds of the video), or a discarded part whole. */
+  addClip(media: string, at: number, slot?: number | null): void;
+  /** A clip for every moment of a video that has none, in time order, each on its best segment. */
+  addClips(media: string, slot?: number | null): void;
+  /** Deletes the whole moment or discarded part at a point: its clip and the rest of it. */
+  hideStretch(media: string, at: number): void;
   /** Moves a clip to a slot of the timeline (0 to n, before the clip there). */
   move(id: string, slot: number): void;
   /** Joins a moment to the next one of the same video when their edges touch (a single step of the history). */
   merge(id: string): void;
+  /** Cuts a moment in two at a time of its video, in seconds (a single step of the history). */
+  cut(id: string, at: number): void;
   /** Takes a clip out of the timeline; it stays available in the Media panel. */
   remove(id: string): void;
   /** Hides a photo or deletes a moment that is in the timeline: the planner will not choose it again. */

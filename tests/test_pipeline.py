@@ -101,6 +101,14 @@ class TestModes:
         assert not (work / "edit_plan.json").exists()
         assert not list(work.glob("*.mp4"))
 
+    def test_analyze_only_leaves_an_existing_plan_alone(self, few, work):
+        assert run(few, work, "--no-ai", "--dry-run", "--duration", "15") == exit_codes.OK
+        plan, analyzed = (work / "edit_plan.json").read_bytes(), (work / "candidates.json").read_bytes()
+        assert run(few, work, "--no-ai", "--analyze-only", "--duration", "15") == exit_codes.OK
+        assert (work / "edit_plan.json").read_bytes() == plan
+        assert (work / "candidates.json").read_bytes() != analyzed
+        assert not (work / "plan_history").exists()
+
     def test_dry_run_plans_from_the_cache_without_analyzing_again_and_does_not_render(self, few, work, capsys,
                                                                                     monkeypatch):
         assert run(few, work, "--no-ai", "--analyze-only") == exit_codes.OK
@@ -226,10 +234,15 @@ class TestRegeneration:
         assert plan["schema_version"] == 5 and plan["excluded"] == [] and "music" not in plan
         assert all(element["id"] and element["origin"] == "planner" for element in plan["elements"])
 
-    def test_a_plan_without_user_edits_is_overwritten_without_a_copy(self, few, work):
+    def test_a_reordered_plan_is_copied_before_it_is_replaced(self, few, work):
         assert run(few, work, "--no-ai", "--dry-run", "--duration", "20") == exit_codes.OK
+        assert self.history(work) == []  # there was nothing to replace
+        plan = json.loads(self.plan_file(work).read_text())
+        plan["elements"].reverse()
+        self.plan_file(work).write_text(json.dumps(plan))
         assert run(few, work, "--no-ai", "--dry-run", "--duration", "15") == exit_codes.OK
-        assert self.history(work) == []
+        (copy_,) = self.history(work)
+        assert json.loads(copy_.read_text()) == plan
         assert json.loads(self.plan_file(work).read_text())["requested_duration"] == 15
 
     def test_a_plan_with_user_edits_is_copied_and_its_exclusions_are_kept(self, few, work):
@@ -260,14 +273,14 @@ class TestRegeneration:
         assert len(self.history(work)) == 2  # the plan always holds the exclusions, so it always counts as edited
         assert json.loads(self.plan_file(work).read_text())["excluded"] == plan["excluded"]
 
-    def test_a_schema_1_plan_is_replaced_without_a_copy(self, few, work):
+    def test_a_schema_1_plan_is_copied_before_it_is_replaced(self, few, work):
         work.mkdir()
         self.plan_file(work).write_text(json.dumps({
             "schema_version": 1, "output": {"width": 640, "height": 360, "fps": 30},
             "elements": [{"source": "x.jpg", "type": "photo", "duration": 3}],
         }))
         assert run(few, work, "--no-ai", "--dry-run", "--duration", "20") == exit_codes.OK
-        assert self.history(work) == []
+        assert len(self.history(work)) == 1
         assert json.loads(self.plan_file(work).read_text())["schema_version"] == 5
 
     def test_a_plan_that_cannot_be_read_is_copied_before_it_is_replaced(self, few, work):

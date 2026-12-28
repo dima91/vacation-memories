@@ -5,7 +5,72 @@ All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.5.0] - 2026-12-28
+
+### Added
+
+- Editor: the analysis report. After an analysis the progress screen leads to it, and the top bar reopens it later. It lists
+  the problems first, each with what happened, what it means and what to do (unreadable files and why, files with no
+  candidates, AI frames that failed or were skipped, dates taken from the file time, a stale analysis), then the time per
+  phase, the discards, the quality distribution, the AI coverage, the audio, the dates, the formats and a table of every file.
+- Analysis: `candidates.json` version 3 records the time of every phase, the files that were skipped with the reason (`issues`),
+  how much came from the cache, the format and date source of every file, the quality measures of every candidate and what
+  became of the AI frame of every eligible candidate. The editor serves it as `GET /projects/{p}/report`.
+- Editor: the report button, in the top bar and at the end of an analysis, warns when the analysis has problems that a new
+  run may solve, with the reasons in its tooltip, and the report offers to regenerate the plan. It says when the last run
+  got no new answer from the model.
+- Editor: "Completa l'analisi" in the report tries again only what is missing (files that could not be read, AI frames
+  without an answer) and leaves the plan alone. The report then says that the plan is still the old one.
+- Analysis: a frame the vision model did not answer in time (`model_timeout`) is told apart from one without a usable
+  answer, and the report says what to do. `--ai-timeout`, and "Tempo massimo per fotogramma" in the advanced settings of
+  the editor, set the seconds allowed for one frame.
+- Editor: a scissors button on the timeline turns on the cut mode; a click on a video clip cuts it in two at the pointer
+  (on the grid of a tenth of a second, each half at least the minimum moment length). The halves touch, so the seam
+  marker can join them again. The fade in and the dips stay with their half, the fade out goes to the second, and the
+  sound is cut in two with no fade at the cut. Esc or the button leaves the mode.
+- Editor: the marker that joins two touching moments also appears on the bar of the video in the Videos tab.
+- Editor: opened by the launcher, it has an "Esci" button that asks first and then closes the application, also when the
+  launcher uses the default browser.
+- Editor: the Delete key deletes the dashed or grey part selected on the bar of a video, like "Elimina il momento". On a
+  clip it still only takes it out of the timeline.
+
+### Changed
+
+- Launcher: the folder for the projects and videos must be new, empty or already used by the application; the home folder
+  and a folder inside the one of the vacations are refused. If yours is one of these, the setup page opens again at the
+  next start: choose another folder and move `projects/` into it to find your projects again.
+- A new plan always leaves a copy of the one it replaces in `plan_history/`, which now keeps the last 30 copies.
+- Editor: a new project starts at 1440p instead of 1080p. Saved projects keep their resolution, and the CLI default is
+  still 1080p. The export takes longer with the software encoder, and 1080p sources are scaled up.
+- Editor: a new project starts with hardware acceleration `auto` instead of `none` (the CLI default is still `none`). The
+  Docker images have no access to a GPU for encoding, so the encoder stays software.
+- Analysis: a new run asks the vision model for the frames that failed least first, so a few frames that always fail no longer
+  stop the AI at every run before the others get their turn. Existing caches are kept.
+- Editor: the bar of a video never shows overlapping boxes. It shows moments (what passed the analysis, dashed) that hold
+  at most one clip each, with their real width, and scrolls on long videos.
+- Editor: a click on a dashed moment plays its preview from that point and adds about six seconds around it; "Aggiungi i
+  momenti" and dragging a moment add about six seconds instead of the whole analysis segment.
+- Editor: "Elimina" takes out the whole moment and nothing of its neighbours; joining two clips no longer deletes the
+  moments they came from.
+- Launcher: on close it checks that every container is stopped before it exits and tries once more if one is not. A
+  dialog in the window shows the containers stopping, instead of desktop notices; after you close the window a small one
+  takes its place until they are all stopped. A failed start is reported in the window only.
+
+### Fixed
+
+- Security, editor: a web page of another site could hide a request in the body of a refused one, and the editor served
+  it: it could create projects, start jobs or replace a plan. A body that was not read is now dropped with its connection.
+- Launcher: `--uninstall --remove-work-data` could delete files of yours called like those of the application (`projects`,
+  `tmp`, `.cache`), for example with the home folder as work folder. Now it deletes in `projects/` only the
+  projects of the application, and nothing else at all in the home folder.
+- Launcher: with the work folder inside the folder of the vacations, exported videos and previews could be taken for clips.
+- A plan with only a new order, clips taken out or a sound turned off was replaced without a copy.
+- The render failed, after encoding every clip, when no part of the music was left inside its track (for example a file
+  replaced by a shorter one). The video now has no music, with a warning.
+- Launcher: closing the window while the containers were starting could leave some of them running.
+- Editor: the preview of a long video no longer keeps the previews of the other clips waiting.
+- Editor: a free gap of a video just over one second long takes a moment; some were refused.
+- Editor: the settings screen has "Cambia cartella", so a folder chosen by mistake can be changed before its analysis.
 
 ## [0.4.0] - 2026-12-24
 

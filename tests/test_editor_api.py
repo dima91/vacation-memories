@@ -113,7 +113,7 @@ class TestFoldersAndProjects:
         project = editor.client.post("/api/projects", {"folder": "other"})[2]["id"]
         _, _, body = editor.client.get(f"/api/projects/{project}")
         assert body["plan"]["present"] is False and body["analysis"]["present"] is False
-        assert body["analysis"]["files"]["total"] == 2
+        assert body["analysis"]["files"]["total"] == 2 and body["analysis"]["problems"] == []
         assert body["job"] is None and body["busy"] is False and body["exports"] == []
         assert body["preview"] == {"present": False, "name": None, "modified": None, "outdated": False}
         assert body["settings"]["auto_preview"] is True
@@ -159,6 +159,21 @@ class TestAnalysisAndPlanJob:
         names = {color["name"].lower(): color["hex"] for color in catalog["colors"]}
         assert names["black"] == "#000000" and names["white"] == "#ffffff" and len(names) > 2
         assert [track["file"] for track in catalog["music"]["tracks"]] == ["album/tone.wav"]
+
+
+    def test_the_report_of_the_analysis_says_what_happened_to_every_file(self, editor, trip):
+        status, _, report = editor.client.get(f"/api/projects/{trip}/report")
+        assert status == 200 and report["present"] and report["recorded"]
+        assert report["summary"]["files"] == 11 and report["summary"]["photos"] == 10 and report["summary"]["videos"] == 1
+        assert report["timing"]["recorded"] and report["timing"]["total_seconds"] > 0
+        _, _, catalog = editor.client.get(f"/api/projects/{trip}/catalog")
+        assert {row["media"] for row in report["files"]} == {item["media"] for item in catalog["photos"]} | {
+            video["media"] for video in catalog["videos"]}
+
+    def test_a_project_not_analyzed_yet_has_no_report(self, editor):
+        project = editor.client.post("/api/projects", {"folder": "other"})[2]["id"]
+        status, _, report = editor.client.get(f"/api/projects/{project}/report")
+        assert (status, report) == (200, {"present": False})
 
 
 class TestSavingThePlan:
@@ -384,24 +399,38 @@ class TestMedia:
         assert editor.client.get(f"/api/projects/{trip}/clip/{'0' * 16}")[0] == 404
         assert editor.client.get(f"/api/projects/{trip}/clip/IMG_0001")[0] == 404
 
-    def test_a_candidate_moment_has_a_preview_whether_or_not_it_is_in_the_plan(self, editor, trip):
+    def test_any_range_of_a_video_has_a_preview(self, editor, trip):
         _, _, catalog = editor.client.get(f"/api/projects/{trip}/catalog")
-        moments = [moment for video in catalog["videos"] for moment in video["moments"]]
-        by_status = {}
-        for moment in moments:
-            by_status.setdefault(moment["status"], moment)
-        assert by_status, "the trip needs moments"
-        for moment in by_status.values():  # one of each status the analysis gave them, in the plan or not
-            status, headers, data = editor.client.get(f"/api/projects/{trip}/candidate/{moment['clip']}")
-            assert status == 200 and headers["content-type"] == "video/mp4" and data[4:8] == b"ftyp"
-            assert headers["accept-ranges"] == "bytes"
+        video = catalog["videos"][0]
+        url = f"/api/projects/{trip}/stretch/{video['media']}"
+        status, headers, data = editor.client.get(f"{url}?start=0&end=2")
+        assert status == 200 and headers["content-type"] == "video/mp4" and data[4:8] == b"ftyp"
+        assert headers["accept-ranges"] == "bytes"
+        # The segments of the analysis end with the last decoded frame, which may be a little past the declared duration.
+        assert editor.client.get(f"{url}?start=3&end={video['duration'] + 0.1}")[0] == 200
 
-    def test_the_preview_of_a_photo_candidate_or_of_an_unknown_one_is_a_404(self, editor, trip):
+    @pytest.mark.parametrize("query", [
+        "", "start=0", "end=2", "start=soon&end=2", "start=nan&end=2", "start=0&end=nan", "start=2&end=2",
+        "start=3&end=2", "start=-1&end=2", "start=0&end=7", "start=0&end=inf",
+    ])
+    def test_a_range_that_is_not_inside_the_video_is_refused(self, editor, trip, query):
         _, _, catalog = editor.client.get(f"/api/projects/{trip}/catalog")
-        photo = catalog["photos"][0]
-        assert editor.client.get(f"/api/projects/{trip}/candidate/{photo['clip']}")[0] == 404
-        assert editor.client.get(f"/api/projects/{trip}/candidate/{'0' * 16}")[0] == 404
-        assert editor.client.get(f"/api/projects/{trip}/candidate/{photo['id']}")[0] == 404
+        status, _, body = editor.client.get(f"/api/projects/{trip}/stretch/{catalog['videos'][0]['media']}?{query}")
+        assert status == 400 and body["error"]["code"] == "invalid_time"
+
+    def test_the_preview_of_a_range_of_a_photo_or_of_an_unknown_file_is_a_404(self, editor, trip):
+        _, _, catalog = editor.client.get(f"/api/projects/{trip}/catalog")
+        for media in (catalog["photos"][0]["media"], "0" * 16, "IMG_0001.jpg"):
+            assert editor.client.get(f"/api/projects/{trip}/stretch/{media}?start=0&end=2")[0] == 404
+
+    def test_the_previews_of_two_ranges_of_a_video_stay_cached_together(self, editor, trip, world):
+        _, _, catalog = editor.client.get(f"/api/projects/{trip}/catalog")
+        url = f"/api/projects/{trip}/stretch/{catalog['videos'][0]['media']}"
+        folder = world[1] / "projects" / trip / "ui" / "clips"
+        before = set(folder.glob("*.mp4"))
+        assert editor.client.get(f"{url}?start=1&end=3")[0] == 200
+        assert editor.client.get(f"{url}?start=2&end=4")[0] == 200
+        assert len(set(folder.glob("*.mp4")) - before) == 2
 
     def test_a_whole_video_has_a_preview(self, editor, trip):
         _, _, catalog = editor.client.get(f"/api/projects/{trip}/catalog")
@@ -539,6 +568,34 @@ class TestWithStandInJobs:
             client.put(f"/api/projects/{trip}/settings", {"ai": False, "ai_time_budget": 600, "duration": "15",
                                                           "structure": "narrative", "assume_tz": None})
 
+    def test_the_ai_timeout_reaches_the_job_only_when_it_is_set(self, stand_in, world, trip):
+        _, work, _ = world
+        with stand_in("ok") as running:
+            client = running.client
+            for timeout in (None, 300):
+                client.put(f"/api/projects/{trip}/settings", {"ai": True, "ai_timeout": timeout})
+                assert client.post(f"/api/projects/{trip}/jobs", {"type": "plan"})[0] == 202
+                wait_for_job(client, trip)
+                arguments = self.arguments(work, trip)
+                assert ("--ai-timeout" in arguments) == (timeout is not None)
+            assert arguments[arguments.index("--ai-timeout") + 1] == "300"
+            client.put(f"/api/projects/{trip}/settings", {"ai": False})
+            assert client.post(f"/api/projects/{trip}/jobs", {"type": "plan"})[0] == 202
+            wait_for_job(client, trip)
+            assert "--ai-timeout" not in self.arguments(work, trip)
+            client.put(f"/api/projects/{trip}/settings", {"ai_timeout": None})
+
+    def test_the_analysis_job_has_the_options_of_the_plan_job_but_makes_no_plan(self, stand_in, world, trip):
+        _, work, _ = world
+        with stand_in("ok") as running:
+            arguments = {}
+            for kind in ("plan", "analysis"):
+                status, _, job = running.client.post(f"/api/projects/{trip}/jobs", {"type": kind, "ai": True})
+                assert status == 202 and job["type"] == kind and job["plan_revision"] is None
+                wait_for_job(running.client, trip)
+                arguments[kind] = self.arguments(work, trip)
+            assert arguments["analysis"] == ["--analyze-only", *arguments["plan"][1:]]
+
     def test_the_analysis_without_ai_gets_no_ai(self, stand_in, world, trip):
         _, work, _ = world
         with stand_in("ok") as running:
@@ -612,11 +669,12 @@ class TestWithStandInJobs:
             client.post(f"/api/projects/{trip}/jobs/cancel")
             wait_for_job(client, trip)
 
-    def test_during_a_render_the_plan_can_still_be_saved(self, stand_in, world, trip):
+    @pytest.mark.parametrize("job", [{"type": "export"}, {"type": "analysis", "ai": False}])
+    def test_during_a_job_that_makes_no_plan_the_plan_can_still_be_saved(self, stand_in, world, trip, job):
         with stand_in("sleep") as running:
             client = running.client
             _, _, current = client.get(f"/api/projects/{trip}/plan")
-            start_sleeping(client, world[1], trip, {"type": "export"})
+            start_sleeping(client, world[1], trip, job)
             status, _, _ = client.put(f"/api/projects/{trip}/plan", current["plan"], {"If-Match": current["revision"]})
             assert status == 200
             client.post(f"/api/projects/{trip}/jobs/cancel")

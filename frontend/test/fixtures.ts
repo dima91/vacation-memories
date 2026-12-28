@@ -1,8 +1,9 @@
 // The shared fixtures, validated against the shapes before they are used as typed data.
-import type { AiStatus, Catalog, FoldersResponse, PlanDocument, ProjectState, StatusResponse, Waveform } from "../src/api/types";
+import type { AiStatus, AnalysisReport, Catalog, FoldersResponse, PlanDocument, ProjectState, StatusResponse, Waveform } from "../src/api/types";
 import catalogJson from "../../tests/fixtures/editor/catalog.json";
 import foldersJson from "../../tests/fixtures/editor/folders.json";
 import planDocumentJson from "../../tests/fixtures/editor/plan_document.json";
+import reportJson from "../../tests/fixtures/editor/report.json";
 import projectNewJson from "../../tests/fixtures/editor/project_new.json";
 import projectPlannedJson from "../../tests/fixtures/editor/project_planned.json";
 import projectRenderedJson from "../../tests/fixtures/editor/project_rendered.json";
@@ -24,6 +25,7 @@ export const projectPlanned = typed<ProjectState>(shapes.projectState, projectPl
 export const projectRendered = typed<ProjectState>(shapes.projectState, projectRenderedJson, "project_rendered");
 export const statusDone = typed<StatusResponse>(shapes.status, statusDoneJson, "status_done");
 export const waveform = typed<Waveform>(shapes.waveform, waveformJson, "waveform");
+export const report = typed<AnalysisReport>(shapes.report, reportJson, "report");
 export const aiAvailable: AiStatus = { available: true, reachable: true, model: "qwen3-vl:4b", model_present: true, reason: null };
 
 /** A copy with something changed, for the cases the fixtures do not cover. */

@@ -1,10 +1,11 @@
 // The bar of the editor: project, state of the analysis and of the jobs, requested duration, settings.
 // Undo, redo and the state of the saving come with the editing (U5); "Export video" and the state of the preview with U7.
 import type { Catalog, JobType, ProjectState } from "../api/types";
-import { useI18n, type MessageKey } from "../i18n";
+import { retryableText, useI18n, type MessageKey } from "../i18n";
 import { clock } from "../lib/format";
 import type { SaveState } from "../lib/session";
-import { CheckIcon, AlertIcon, FilmIcon, FolderIcon, GearIcon, RedoIcon, UndoIcon } from "./icons";
+import { CheckIcon, AlertIcon, FilmIcon, FolderIcon, GearIcon, ListIcon, RedoIcon, UndoIcon } from "./icons";
+import { ExitButton } from "./ExitButton";
 
 export interface EditBar {
   canUndo: boolean;
@@ -33,11 +34,15 @@ interface Props {
   exporting?: ExportButton;
   onChangeFolder: () => void;
   onSettings: () => void;
+  /** Opens the report of the analysis. */
+  onReport?: () => void;
 }
 
-export function TopBar({ project, catalog, requested, working, jobType, previewOutdated, edit, exporting, onChangeFolder, onSettings }: Props) {
-  const { t } = useI18n();
+export function TopBar({ project, catalog, requested, working, jobType, previewOutdated, edit, exporting, onChangeFolder, onSettings, onReport }: Props) {
+  const i18n = useI18n();
+  const { t, plural } = i18n;
   const analysis = project.analysis;
+  const troubled = analysis.problems.length > 0;
   const complete = analysis.present && analysis.complete;
   const folder = project.folder === "." ? t("folders.root") : project.folder;
   return (
@@ -68,11 +73,19 @@ export function TopBar({ project, catalog, requested, working, jobType, previewO
       ) : null}
       {previewOutdated ? <span className="chip chip--warn">{t("top.previewOutdated")}</span> : null}
       {requested ? <span className="chip" aria-label={t("top.duration")}>{t("top.duration")} <span className="num">{clock(requested)}</span></span> : null}
+      {onReport && analysis.present ? (
+        <button type="button" className={`btn ${troubled ? "btn--warn" : "btn--icon"}`} onClick={onReport}
+          aria-label={troubled ? plural("top.report.warning", analysis.problems.length) : t("top.report")}
+          title={troubled ? `${t("top.report")}\n${retryableText(i18n, analysis.problems)}` : t("top.report")}>
+          {troubled ? <AlertIcon /> : null}<ListIcon />
+        </button>
+      ) : null}
       <button type="button" className="btn" onClick={onSettings}><GearIcon />{t("top.settings")}</button>
       {exporting ? (
         <button type="button" className="btn btn--primary" disabled={exporting.reason !== null}
           title={exporting.reason ? t(exporting.reason) : undefined} onClick={exporting.onExport}>{t("top.export")}</button>
       ) : null}
+      <ExitButton />
     </header>
   );
 }

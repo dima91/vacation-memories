@@ -10,7 +10,7 @@ import {
   addTrack, cutAt, moveTrack, offsetBounds, removePart, removeTrack, restoreDeleted, setOffset, setPartFade, setPartMuted,
 } from "../src/lib/musicEdit";
 import {
-  addElements, elementFromCandidate, excludeCandidate, excludeElement, mergeElements, moveElement, newMoment, removeElement, restoreCandidate,
+  addElements, elementFromCandidate, excludeCandidate, excludeElement, excludeRange, mergeElements, moveElement, newMoment, removeElement, restoreCandidate,
   setMomentEdge, setPhotoDuration,
 } from "../src/lib/planEdit";
 import { enableSound, setSoundFade, setSoundVolume } from "../src/lib/soundEdit";
@@ -86,6 +86,7 @@ export const scenarios: Record<string, () => Plan> = {
   "add a moment the user made": () => addElements(base, [newMoment(base, secondVideo.source, { start: 2.5, end: 8.5 })], 3),
   "hide a photo": () => excludeElement(base, photos[1]!.id),
   "delete a moment": () => excludeElement(base, moment.id),
+  "delete a stretch of a video with its clip": () => excludeRange(base, moment.source, { start: 0, end: 12 }, moment.id),
   "hide a photo that is not in the timeline": () => excludeCandidate(base, spare),
   "hide and restore": () => restoreCandidate(excludeCandidate(base, spare), spare),
   "two hundred random edits": randomWalk,

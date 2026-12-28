@@ -1,23 +1,26 @@
 // The Media panel (section 11): every candidate, selected, not selected and discarded, in four tabs. Photos and moments
-// are added to the timeline by dragging them or with the buttons, hidden or deleted and restored; the bar of a video adds
-// a moment with a click on a free point and trims the moments that are in the timeline (U5). The transitions of the
-// library are dragged onto the clips and the tracks onto the music lane, or put with the buttons (U6).
+// are added to the timeline by dragging them or with the buttons, hidden or deleted and restored; the bar of a video
+// shows its moments and the clips in them, adds a moment with a click on an empty point and trims the clips (U5). The
+// transitions of the library are dragged onto the clips and the tracks onto the music lane, or put with the buttons (U6).
 import { useRef, useState, type DragEvent, type MouseEvent } from "react";
 import { urls } from "../api/client";
-import type { Catalog, CatalogItem, CatalogVideo, EffectType, PlanDocument, Waveform } from "../api/types";
+import type { Catalog, CatalogItem, EffectType, PlanDocument, Waveform } from "../api/types";
 import { useI18n, type MessageKey } from "../i18n";
 import { fxStyle, hexOf } from "../lib/colors";
-import { discardKey, groupPhotos, isBelowThreshold, type PhotoGroupId } from "../lib/catalog";
+import { discardKey, groupPhotos, isBelowThreshold, type CatalogView, type PhotoGroupId, type VideoView } from "../lib/catalog";
 import { DRAG_TYPE, beginDrag, encodePayload, endDrag, type DragPayload } from "../lib/dnd";
 import { clock } from "../lib/format";
 import { trimRange } from "../lib/limits";
 import { countDeleted } from "../lib/musicEdit";
+import { mergeableWith } from "../lib/planEdit";
 import type { Selection } from "../lib/selection";
 import { sameSelection } from "../lib/selection";
+import { MIN_STRETCH_SECONDS, bestPoint, clipPicks, stretchAt, type Stretch } from "../lib/stretches";
+import { clamp } from "../lib/timeline";
 import { ColorPicker } from "./ColorPicker";
 import type { EditActions } from "./editing";
 import { Handle } from "./Handle";
-import { CheckIcon, ChevronDownIcon, ChevronRightIcon, CopyIcon, EyeIcon, EyeOffIcon, MusicIcon, PlusIcon } from "./icons";
+import { CheckIcon, ChevronDownIcon, ChevronRightIcon, CopyIcon, EyeIcon, EyeOffIcon, LinkIcon, MusicIcon, PlusIcon } from "./icons";
 
 export type MediaTab = "photos" | "videos" | "transitions" | "music";
 const TABS: readonly MediaTab[] = ["photos", "videos", "transitions", "music"];
@@ -25,7 +28,7 @@ const TABS: readonly MediaTab[] = ["photos", "videos", "transitions", "music"];
 interface Props {
   projectId: string;
   /** The catalog as the plan on screen has it (`withPlan`). */
-  catalog: Catalog;
+  catalog: CatalogView;
   document: PlanDocument | null;
   waveforms: ReadonlyMap<string, Waveform | null>;
   selection: Selection;
@@ -41,15 +44,16 @@ interface Props {
 export const fileName = (path: string): string => path.split("/").pop() ?? path;
 
 /** The props of an element that can be dragged to the timeline (a wrapper, because a button is not draggable in every browser). */
-function dragProps(payload: DragPayload | null, readOnly: boolean) {
+function dragProps(payload: DragPayload | ((event: DragEvent<HTMLElement>) => DragPayload) | null, readOnly: boolean) {
   if (!payload || readOnly) return {};
   return {
     draggable: true,
     onDragStart: (event: DragEvent<HTMLElement>) => {
       event.stopPropagation();
       event.dataTransfer.effectAllowed = "copy";
-      event.dataTransfer.setData(DRAG_TYPE, encodePayload(payload));
-      beginDrag(payload);
+      const dragged = typeof payload === "function" ? payload(event) : payload;
+      event.dataTransfer.setData(DRAG_TYPE, encodePayload(dragged));
+      beginDrag(dragged);
     },
     onDragEnd: () => endDrag(),
   };
@@ -194,7 +198,7 @@ function PhotoThumb({ projectId, item, dimmed, selected, actions, onSelect }: { 
 
 interface VideosProps {
   projectId: string;
-  videos: CatalogVideo[];
+  videos: VideoView[];
   document: PlanDocument | null;
   selection: Selection;
   actions: EditActions;
@@ -215,10 +219,11 @@ function VideosTab({ projectId, videos, document: doc, selection, actions, onSel
         {videos.map((video) => {
           const expanded = open.has(video.media);
           const name = fileName(video.source);
-          const addable = video.moments.filter((moment) => moment.status === "available");
+          const moments = video.stretches.filter((stretch) => stretch.kind === "moment");
+          const addable = clipPicks(video.stretches).length > 0;
           return (
             <li key={video.media} className="video">
-              <div className="video__row" {...dragProps(addable.length > 0 ? { kind: "video", media: video.media } : null, actions.readOnly)}>
+              <div className="video__row" {...dragProps(addable ? { kind: "video", media: video.media } : null, actions.readOnly)}>
                 <button type="button" className="video__toggle" aria-expanded={expanded} aria-label={t("videos.expand", { name })}
                   onClick={() => setOpen((current) => { const next = new Set(current); if (next.has(video.media)) next.delete(video.media); else next.add(video.media); return next; })}>
                   {expanded ? <ChevronDownIcon /> : <ChevronRightIcon />}
@@ -228,12 +233,12 @@ function VideosTab({ projectId, videos, document: doc, selection, actions, onSel
                   <img className="video__thumb" src={urls.thumb(projectId, video.media)} alt="" loading="lazy" draggable={false} />
                   <span className="video__title">{name}</span>
                   <span className="video__meta">
-                    {plural("videos.moments", video.moments.length)}{video.duration ? ` · ${t("videos.length", { time: clock(video.duration) })}` : ""}
+                    {plural("videos.moments", moments.length)}{video.duration ? ` · ${t("videos.length", { time: clock(video.duration) })}` : ""}
                     {video.readable ? "" : ` · ${t("videos.unreadable")}`}
                   </span>
                 </button>
-                {addable.length > 0 && !actions.readOnly ? (
-                  <button type="button" className="btn" aria-label={t("videos.addAllLabel", { name })} onClick={() => actions.addCandidates(addable)}>
+                {addable && !actions.readOnly ? (
+                  <button type="button" className="btn" aria-label={t("videos.addAllLabel", { name })} onClick={() => actions.addClips(video.media)}>
                     <PlusIcon />{t("videos.addAll")}
                   </button>
                 ) : null}
@@ -247,56 +252,100 @@ function VideosTab({ projectId, videos, document: doc, selection, actions, onSel
   );
 }
 
-/** The bar of a video: its moments, the click on a free point that adds one, and the two handles of the moments in the timeline. */
-function MomentBar({ video, document: doc, selection, actions, onSelect }: { video: CatalogVideo; document: PlanDocument | null; selection: Selection; actions: EditActions; onSelect: (s: Selection) => void }) {
+const PIXELS_PER_SECOND = 4; // the least: on a long video the bar scrolls
+
+/**
+ * The bar of a video: its moments and discarded parts, over them the clips of the timeline with their two handles, and the
+ * click on an empty point that adds a moment.
+ */
+function MomentBar({ video, document: doc, selection, actions, onSelect }: { video: VideoView; document: PlanDocument | null; selection: Selection; actions: EditActions; onSelect: (s: Selection) => void }) {
   const { t } = useI18n();
   const bar = useRef<HTMLDivElement>(null);
   const length = video.duration ?? 0;
   const name = fileName(video.source);
-  const used = video.moments.filter((moment) => moment.status === "selected");
+  const clips = (doc?.plan.elements ?? []).flatMap((element) => (element.type === "video" && element.source === video.source
+    && element.start !== undefined && element.end !== undefined ? [{ ...element, start: element.start, end: element.end }] : []));
+  const share = (seconds: number) => `${(seconds / length) * 100}%`;
+
+  /** The time of the video under the pointer. */
+  const timeAt = (x: number): number | null => {
+    const rect = bar.current?.getBoundingClientRect();
+    return rect && rect.width > 0 ? ((x - rect.left) / rect.width) * length : null;
+  };
+  /** The same, kept inside a stretch: the box of a very short one is wider than its time. */
+  const pointIn = (stretch: Stretch, x: number): number | null => {
+    const time = timeAt(x);
+    return time === null ? null : clamp(time, stretch.start, stretch.end - 1e-3);
+  };
 
   const onBarClick = (event: MouseEvent<HTMLDivElement>) => {
-    if (event.target !== event.currentTarget || actions.readOnly || !bar.current || length <= 0) return;
-    const rect = bar.current.getBoundingClientRect();
-    if (rect.width <= 0) return;
-    actions.addMoment(video.source, length, ((event.clientX - rect.left) / rect.width) * length);
+    if (event.target !== event.currentTarget || actions.readOnly || length <= 0) return;
+    const time = timeAt(event.clientX);
+    if (time !== null) actions.addMoment(video.source, length, time);
   };
 
   return (
-    <div className="momentbar" role="group" aria-label={t("videos.bar", { name })} ref={bar} onClick={onBarClick}>
-      {video.moments.map((moment) => {
-        const start = moment.start ?? 0;
-        const end = moment.end ?? start;
-        const picked = sameSelection(selection, { kind: "element", id: moment.id }) || sameSelection(selection, { kind: "candidate", id: moment.id });
-        return (
-          <div key={moment.id} className={`moment moment--${moment.status}${picked ? " is-selected" : ""}`}
-            style={{ left: `${(start / length) * 100}%`, width: `${Math.max(((end - start) / length) * 100, 1.5)}%` }}
-            {...dragProps(moment.status === "available" || moment.status === "discarded" ? { kind: "moment", id: moment.id } : null, actions.readOnly)}>
-            <button type="button" className="moment__hit" aria-pressed={picked}
-              aria-label={`${t("videos.moment", { start: clock(start), end: clock(end) })}, ${t(`videos.status.${moment.status}` as MessageKey)}`}
-              onClick={() => onSelect(moment.status === "selected" ? { kind: "element", id: moment.id } : { kind: "candidate", id: moment.id })} />
-          </div>
-        );
-      })}
-      {actions.readOnly || !doc ? null : used.map((moment) => {
-        const element = doc.plan.elements.find((entry) => entry.id === moment.id);
-        const range = element ? trimRange(doc.limits.elements[moment.id], element) : null;
-        if (!element || !range || element.start === undefined || element.end === undefined) return null;
-        const scale = () => (bar.current?.clientWidth ?? 0) / length;
-        const bounded = (edge: { min: number; max: number }) => ({ min: edge.min, max: Number.isFinite(edge.max) ? edge.max : length });
-        const startRange = bounded(range.start);
-        const endRange = bounded(range.end);
-        return (
-          <span key={moment.id}>
-            <Handle className="handle handle--bar" label={`${t("videos.handleStart")}: ${name}`} value={element.start} min={startRange.min} max={startRange.max}
-              valueText={clock(element.start)} scale={scale} style={{ left: `${(element.start / length) * 100}%` }}
-              onChange={(value) => actions.setEdge(moment.id, "start", value)} onCommit={actions.seal} />
-            <Handle className="handle handle--bar" label={`${t("videos.handleEnd")}: ${name}`} value={element.end} min={endRange.min} max={endRange.max}
-              valueText={clock(element.end)} scale={scale} style={{ left: `${(element.end / length) * 100}%` }}
-              onChange={(value) => actions.setEdge(moment.id, "end", value)} onCommit={actions.seal} />
-          </span>
-        );
-      })}
+    <div className="momentbar__scroll">
+      <div className="momentbar" role="group" aria-label={t("videos.bar", { name })} ref={bar} onClick={onBarClick} style={{ minWidth: length * PIXELS_PER_SECOND }}>
+        {video.stretches.map((stretch) => {
+          const status = stretch.kind === "moment" ? "available" : "discarded";
+          const picked = selection.kind === "moment" && selection.media === video.media && stretchAt(video.stretches, selection.at) === stretch;
+          // Nothing of a moment its clip covers whole can be pointed at: only its frame is drawn.
+          const covered = stretch.clip !== null && (stretch.clip.start ?? 0) - stretch.start < MIN_STRETCH_SECONDS
+            && stretch.end - (stretch.clip.end ?? 0) < MIN_STRETCH_SECONDS;
+          return (
+            <div key={stretch.start} className={`moment moment--${status}${picked ? " is-selected" : ""}`}
+              style={{ left: share(stretch.start), width: share(stretch.end - stretch.start) }}
+              {...(covered ? {} : dragProps((event) => ({ kind: "moment", media: video.media, at: bestPoint(stretch, pointIn(stretch, event.clientX)) }), actions.readOnly))}>
+              {covered ? null : (
+                <button type="button" className="moment__hit" aria-pressed={picked}
+                  aria-label={`${t("videos.moment", { start: clock(stretch.start), end: clock(stretch.end) })}, ${t(`videos.status.${status}` as MessageKey)}`}
+                  // a click from the keyboard has no point under it
+                  onClick={(event) => onSelect({ kind: "moment", media: video.media, at: (event.detail > 0 ? pointIn(stretch, event.clientX) : null) ?? bestPoint(stretch, null) })} />
+              )}
+            </div>
+          );
+        })}
+        {clips.map((clip) => {
+          const picked = sameSelection(selection, { kind: "element", id: clip.id });
+          return (
+            <div key={clip.id} className={`moment moment--selected${picked ? " is-selected" : ""}`} style={{ left: share(clip.start), width: share(clip.end - clip.start) }}>
+              <button type="button" className="moment__hit" aria-pressed={picked} aria-label={t("videos.clip", { start: clock(clip.start), end: clock(clip.end) })}
+                onClick={() => onSelect({ kind: "element", id: clip.id })} />
+            </div>
+          );
+        })}
+        {actions.readOnly || !doc ? null : clips.map((clip) => {
+          const range = trimRange(doc.limits.elements[clip.id], clip);
+          if (!range) return null;
+          const scale = () => (bar.current?.clientWidth ?? 0) / length;
+          const bounded = (edge: { min: number; max: number }) => ({ min: edge.min, max: Number.isFinite(edge.max) ? edge.max : length });
+          const startRange = bounded(range.start);
+          const endRange = bounded(range.end);
+          return (
+            <span key={clip.id}>
+              <Handle className="handle handle--bar" label={`${t("videos.handleStart")}: ${name}`} value={clip.start} min={startRange.min} max={startRange.max}
+                valueText={clock(clip.start)} scale={scale} style={{ left: share(clip.start) }}
+                onChange={(value) => actions.setEdge(clip.id, "start", value)} onCommit={actions.seal} />
+              <Handle className="handle handle--bar" label={`${t("videos.handleEnd")}: ${name}`} value={clip.end} min={endRange.min} max={endRange.max}
+                valueText={clock(clip.end)} scale={scale} style={{ left: share(clip.end) }}
+                onChange={(value) => actions.setEdge(clip.id, "end", value)} onCommit={actions.seal} />
+            </span>
+          );
+        })}
+        {actions.readOnly || !doc ? null : clips.flatMap((clip) => {
+          // the same marker as on the timeline: two touching moments of this video that follow each other there
+          if (!mergeableWith(doc.plan, clip.id)) return [];
+          const index = doc.plan.elements.findIndex((entry) => entry.id === clip.id);
+          const label = t("timeline.merge", { first: index + 1, second: index + 2 });
+          return [(
+            <button key={`seam-${clip.id}`} type="button" className="seam seam--bar" style={{ left: share(clip.end) }} title={label} aria-label={label}
+              onClick={() => actions.merge(clip.id)}>
+              <LinkIcon />
+            </button>
+          )];
+        })}
+      </div>
     </div>
   );
 }

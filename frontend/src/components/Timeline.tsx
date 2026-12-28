@@ -4,16 +4,16 @@
 // dragged onto the clips, moved, resized with their two handles or with the arrows; the tracks of the music lane are
 // reordered by their name, cut at the playhead, and shifted by dragging the body of a part or with the arrows (U6).
 // Between the clips and the music, the sound of each video: what is heard, and the handles of its edges.
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type PointerEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react";
 import { urls } from "../api/client";
 import type { Catalog, CatalogVideo, Effect, FfmpegColor, EffectType, PlanDocument, PlanElement, Waveform } from "../api/types";
 import { useI18n, type MessageKey } from "../i18n";
 import { DRAG_TYPE, beginDrag, currentDrag, decodePayload, encodePayload, endDrag, isMusicDrag, isTransitionDrag, type DragPayload } from "../lib/dnd";
-import { insertionSlot, isNoopSlot, slotX, valueFromDrag, valueFromKey } from "../lib/drag";
+import { insertionSlot, isNoopSlot, slotX, snap, valueFromDrag, valueFromKey } from "../lib/drag";
 import { fxStyle, hexOf } from "../lib/colors";
 import { DEFAULT_COLOR, boundsOf } from "../lib/effectEdit";
 import { clock } from "../lib/format";
-import { durationRange } from "../lib/limits";
+import { durationRange, trimRange } from "../lib/limits";
 import { offsetBounds, trackExtents } from "../lib/musicEdit";
 import { mergeableWith } from "../lib/planEdit";
 import type { Selection } from "../lib/selection";
@@ -23,7 +23,7 @@ import {
 } from "../lib/timeline";
 import type { EditActions } from "./editing";
 import { Handle } from "./Handle";
-import { ChevronLeftIcon, ChevronRightIcon, LinkIcon } from "./icons";
+import { ChevronLeftIcon, ChevronRightIcon, LinkIcon, ScissorsIcon } from "./icons";
 
 interface Props {
   projectId: string;
@@ -69,6 +69,8 @@ export function Timeline({ projectId, document: doc, catalog, sounds, waveforms,
   const pendingScroll = useRef<number | null>(null);
   const [mark, setMark] = useState<number | null>(null);
   const [musicMark, setMusicMark] = useState<number | null>(null);
+  const [cutMode, setCutMode] = useState(false);
+  const cutting = cutMode && !actions.readOnly;
 
   const view: View = { window: windowSeconds(showAllMusic ? Math.max(total, musicEnd) : total), zoom, width };
   const pps = pixelsPerSecond(view);
@@ -100,6 +102,14 @@ export function Timeline({ projectId, document: doc, catalog, sounds, waveforms,
     const next = scrollToReveal(element.scrollLeft, view, playhead);
     if (next !== element.scrollLeft) element.scrollLeft = next;
   }, [playhead]);
+
+  // Escape leaves the cut mode.
+  useEffect(() => {
+    if (!cutMode) return undefined;
+    const leave = (event: globalThis.KeyboardEvent) => { if (event.key === "Escape") setCutMode(false); };
+    window.addEventListener("keydown", leave);
+    return () => window.removeEventListener("keydown", leave);
+  }, [cutMode]);
 
   const changeZoom = (next: number, pointerTime?: number) => {
     const clamped = clampZoom(next);
@@ -227,6 +237,10 @@ export function Timeline({ projectId, document: doc, catalog, sounds, waveforms,
         </p>
         <p className="timeline__legend">{t("timeline.help")}</p>
         <div className="timeline__tools">
+          {!actions.readOnly ? (
+            <button type="button" className="btn btn--icon" aria-pressed={cutting} aria-label={t("timeline.cutClip")} title={t("timeline.cutClipHelp")}
+              onClick={() => setCutMode((value) => !value)}><ScissorsIcon /></button>
+          ) : null}
           {slots.length > 0 ? (
             <button type="button" className="btn" disabled={!cuttable} title={t("timeline.cutMusicHelp")} onClick={() => actions.cutMusic(playhead)}>
               {t("timeline.cutMusic")}
@@ -265,14 +279,14 @@ export function Timeline({ projectId, document: doc, catalog, sounds, waveforms,
               ))}
             </div>
 
-            <div className="lane lane--clips" role="list" aria-label={t("timeline.clips")} onDragOver={onLaneOver} onDrop={onLaneDrop} onDragLeave={onLaneLeave}>
+            <div className={`lane lane--clips${cutting ? " is-cutting" : ""}`} role="list" aria-label={t("timeline.clips")} onDragOver={onLaneOver} onDrop={onLaneDrop} onDragLeave={onLaneLeave}>
               {plan.elements.length === 0 ? <p className="lane__empty">{t("timeline.empty")}</p> : null}
               {plan.elements.map((element, index) => {
                 const rect = rects[index];
                 if (!rect) return null;
                 return <ClipView key={element.id} projectId={projectId} document={doc} element={element} position={index + 1}
                   left={rect.x} width={rect.width} pps={pps} selected={selectedElement === element.id}
-                  chosen={selection.kind === "element" && selection.id === element.id} actions={actions}
+                  chosen={selection.kind === "element" && selection.id === element.id} cutting={cutting} actions={actions}
                   selectedEffect={selection.kind === "effect" && selection.element === element.id ? selection.id : null} colors={catalog.colors}
                   onSelect={onSelect} onDragEnd={() => setMark(null)} />;
               })}
@@ -348,6 +362,8 @@ interface ClipProps {
   selected: boolean;
   /** The clip itself is the selection (not one of its transitions): its duration handles show. */
   chosen: boolean;
+  /** The cut mode is on: a click on a moment cuts it where the pointer is. */
+  cutting: boolean;
   selectedEffect: string | null;
   colors: readonly FfmpegColor[];
   actions: EditActions;
@@ -355,9 +371,10 @@ interface ClipProps {
   onDragEnd: () => void;
 }
 
-function ClipView({ projectId, document: doc, element, position, left, width, pps, selected, chosen, selectedEffect, colors, actions, onSelect, onDragEnd }: ClipProps) {
+function ClipView({ projectId, document: doc, element, position, left, width, pps, selected, chosen, cutting, selectedEffect, colors, actions, onSelect, onDragEnd }: ClipProps) {
   const { t, format } = useI18n();
   const [over, setOver] = useState(false);
+  const [cutX, setCutX] = useState<number | null>(null);
   const missing = doc.warnings.some((warning) => warning.code === "media_missing" && warning.element === element.id);
   const media = doc.refs[element.id]?.media;
   const isVideo = element.type === "video";
@@ -368,6 +385,24 @@ function ClipView({ projectId, document: doc, element, position, left, width, pp
     event.dataTransfer.effectAllowed = "move";
     event.dataTransfer.setData(DRAG_TYPE, encodePayload({ kind: "clip", id: element.id }));
     beginDrag({ kind: "clip", id: element.id });
+  };
+
+  // The cut mode: the time of the video under the pointer, on the grid of a tenth, or `null` too close to an edge to leave a moment of at least the minimum.
+  const cutsHere = cutting && isVideo && element.start !== undefined && element.end !== undefined;
+  const cutAt = (event: { clientX: number; currentTarget: HTMLElement }): number | null => {
+    const minLength = trimRange(doc.limits.elements[element.id], element)?.minLength;
+    if (!cutsHere || minLength === undefined || pps <= 0) return null;
+    const at = snap((element.start ?? 0) + (event.clientX - event.currentTarget.getBoundingClientRect().left) / pps);
+    return at - (element.start ?? 0) >= minLength && (element.end ?? 0) - at >= minLength ? at : null;
+  };
+  const showGuide = (event: PointerEvent<HTMLElement>) => {
+    const at = cutAt(event);
+    setCutX(at === null ? null : (at - (element.start ?? 0)) * pps);
+  };
+  const clickBody = (event: MouseEvent<HTMLElement>) => {
+    if (!cutsHere) { onSelect({ kind: "element", id: element.id }); return; }
+    const at = cutAt(event);
+    if (at !== null) actions.cut(element.id, at);
   };
 
   // A transition of the library or of another clip dropped on this clip: where, is up to the position inside it (section 12).
@@ -393,11 +428,13 @@ function ClipView({ projectId, document: doc, element, position, left, width, pp
   return (
     <div className={`clip clip--${element.type}${selected ? " is-selected" : ""}${missing ? " is-missing" : ""}${over ? " is-target" : ""}`} style={{ left, width }} role="listitem"
       onDragOver={overClip} onDragLeave={() => setOver(false)} onDrop={dropOnClip}>
-      <div className="clip__grab" draggable={!actions.readOnly} onDragStart={grab} onDragEnd={() => { endDrag(); onDragEnd(); }}>
-        <button type="button" className="clip__body" aria-pressed={selected} aria-label={label} onClick={() => onSelect({ kind: "element", id: element.id })}>
+      <div className="clip__grab" draggable={!actions.readOnly && !cutting} onDragStart={grab} onDragEnd={() => { endDrag(); onDragEnd(); }}>
+        <button type="button" className="clip__body" aria-pressed={selected} aria-label={label} onClick={clickBody}
+          onPointerMove={cutsHere ? showGuide : undefined} onPointerLeave={cutsHere ? () => setCutX(null) : undefined}>
           {media && !missing ? <img className="clip__thumb" alt="" loading="lazy" draggable={false}
             src={urls.thumb(projectId, media, isVideo ? element.start : undefined)} /> : null}
           <span className="clip__band" aria-hidden="true" />
+          {cutsHere && cutX !== null ? <span className="cut-guide" style={{ left: cutX }} aria-hidden="true" /> : null}
           <span className="clip__label" aria-hidden="true">{isVideo ? t("clip.videoLetter") : t("clip.photoLetter")} {format.number(element.duration, 1)}</span>
         </button>
       </div>

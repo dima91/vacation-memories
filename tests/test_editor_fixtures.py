@@ -7,7 +7,7 @@ compares their *shape* (keys and types, not values), so a change of the API that
 fails here.
 
 Regenerate them, after a deliberate change of the API:
-    docker compose run --rm -T dev python tests/test_editor_fixtures.py --write
+    docker compose run --rm -T dev python tests/test_editor_fixtures.py --write [name.json ...]
 """
 
 import json
@@ -67,7 +67,8 @@ def live_documents(root: Path) -> dict[str, object]:
         _, _, opened = client.post("/api/projects", {"folder": FOLDER})
         project = opened["id"]
         documents["project_new.json"] = client.get(f"/api/projects/{project}")[2]
-        assert client.put(f"/api/projects/{project}/settings", {"duration": "0:45"})[0] == 200
+        # 1080p keeps the export within wait_for_job; the default (1440p) is only in project_new.
+        assert client.put(f"/api/projects/{project}/settings", {"duration": "0:45", "resolution": "1080p"})[0] == 200
         status, _, job = client.post(f"/api/projects/{project}/jobs", {"type": "plan", "ai": False})
         assert status == 202, job
         finished = wait_for_job(client, project)
@@ -95,6 +96,7 @@ def live_documents(root: Path) -> dict[str, object]:
         documents["plan_v4.json"] = saved["plan"]
         documents["project_planned.json"] = client.get(f"/api/projects/{project}")[2]
         documents["catalog.json"] = client.get(f"/api/projects/{project}/catalog")[2]
+        documents["report.json"] = client.get(f"/api/projects/{project}/report")[2]
         track = documents["catalog.json"]["music"]["tracks"][0]["id"]
         documents["waveform.json"] = client.get(f"/api/projects/{project}/waveform/{track}")[2]
 
@@ -152,7 +154,7 @@ def live(tmp_path_factory):
 
 @pytest.mark.parametrize("name", ["folders.json", "project_new.json", "project_planned.json", "status_done.json",
                                   "plan_document.json", "plan_v4.json", "catalog.json", "waveform.json",
-                                  "project_rendered.json"])
+                                  "project_rendered.json", "report.json"])
 def test_the_stored_fixture_has_the_shape_of_the_live_answer(live, name):
     stored = json.loads((FIXTURES / name).read_text(encoding="utf-8"))
     assert_same_shape(live[name], stored, name.removesuffix(".json"))
@@ -177,9 +179,12 @@ if __name__ == "__main__":
         sys.exit(__doc__)
     import tempfile
 
+    only = [name for name in sys.argv if name.endswith(".json")]  # `--write report.json` rewrites just that one
     with tempfile.TemporaryDirectory() as scratch:
         documents = live_documents(Path(scratch))
     FIXTURES.mkdir(parents=True, exist_ok=True)
     for name, document in documents.items():
+        if only and name not in only:
+            continue
         (FIXTURES / name).write_text(json.dumps(document, indent=2, sort_keys=True) + "\n", encoding="utf-8")
         print("wrote", FIXTURES / name)
