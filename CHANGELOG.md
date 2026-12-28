@@ -36,6 +36,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
   marker can join them again. The fade in and the dips stay with their half, the fade out goes to the second, and the
   sound is cut in two with no fade at the cut. Esc or the button leaves the mode.
 - Editor: the marker that joins two touching moments also appears on the bar of the video in the Videos tab.
+- Editor: opened by the launcher, it has an "Esci" button that asks first and then closes the application, also when the
+  launcher uses the default browser.
 - Editor: the Delete key deletes the dashed or grey part selected on the bar of a video, like "Elimina il momento". On a
   clip it still only takes it out of the timeline.
 
@@ -49,8 +51,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
   momenti" and dragging a moment add about six seconds instead of the whole analysis segment.
 - Editor: "Elimina" takes out the whole moment and nothing of its neighbours; joining two clips no longer deletes the
   moments they came from.
-- Launcher: on close it checks that every container is stopped before it exits, tries once more if one is not, and says
-  with a desktop notice when the closing begins and how it ended.
+- Launcher: on close it checks that every container is stopped before it exits and tries once more if one is not. A
+  dialog in the window shows the containers stopping, instead of desktop notices; after you close the window a small one
+  takes its place until they are all stopped. A failed start is reported in the window only.
 
 ### Fixed
 
