@@ -447,7 +447,7 @@ At plan level: `schema_version`, `requested_duration`, `planned_duration`, `outp
 - a schema 2 plan has no sound and is read as it is. In a schema 3 plan each range of the timeline is laid on the clips under it when the plan is read: a clip under several ranges gets one stretch, from the first to the last, at the highest volume; a stretch under 0.5 s is dropped if the planner wrote it and lengthened to 0.5 s inside its clip if the user did, except when it is only the spill into a dissolve of a range that goes on in the clip next to it: that clip carries the range, and the piece is dropped;
 - a schema 1 plan is migrated when read, renders as before and is rewritten as the current schema at the first save. The limits computed for the editor are never written into the plan.
 
-**Regeneration.** When a full run or `--dry-run` overwrites a plan with user edits (`origin: user`, `duration_origin: user`, effects and clip sound with `origin: user`, `excluded`, changed music), it first copies it into `<workdir>/plan_history/` (the last 10 copies) and passes `excluded` to the planner.
+**Regeneration.** When a full run or `--dry-run` overwrites a plan, it first copies it into `<workdir>/plan_history/` (the last 30 copies) and passes `excluded` to the planner. It copies every plan, because some edits leave no mark in it (a new order, a clip taken out, a sound turned off).
 
 ### 8. Rendering
 - FFmpeg via `subprocess` with an argument list, **never `shell=True`**; paths with spaces and special characters handled correctly.
@@ -554,7 +554,7 @@ Options: `--input`, `--music`, `--output`, `--duration`, `--aspect`, `--resoluti
 - The three modes are mutually exclusive (code 2 if combined).
 - **`--resume`:** resumes an interrupted run in the same workdir, with the parameters saved in `<workdir>/run_config.json`. The original command line can be rerun with `--resume` added: the parameters that change the result must match the saved ones (otherwise code 2), while performance and log options may change. Without `--resume` it restarts from the first phase, but the cache avoids redoing the work already done.
 - **`candidates.json`** (from U1): after every analysis (`--analyze-only`, `--dry-run`, full run) the pipeline writes atomically `<workdir>/candidates.json`, with the analyzed files (relative path, size, mtime) and every candidate with its scores, AI fields, duplicate group and discard reason. The editor's catalog reads it (section 5 of `UI-SPEC.md`).
-- **Plan regeneration:** a full run or `--dry-run` on a plan with user edits saves a copy in `plan_history/` and keeps the exclusions (section 7, "Regeneration").
+- **Plan regeneration:** a full run or `--dry-run` on an existing plan saves a copy in `plan_history/` and keeps the exclusions (section 7, "Regeneration").
 - **Subcommands:** if the first argument is `doctor`, `bench`, `evaluate` (Milestone 2) or `serve` (from U3: the editor, `UI-SPEC.md`) the subcommand is run, otherwise the pipeline. This way everything is passed as arguments to the `app` container, whose entrypoint is `python -m vacation_memories`.
 
 ### Video duration (`--duration`)

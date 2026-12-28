@@ -9,6 +9,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Changed
 
+- Launcher: the folder for the projects and videos must be new, empty or already used by the application; the home folder
+  and a folder inside the one of the vacations are refused. If yours is one of these, the setup page opens again at the
+  next start: choose another folder and move `projects/` into it to find your projects again.
+- A new plan always leaves a copy of the one it replaces in `plan_history/`, which now keeps the last 30 copies.
 - Editor: a new project starts at 1440p instead of 1080p. Saved projects keep their resolution, and the CLI default is
   still 1080p. The export takes longer with the software encoder, and 1080p sources are scaled up.
 - Editor: a new project starts with hardware acceleration `auto` instead of `none` (the CLI default is still `none`). The
@@ -57,6 +61,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Fixed
 
+- Security, editor: a web page of another site could hide a request in the body of a refused one, and the editor served
+  it: it could create projects, start jobs or replace a plan. A body that was not read is now dropped with its connection.
+- Launcher: `--uninstall --remove-work-data` could delete files of yours called like those of the application (`projects`,
+  `tmp`, `.cache`), for example with the home folder as work folder. Now it deletes in `projects/` only the
+  projects of the application, and nothing else at all in the home folder.
+- Launcher: with the work folder inside the folder of the vacations, exported videos and previews could be taken for clips.
+- A plan with only a new order, clips taken out or a sound turned off was replaced without a copy.
+- The render failed, after encoding every clip, when no part of the music was left inside its track (for example a file
+  replaced by a shorter one). The video now has no music, with a warning.
 - Launcher: closing the window while the containers were starting could leave some of them running.
 - Editor: the preview of a long video no longer keeps the previews of the other clips waiting.
 - Editor: a free gap of a video just over one second long takes a moment; some were refused.

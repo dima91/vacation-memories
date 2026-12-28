@@ -298,9 +298,8 @@ music starts later; negative, it skips its beginning. The music beyond the end o
 long as the last `fade_out` effect of the video (3 s without one), and a music that is shorter leaves the rest silent.
 A plan without a `music` block plays the `--music` file as before.
 
-A full run or `--dry-run` over a plan that holds edits made by hand (clips with `origin: user`, a changed photo
-duration, effects or clip sound of the user, `excluded`, `music`) first copies it into `WORK_DIR/plan_history/` (the last 10
-copies) and keeps its `excluded` moments out of the new plan. A plan without edits is simply replaced.
+A full run or `--dry-run` over an existing plan first copies it into `WORK_DIR/plan_history/` (the last 30 copies) and
+keeps its `excluded` moments out of the new plan.
 
 After every analysis (`--analyze-only`, `--dry-run`, a full run) the pipeline also writes
 `WORK_DIR/candidates.json`: the media files with the size and `mtime` they had, and every candidate with its
@@ -383,11 +382,10 @@ other web page open in your browser can use it.
   example by a command-line run) the editor offers to reload the version on disk or to overwrite it, keeping the
   overwritten one in `plan_history/`. Delete removes the selected clip, Space plays and stops the preview, Escape clears
   the selection. While another process uses the project, or the analysis runs, the plan is read-only.
-- **A new plan.** "Rigenera il piano…" in the settings builds the plan again, after a confirmation. If the current plan has
-  your edits a copy goes into `plan_history/`, and the hidden photos and deleted moments are not chosen again. A
-  reordering or a removal from the timeline, or turning the sound of a clip off, is not, by itself, recognized as an edit:
-  for what must not come back use
-  "Nascondi" or "Elimina".
+- **A new plan.** "Rigenera il piano…" in the settings builds the plan again, after a confirmation. A copy of the
+  current plan always goes into `plan_history/` (the last 30), and the hidden photos and deleted moments are not chosen
+  again. A clip only taken out of the timeline can be chosen again: for what must not come back use "Nascondi" or
+  "Elimina".
 - **Problems of the analysis.** When something failed that a new run may solve (a file that could not be read, an AI frame
   that timed out or was left out of the time budget), the report button, at the end of the analysis and in the top bar,
   shows a warning, and its tooltip says what and how many. The report explains each problem and what to do, and offers two
@@ -514,8 +512,10 @@ the containers are stopped, even while they are still starting, and a dialog sho
 window; after you close the window a small one takes its place. It goes away only when every container is stopped; if
 some may still be running it stays and says so: then run `--stop`. `--reconfigure` (or the "Change folders and settings" action of the menu entry) asks the folders again; `--stop` stops a running launcher and its containers;
 `--browser PATH` chooses another Chrome; the log is
-`~/.config/vacation-memories/launcher.log`. Your repository `.env` is not used by the launcher. The launcher runs the
-editor (and Ollama, in the background, with the Intel GPU if `/dev/dri` exists) and creates the volume
+`~/.config/vacation-memories/launcher.log`. The folder for the projects and videos must be new, empty or already used by
+the application, not the home folder itself and not inside the folder of the vacations. Your repository `.env` is not
+used by the launcher. The launcher runs the editor (and Ollama, in the background, with the Intel GPU if `/dev/dri`
+exists) and creates the volume
 `vacation-ollama-models` if it is missing (`docker volume create`, harmless when it exists); if that fails, Ollama is
 not started and the editor works without it. For the command line and the `evaluate` commands use the repository (see
 "Installation").
@@ -525,8 +525,8 @@ the networks, deletes `~/.config/vacation-memories/`, `~/.local/share/vacation-m
 default music folder) and the menu entry. Add `--remove-images` for the Docker images, `--remove-models` for the Docker
 volume `vacation-ollama-models` (the AI models, several GB, shared with an installation from the repository) and
 `--remove-work-data` for the projects and the **exported videos** in the work folder (only what the application wrote
-there; it asks for a confirmation, or add `--yes`). `--all` is the three together. The folders with the vacations and
-the music are never touched.
+there: in `projects/`, only the folders of its projects; it asks for a confirmation, or add `--yes`).
+`--all` is the three together. The folders with the vacations and the music are never touched.
 
 To build it yourself instead, use `scripts/build.sh` (the same script the CI runs). It needs the Docker CLI, git and the
 `dev` profile of `compose.yaml`:
