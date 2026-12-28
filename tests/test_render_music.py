@@ -63,6 +63,13 @@ def test_a_part_that_starts_after_the_end_of_its_track_is_left_out_and_the_next_
     assert "left out" in warnings[0]
 
 
+def test_when_every_part_is_left_out_there_is_no_music(library):
+    """The file was replaced by a shorter one: FFmpeg cannot join zero parts, so nothing of the music may reach it."""
+    loaded, warnings = load(library, plan_of(MusicTrack("a.wav", (MusicPart(12.0, 14.0), MusicPart(20.0, 25.0)))))
+    assert loaded is None
+    assert len(warnings) == 3 and "the video has no music" in warnings[-1]
+
+
 def test_fades_longer_than_their_part_are_scaled_down_together(library):
     loaded, warnings = load(library, plan_of(MusicTrack("a.wav", (MusicPart(0.0, 2.0, False, 3.0, 1.0),))))
     assert (loaded.parts[0].fade_in, loaded.parts[0].fade_out) == pytest.approx((1.5, 0.5))
