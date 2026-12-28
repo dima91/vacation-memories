@@ -192,6 +192,43 @@ def test_validate_rejects_a_file_as_folder_and_an_uncreatable_work_dir(tmp_path,
     assert "work_dir" in errors
 
 
+def work_dir_error(tmp_path, media, layout, work):
+    return L.validate_answers({**good_answers(tmp_path, media), "work_dir": str(work)}, layout)[1].get("work_dir")
+
+
+def test_the_work_folder_may_be_new_empty_or_already_used(tmp_path, media, layout):
+    work = tmp_path / "videos"
+    assert work_dir_error(tmp_path, media, layout, work) is None  # it does not exist yet
+    work.mkdir()
+    assert work_dir_error(tmp_path, media, layout, work) is None
+    for name in ("projects", "tmp", ".cache"):  # started once, no project yet
+        (work / name).mkdir()
+    (work / "run.log").write_text("log")
+    assert work_dir_error(tmp_path, media, layout, work) is None
+    (work / "mine.txt").write_text("not ours")
+    assert "new or empty" in work_dir_error(tmp_path, media, layout, work)
+    (work / "projects" / "paris-1a2b3c4d").mkdir()
+    (work / "projects" / "paris-1a2b3c4d" / "project.json").write_text("{}")
+    assert work_dir_error(tmp_path, media, layout, work) is None  # it has projects: whoever has one goes on
+
+
+def test_the_home_folder_is_never_the_work_folder(tmp_path, media, layout, monkeypatch):
+    home = tmp_path / "home"
+    (home / "projects" / "paris-1a2b3c4d").mkdir(parents=True)
+    (home / "projects" / "paris-1a2b3c4d" / "project.json").write_text("{}")
+    monkeypatch.setenv("HOME", str(home))
+    for work in (home, "~", tmp_path, "/"):
+        assert work_dir_error(tmp_path, media, layout, work), work
+    assert work_dir_error(tmp_path, media, layout, "~/VacationMemories") is None
+
+
+def test_the_work_folder_is_not_inside_the_vacations(tmp_path, media, layout):
+    (tmp_path / "link").symlink_to(media, target_is_directory=True)
+    for work in (media, media / "work", tmp_path / "link" / "work"):
+        assert "vacations" in work_dir_error(tmp_path, media, layout, work), work
+    assert work_dir_error(tmp_path, media, layout, tmp_path / "media-work") is None  # a similar name is not inside
+
+
 def test_env_file_has_the_variables_compose_needs(tmp_path, media, layout, payload):
     answers, _ = L.validate_answers(good_answers(tmp_path, media), layout)
     env = L.build_env(answers, layout, L.load_dist_config(payload), 1000, 1001)
@@ -624,6 +661,16 @@ def test_a_saved_folder_that_is_gone_asks_again(layout, payload, tmp_path, media
     state = launcher.session.snapshot()
     assert state["phase"] == "setup" and "media_dir" in state["errors"]
     assert popen.commands == []
+
+
+def test_a_saved_work_folder_inside_the_vacations_asks_again(layout, payload, tmp_path, media):
+    ready_launcher(layout, payload, tmp_path, media)
+    L.save_answers(layout, L.Answers(media_dir=str(media), work_dir=str(media / "work")))
+    launcher, popen = make_launcher(layout, payload, tmp_path)
+    launcher.begin(reconfigure=False)
+    state = launcher.session.snapshot()
+    assert state["phase"] == "setup" and "work_dir" in state["errors"]
+    assert popen.commands == [] and not (media / "work").exists()
 
 
 # --- the page's server ---
@@ -1150,6 +1197,7 @@ def installed(layout, payload, tmp_path, media):
     layout.profile_dir.mkdir()
     work = tmp_path / "work"
     (work / "projects" / "paris-1a2b3c4d").mkdir(parents=True)
+    (work / "projects" / "paris-1a2b3c4d" / "project.json").write_text("{}")
     (work / "projects" / "paris-1a2b3c4d" / "paris.mp4").write_bytes(b"video")
     (work / "tmp").mkdir()
     (work / "run.log").write_text("log")
@@ -1220,6 +1268,33 @@ def test_uninstall_work_data_removes_the_folder_when_nothing_else_is_in_it(layou
     (work / "mine.txt").unlink()
     assert uninstall(layout, payload, FakePopen(), work_data=True, assume_yes=True) == 0
     assert not work.exists()
+
+
+def test_uninstall_work_data_leaves_what_is_not_a_project(layout, payload, tmp_path, media, capsys):
+    work = installed(layout, payload, tmp_path, media)
+    (work / "projects" / "my-code").mkdir()
+    (work / "projects" / "my-code" / "thesis.txt").write_text("not ours")
+    (work / "projects" / "my-code" / "project.json").write_text("{}")  # other tools have a file of this name too
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "project.json").write_text("{}")
+    (work / "projects" / "link").symlink_to(outside, target_is_directory=True)
+    assert uninstall(layout, payload, FakePopen(), work_data=True, assume_yes=True) == 0
+    assert (work / "projects" / "my-code" / "thesis.txt").is_file() and (outside / "project.json").is_file()
+    assert not (work / "projects" / "paris-1a2b3c4d").exists() and not (work / "tmp").exists()
+    assert "left" in capsys.readouterr().out
+
+
+def test_uninstall_work_data_in_the_home_folder_removes_only_the_projects(
+        layout, payload, tmp_path, media, monkeypatch):
+    """The home folder was accepted before: there `tmp` and `.cache` belong to the person."""
+    work = installed(layout, payload, tmp_path, media)
+    monkeypatch.setenv("HOME", str(work))
+    (work / ".cache").mkdir()
+    (work / ".cache" / "other.db").write_text("not ours")
+    assert uninstall(layout, payload, FakePopen(), work_data=True, assume_yes=True) == 0
+    assert sorted(path.name for path in work.iterdir()) == [".cache", "mine.txt", "run.log", "tmp"]
+    assert (work / ".cache" / "other.db").is_file()
 
 
 def test_uninstall_work_data_asks_first(layout, payload, tmp_path, media, capsys):

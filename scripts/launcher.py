@@ -40,6 +40,7 @@ PROJECT_NAME = "vacation-memories-app"
 MODELS_VOLUME = "vacation-ollama-models"
 # What the application writes at the top of the work folder; the exported videos live in `projects/`.
 WORK_ENTRIES = ("projects", "tmp", "run.log", "runtime_profile.json", ".lock", "status.json", ".cache")
+PROJECT_FOLDER = re.compile(r"^[a-z0-9-]+-[0-9a-f]{8}$")  # `project_id` of the editor
 WINDOW_TITLE = "Vacation Memories"
 EDITOR_URL = "http://127.0.0.1:8080"
 HEALTH_URL = EDITOR_URL + "/api/health"
@@ -244,6 +245,32 @@ def _existing_ancestor(path: Path) -> Path:
     return path
 
 
+def app_projects(work: Path) -> List[Path]:
+    """The editor's projects in a work folder. Anything else in `projects/` is not ours, whatever its name."""
+    try:
+        folders = list((work / "projects").iterdir())
+    except OSError:
+        return []
+    return [folder for folder in folders if PROJECT_FOLDER.match(folder.name) and not folder.is_symlink()
+            and (folder / "project.json").is_file()]
+
+
+def holds_home(folder: Path) -> bool:
+    """Whether the folder is the home folder or one above it."""
+    return Path.home().resolve().is_relative_to(folder.resolve())
+
+
+def work_folder_error(work: Path, media: Optional[Path]) -> Optional[str]:
+    """Why a work folder cannot be used: the application must be able to tell its files from the person's."""
+    if holds_home(work):
+        return "Choose a folder of its own, for example VacationMemories in your home folder."
+    if media and work.resolve().is_relative_to(media.resolve()):  # the containers see two folders and cannot tell
+        return "Choose a folder outside the one with the vacations: the videos made here would be taken for clips."
+    if work.is_dir() and not app_projects(work) and any(entry.name not in WORK_ENTRIES for entry in work.iterdir()):
+        return "This folder has other files in it. Choose a new or empty one, for example a subfolder of it."
+    return None
+
+
 def validate_answers(raw: dict, layout: Layout) -> Tuple[Answers, Dict[str, str]]:
     """Return the cleaned answers and the error of every field that cannot be used."""
     errors: Dict[str, str] = {}
@@ -285,6 +312,10 @@ def validate_answers(raw: dict, layout: Layout) -> Tuple[Answers, Dict[str, str]
     work = folder("work_dir", must_exist=False, writable=True)
     if not work and "work_dir" not in errors:
         errors["work_dir"] = "Choose a folder for the projects and the videos."
+    if "work_dir" not in errors:
+        problem = work_folder_error(Path(work), Path(media) if "media_dir" not in errors else None)
+        if problem:
+            errors["work_dir"] = problem
 
     timezone = text("assume_tz")
     if timezone and not TIMEZONE.match(timezone):
@@ -842,7 +873,7 @@ pre { margin: 16px 0 0; padding: 10px; background: var(--bg); border-radius: 8px
       <div class="field-error" id="error-media_dir" role="alert"></div>
 
       <label for="work_dir">Folder for the projects and the videos</label>
-      <div class="hint">Analysis, plans, previews and the finished videos are written here.</div>
+      <div class="hint">Analysis, plans, previews and the finished videos are written here. Choose a new or empty folder.</div>
       <div class="pick"><input type="text" id="work_dir" name="work_dir" autocomplete="off"><button type="button" class="secondary browse" data-for="work_dir">Browse…</button></div>
       <div class="field-error" id="error-work_dir" role="alert"></div>
 
@@ -1455,7 +1486,8 @@ def uninstall(layout: Layout, dist: DistConfig, source: Path, *, images: bool = 
               work_data: bool = False, assume_yes: bool = False, ask: Optional[Callable[[str], str]] = None,
               runner: Optional[Runner] = None, **stop_options) -> int:
     """`--uninstall`: stop the launcher, remove the stack, then the launcher's own folders. The work folder holds the
-    exported videos, so it is cleaned only when asked, and only of what the application wrote there."""
+    exported videos, so it is cleaned only when asked, and only of what the application wrote there. Earlier versions
+    accepted the home folder: there `tmp`, `.cache` and the like are the person's, so only the projects go."""
     saved = load_answers(layout)
     work = Path(saved["work_dir"]) if work_data and saved and isinstance(saved.get("work_dir"), str) \
         and saved["work_dir"] else None
@@ -1500,11 +1532,16 @@ def uninstall(layout: Layout, dist: DistConfig, source: Path, *, images: bool = 
         else:
             warn("docker volume rm", lines)
     if work:
-        for name in WORK_ENTRIES:
-            _delete(work / name)
-        with contextlib.suppress(OSError):
-            work.rmdir()  # only when nothing else is in it
-        print(f"Work data removed from {work}.")
+        for folder in app_projects(work):
+            _delete(folder)
+        if not holds_home(work):
+            for name in WORK_ENTRIES:
+                if name != "projects":
+                    _delete(work / name)
+        for folder in (work / "projects", work):
+            with contextlib.suppress(OSError):
+                folder.rmdir()  # only when nothing else is in it
+        print(f"Work data removed from {work}." + (" Other files in it were left." if work.exists() else ""))
     for path in (layout.data_root, layout.config_dir, layout.desktop_file):
         _delete(path)
     print(f"Removed {layout.data_root}, {layout.config_dir} and the menu entry.")
