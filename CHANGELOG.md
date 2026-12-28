@@ -7,6 +7,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Changed
+
+- Editor: a new project starts at 1440p instead of 1080p. Saved projects keep their resolution, and the CLI default is
+  still 1080p. The export takes longer with the software encoder, and 1080p sources are scaled up.
+
 ### Added
 
 - Editor: the analysis report. After an analysis the progress screen leads to it, and the top bar reopens it later. It lists
