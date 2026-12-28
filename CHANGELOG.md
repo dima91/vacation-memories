@@ -5,18 +5,7 @@ All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
-
-### Changed
-
-- Launcher: the folder for the projects and videos must be new, empty or already used by the application; the home folder
-  and a folder inside the one of the vacations are refused. If yours is one of these, the setup page opens again at the
-  next start: choose another folder and move `projects/` into it to find your projects again.
-- A new plan always leaves a copy of the one it replaces in `plan_history/`, which now keeps the last 30 copies.
-- Editor: a new project starts at 1440p instead of 1080p. Saved projects keep their resolution, and the CLI default is
-  still 1080p. The export takes longer with the software encoder, and 1080p sources are scaled up.
-- Editor: a new project starts with hardware acceleration `auto` instead of `none` (the CLI default is still `none`). The
-  Docker images have no access to a GPU for encoding, so the encoder stays software.
+## [0.5.0] - 2026-12-28
 
 ### Added
 
@@ -47,6 +36,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Changed
 
+- Launcher: the folder for the projects and videos must be new, empty or already used by the application; the home folder
+  and a folder inside the one of the vacations are refused. If yours is one of these, the setup page opens again at the
+  next start: choose another folder and move `projects/` into it to find your projects again.
+- A new plan always leaves a copy of the one it replaces in `plan_history/`, which now keeps the last 30 copies.
+- Editor: a new project starts at 1440p instead of 1080p. Saved projects keep their resolution, and the CLI default is
+  still 1080p. The export takes longer with the software encoder, and 1080p sources are scaled up.
+- Editor: a new project starts with hardware acceleration `auto` instead of `none` (the CLI default is still `none`). The
+  Docker images have no access to a GPU for encoding, so the encoder stays software.
 - Analysis: a new run asks the vision model for the frames that failed least first, so a few frames that always fail no longer
   stop the AI at every run before the others get their turn. Existing caches are kept.
 - Editor: the bar of a video never shows overlapping boxes. It shows moments (what passed the analysis, dashed) that hold
