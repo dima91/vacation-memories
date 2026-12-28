@@ -495,8 +495,8 @@ server saved; the screenshots of a failure are in `frontend/e2e/results/`. A cha
 The launcher is a single executable that starts everything and opens the editor in its own window. Every release has it,
 as `vacation-memories-X.Y.Z-linux-x86_64` with its `.sha256`, on the GitHub releases page. It needs
 Docker Engine with the Compose plugin and Google Chrome on the PC, nothing else (Python is inside the file). Without
-Google Chrome the page opens in your default browser (`xdg-open`); then nothing tells the launcher that you have finished,
-so stop it with the menu action "Stop Vacation Memories" or `vacation-memories --stop`.
+Google Chrome the page opens in your default browser (`xdg-open`); then closing the tab tells the launcher nothing,
+so finish with "Esci" in the editor, the menu action "Stop Vacation Memories" or `vacation-memories --stop`.
 
 ```sh
 sha256sum -c vacation-memories-X.Y.Z-linux-x86_64.sha256     # in the folder of the download
@@ -509,9 +509,10 @@ works.
 
 On the first start the window asks the folders (the vacations, where to write the projects and videos, the music), saves
 the answers in `~/.config/vacation-memories/`, downloads the application image from Docker Hub (a few minutes, once),
-starts the editor and shows it. Closing the window stops the containers, even while they are still starting; the launcher
-exits only when they are all stopped, and a desktop notice says so (or that some may still be running: then run
-`--stop`). `--reconfigure` (or the "Change folders and settings" action of the menu entry) asks the folders again; `--stop` stops a running launcher and its containers;
+starts the editor and shows it. To finish, press "Esci" in the editor (it asks first) or close the window: either way
+the containers are stopped, even while they are still starting, and a dialog shows them stopping. "Esci" keeps the same
+window; after you close the window a small one takes its place. It goes away only when every container is stopped; if
+some may still be running it stays and says so: then run `--stop`. `--reconfigure` (or the "Change folders and settings" action of the menu entry) asks the folders again; `--stop` stops a running launcher and its containers;
 `--browser PATH` chooses another Chrome; the log is
 `~/.config/vacation-memories/launcher.log`. Your repository `.env` is not used by the launcher. The launcher runs the
 editor (and Ollama, in the background, with the Intel GPU if `/dev/dri` exists) and creates the volume

@@ -152,6 +152,7 @@ input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--accent);
 .topbar__status--warn { color: var(--accent); }
 .topbar__status span { color: var(--muted); }
 .topbar__spacer { flex: 1; }
+@media (max-width: 1439px) { .topbar { gap: 8px; padding: 0 12px; } } /* room for every button on a 1366 px laptop */
 .topbar__language select { width: auto; }
 
 /* Media */
@@ -397,6 +398,9 @@ input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--accent);
 .dialog p + p, .dialog .notice { margin-top: 12px; }
 .dialog .field { margin-top: 16px; margin-bottom: 0; }
 .dialog .field__error:empty { display: none; }
+/* The way out: in the top bar, or in the corner of the screens without one. */
+.exit--floating { position: fixed; top: 8px; right: 8px; z-index: 10; }
+body:has(.topbar) .exit--floating { display: none; }
 a.btn { display: inline-flex; align-items: center; text-decoration: none; }
 
 /* --- the report of the analysis --- */

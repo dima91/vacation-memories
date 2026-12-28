@@ -9,6 +9,7 @@ import { MediaPanel, type MediaTab } from "../src/components/MediaPanel";
 import { Timeline } from "../src/components/Timeline";
 import { TopBar, type EditBar } from "../src/components/TopBar";
 import { ExportDialog } from "../src/components/ExportDialog";
+import { ExitButton, ExitDialog } from "../src/components/ExitButton";
 import { Toast } from "../src/components/ui";
 import { FolderList } from "../src/screens/FoldersScreen";
 import { RegenerateDialog, SettingsForm, SettingsScreen } from "../src/screens/SettingsScreen";
@@ -1057,4 +1058,12 @@ test("the settings have the time for one frame, empty when the configuration dec
   assert.equal(field((project) => { project.settings.ai = null; }).attrs.value, "");
   assert.equal(field((project) => { project.settings.ai_timeout = 300; }).attrs.value, "300");
   assert.ok("disabled" in field((project) => { project.settings.ai = false; }).attrs);
+});
+
+test("leaving the application asks first; without the launcher there is no button", () => {
+  assert.equal(render(<ExitButton />), "");
+  const root = auditHtml(render(<ExitDialog onConfirm={noop} onCancel={noop} />), "exit dialog");
+  const dialog = all(root, (node) => node.tag === "dialog")[0]!;
+  assert.equal(accessibleName(dialog, root), "Chiudere Vacation Memories?");
+  assert.deepEqual(all(root, (node) => node.tag === "button").map((node) => accessibleName(node, root)), ["Esci", "Annulla"]);
 });

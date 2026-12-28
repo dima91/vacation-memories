@@ -5,6 +5,7 @@ import { retryableText, useI18n, type MessageKey } from "../i18n";
 import { clock } from "../lib/format";
 import type { SaveState } from "../lib/session";
 import { CheckIcon, AlertIcon, FilmIcon, FolderIcon, GearIcon, ListIcon, RedoIcon, UndoIcon } from "./icons";
+import { ExitButton } from "./ExitButton";
 
 export interface EditBar {
   canUndo: boolean;
@@ -84,6 +85,7 @@ export function TopBar({ project, catalog, requested, working, jobType, previewO
         <button type="button" className="btn btn--primary" disabled={exporting.reason !== null}
           title={exporting.reason ? t(exporting.reason) : undefined} onClick={exporting.onExport}>{t("top.export")}</button>
       ) : null}
+      <ExitButton />
     </header>
   );
 }
