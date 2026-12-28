@@ -6,6 +6,7 @@ import logging
 import sys
 import threading
 import urllib.error
+import urllib.parse
 from pathlib import Path
 
 import pytest
@@ -480,35 +481,31 @@ def is_running_check(command):
     return command[:2] == ["docker", "ps"]
 
 
-@pytest.fixture
-def notices(monkeypatch):
-    messages = []
-    monkeypatch.setattr(L, "notify", lambda message, **kwargs: messages.append(message))
-    return messages
-
-
-def test_shutdown_says_when_it_starts_and_when_every_container_is_stopped(layout, payload, tmp_path, media, notices):
-    launcher, popen = ready_launcher(layout, payload, tmp_path, media)
-    launcher.shutdown()
+def test_shutdown_shows_each_service_stopping_and_ends_closed(layout, payload, tmp_path, media):
+    popen = FakePopen(lambda command: (0, ["Container vacation-memories-app-editor-1  Stopped"])
+                      if command[-1] == "stop" else (0, []))
+    launcher, popen = ready_launcher(layout, payload, tmp_path, media, popen)
+    assert launcher.shutdown() is True
     assert popen.verbs().count(("stop",)) == 1
     assert popen.commands[-1] == [
         "docker", "ps", "-q", "--filter", "label=com.docker.compose.project=vacation-memories-app"]
-    assert notices == [L.CLOSING_NOTICE, L.CLOSED_NOTICE]
+    state = launcher.session.snapshot()
+    assert state["phase"] == "closed" and state["error"] == ""
+    assert state["services"] == [{"name": "editor", "state": "Stopped", "done": True}]
 
 
-def test_shutdown_without_a_stack_is_silent(layout, payload, tmp_path, notices):
+def test_shutdown_without_a_stack_runs_nothing(layout, payload, tmp_path):
     launcher, popen = make_launcher(layout, payload, tmp_path)
-    launcher.shutdown()
-    assert popen.commands == [] and notices == []
+    assert launcher.shutdown() is True
+    assert popen.commands == [] and launcher.session.snapshot()["phase"] == "closed"
 
 
-def test_a_container_still_running_after_the_stop_is_stopped_again(layout, payload, tmp_path, media, notices):
+def test_a_container_still_running_after_the_stop_is_stopped_again(layout, payload, tmp_path, media):
     running = iter([["abc123"], []])
     popen = FakePopen(lambda command: (0, next(running)) if is_running_check(command) else (0, []))
     launcher, popen = ready_launcher(layout, payload, tmp_path, media, popen)
-    launcher.shutdown()
+    assert launcher.shutdown() is True
     assert popen.verbs().count(("stop",)) == 2
-    assert notices[-1] == L.CLOSED_NOTICE
 
 
 @pytest.mark.parametrize("respond", [
@@ -516,15 +513,24 @@ def test_a_container_still_running_after_the_stop_is_stopped_again(layout, paylo
     lambda command: (1, ["no daemon"]) if is_running_check(command) else (0, []),
     lambda command: (1, ["boom"]) if command[-1] == "stop" else (0, []),
 ], ids=["still running", "failed check", "failed stop"])
-def test_a_stop_that_cannot_be_confirmed_is_reported(layout, payload, tmp_path, media, notices, respond):
+def test_a_stop_that_cannot_be_confirmed_is_reported(layout, payload, tmp_path, media, respond):
     launcher, popen = ready_launcher(layout, payload, tmp_path, media, FakePopen(respond))
-    launcher.shutdown()
+    assert launcher.shutdown() is False
     assert popen.verbs().count(("stop",)) == 2
-    assert notices == [L.CLOSING_NOTICE, L.STILL_RUNNING_NOTICE]
+    state = launcher.session.snapshot()
+    assert state["phase"] == "stuck" and state["error"] == L.STILL_RUNNING_NOTICE
+
+
+def test_a_failed_start_sends_no_desktop_notice(layout, payload, tmp_path, media, monkeypatch):
+    sent = []
+    monkeypatch.setattr(L, "notify", lambda message, **kwargs: sent.append(message))
+    popen = FakePopen(lambda command: (1, ["boom"]) if "--wait" in command else (0, []))
+    launcher, _ = ready_launcher(layout, payload, tmp_path, media, popen)
+    assert launcher.session.snapshot()["phase"] == "error" and sent == []
 
 
 def test_a_close_while_the_containers_start_stops_them_after_the_start_has_ended(
-        layout, payload, tmp_path, media, notices):
+        layout, payload, tmp_path, media):
     up_started, terminated = threading.Event(), threading.Event()
     alive_at_stop = []
 
@@ -556,10 +562,10 @@ def test_a_close_while_the_containers_start_stops_them_after_the_start_has_ended
     finish(launcher)
     assert alive_at_stop == [False]
     assert popen.verbs()[-1] == ("stop",)
-    assert notices == [L.CLOSING_NOTICE, L.CLOSED_NOTICE]
+    assert launcher.session.snapshot()["phase"] == "closed"
 
 
-def test_a_start_that_never_ends_does_not_block_the_close(layout, payload, tmp_path, monkeypatch, notices):
+def test_a_start_that_never_ends_does_not_block_the_close(layout, payload, tmp_path, monkeypatch):
     monkeypatch.setattr(L, "START_CANCEL_SECONDS", 0.1)
     launcher, popen = make_launcher(layout, payload, tmp_path)
     release = threading.Event()
@@ -670,8 +676,26 @@ def test_the_state_needs_the_token(served):
     assert request(server, "GET", "/api/state")[0] == 403
     status, _, body = request(server, "GET", "/api/state", headers=token_header(server))
     state = json.loads(body)
-    assert status == 200 and state["phase"] == "setup" and state["editor_url"] == L.EDITOR_URL
+    assert status == 200 and state["phase"] == "setup"
     assert "media_dir" in state["answers"]
+
+
+def test_the_editor_address_carries_the_way_back_to_quit(served):
+    _, server, _ = served
+    _, _, body = request(server, "GET", "/api/state", headers=token_header(server))
+    url = urllib.parse.urlsplit(json.loads(body)["editor_url"])
+    assert f"{url.scheme}://{url.netloc}" == L.EDITOR_URL
+    assert urllib.parse.parse_qs(url.query) == {"quit": [f"{server.url}#quit={server.token}"]}
+
+
+def test_quit_from_the_page_needs_the_token_and_the_origin(served):
+    launcher, server, _ = served
+    assert request(server, "POST", "/api/quit", {}, headers={"X-Launcher-Token": "wrong"})[0] == 403
+    foreign = {**token_header(server), "Origin": "http://evil.example"}
+    assert request(server, "POST", "/api/quit", {}, headers=foreign)[0] == 403
+    assert not launcher.quit.is_set()
+    assert request(server, "POST", "/api/quit", {}, headers=token_header(server))[0] == 200
+    assert launcher.quit.is_set() and launcher.page_shown()
 
 
 def test_the_folder_browser_lists_only_visible_subfolders(served, tmp_path):
@@ -783,32 +807,21 @@ def test_install_desktop_writes_the_entry(tmp_path):
     assert target.name == "vacation-memories.desktop" and 'Exec="/opt/vm"' in target.read_text()
 
 
-def test_wait_for_window_closes_the_window_on_a_signal():
-    class Window:
-        def __init__(self):
-            self.alive = True
-
-        def poll(self):
-            return None if self.alive else 0
-
-        def terminate(self):
-            self.alive = False
-
-        def wait(self, timeout=None):
-            return 0
-
-    window, stop = Window(), threading.Event()
+def test_wait_for_window_returns_on_a_signal_and_leaves_the_window_open():
+    window, stop = FakeWindow([]), threading.Event()
     stop.set()
     L.wait_for_window(window, stop, poll=0.01)
-    assert not window.alive
+    assert not window.terminated
+    L.close_window(window)
+    assert window.terminated
 
 
 def test_wait_for_window_returns_when_the_window_closes():
-    class Closed:
-        def poll(self):
-            return 0
-
-    L.wait_for_window(Closed(), threading.Event(), poll=0.01)
+    window = FakeWindow([])
+    window.close_by_hand()
+    L.wait_for_window(window, threading.Event(), poll=0.01)
+    L.close_window(window)
+    assert not window.terminated
 
 
 def test_single_instance_lock(tmp_path):
@@ -896,23 +909,145 @@ def test_main_prefers_chrome_over_xdg_open(tmp_path, keep_logging, monkeypatch):
     assert calls == {"browser": "/usr/bin/google-chrome", "opener": None}
 
 
-class FakeWindowLauncher:
-    """Enough of a launcher for `run_window`: a layout, `begin` and `shutdown`."""
+class FakeWindow:
+    """A browser window: open until the person closes it (`close_by_hand`) or the launcher terminates it."""
 
-    def __init__(self, layout):
-        self.layout = layout
-        self.session = L.Session()
-        self.answers = L.Answers()
-        self.events = []
+    def __init__(self, command):
+        self.command, self.code, self.terminated = command, None, False
 
-    def begin(self, reconfigure):
-        self.events.append(("begin", reconfigure))
+    def close_by_hand(self):
+        self.code = 0
 
-    def shutdown(self):
-        self.events.append(("shutdown",))
+    def poll(self):
+        return self.code
+
+    def terminate(self):
+        self.terminated, self.code = True, 0
+
+    def wait(self, timeout=None):
+        return 0
 
 
-def test_the_fallback_waits_for_a_stop_signal_then_shuts_down(layout, monkeypatch):
+def run_in_windows(launcher, monkeypatch, on_open):
+    """`run_window` with fake windows; `on_open(window, number)` plays the person once the start has ended."""
+    windows = []
+
+    def popen(command, **kwargs):
+        finish(launcher)
+        window = FakeWindow(command)
+        windows.append(window)
+        on_open(window, len(windows))
+        return window
+
+    monkeypatch.setattr(L.subprocess, "Popen", popen)
+    monkeypatch.setattr(L.signal, "signal", lambda number, handler: None)
+    assert L.run_window(launcher, "/usr/bin/google-chrome", False) == 0
+    return windows
+
+
+def test_closing_the_window_reopens_a_small_one_until_the_containers_are_stopped(
+        layout, payload, tmp_path, media, monkeypatch):
+    launcher, popen = ready_launcher(layout, payload, tmp_path, media)
+    at_open = []
+
+    def on_open(window, number):
+        at_open.append(launcher.session.snapshot()["phase"])
+        if number == 1:
+            window.close_by_hand()
+
+    first, second = run_in_windows(launcher, monkeypatch, on_open)
+    assert at_open == ["ready", "closing"]  # the new window must not be sent to the editor
+    assert f"--window-size={L.CLOSING_WINDOW_SIZE}" in second.command and second.terminated
+    assert not first.terminated
+    assert popen.verbs()[-1] == ("stop",)
+
+
+def test_quit_from_the_page_keeps_the_same_window_until_the_containers_are_stopped(
+        layout, payload, tmp_path, media, monkeypatch):
+    windows_at_stop = []
+    opened = []
+
+    def respond(command):
+        if command[-1] == "stop":
+            windows_at_stop.extend(window.terminated for window in opened)
+        return 0, []
+
+    launcher, popen = ready_launcher(layout, payload, tmp_path, media, FakePopen(respond))
+
+    def on_open(window, number):
+        opened.append(window)
+        launcher.request_quit()
+
+    windows = run_in_windows(launcher, monkeypatch, on_open)
+    assert len(windows) == 1 and windows[0].terminated
+    assert windows_at_stop == [False]
+
+
+def test_a_stop_signal_replaces_the_editor_with_the_closing_window(layout, payload, tmp_path, media, monkeypatch):
+    launcher, _ = ready_launcher(layout, payload, tmp_path, media)
+
+    def on_open(window, number):
+        if number == 1:
+            launcher.quit.set()  # what the handler of SIGTERM does
+
+    first, second = run_in_windows(launcher, monkeypatch, on_open)
+    assert first.terminated and second.terminated
+
+
+@pytest.mark.parametrize("closed_during_the_stop", [False, True], ids=["window open", "window closed"])
+def test_a_stuck_stop_stays_on_screen_until_the_person_closes_it(
+        layout, payload, tmp_path, media, monkeypatch, closed_during_the_stop):
+    opened, pressed = [], []
+
+    def respond(command):
+        if is_running_check(command):
+            if closed_during_the_stop and len(opened) == 2:
+                opened[-1].close_by_hand()
+            return 0, ["abc123"]
+        return 0, []
+
+    launcher, _ = ready_launcher(layout, payload, tmp_path, media, FakePopen(respond))
+
+    def press_close():
+        pressed.append(opened[-1].terminated)
+        launcher.request_quit()
+
+    def sleep(seconds):  # the start sleeps too: only the close counts
+        if launcher.session.snapshot()["phase"] == "stuck":
+            threading.Timer(0.2, press_close).start()
+
+    launcher._sleep = sleep
+
+    def on_open(window, number):
+        opened.append(window)
+        if number == 1:
+            window.close_by_hand()
+
+    windows = run_in_windows(launcher, monkeypatch, on_open)
+    assert len(windows) == (3 if closed_during_the_stop else 2)
+    assert pressed == [False] and windows[-1].terminated
+
+
+def test_closing_before_anything_started_opens_no_other_window(layout, payload, tmp_path, monkeypatch):
+    launcher, popen = make_launcher(layout, payload, tmp_path)
+    windows = run_in_windows(launcher, monkeypatch, lambda window, number: window.close_by_hand())
+    assert len(windows) == 1 and popen.commands == []
+
+
+def test_a_closing_window_that_cannot_be_opened_does_not_skip_the_stop(
+        layout, payload, tmp_path, media, monkeypatch):
+    launcher, popen = ready_launcher(layout, payload, tmp_path, media)
+
+    def on_open(window, number):
+        if number > 1:
+            raise OSError("no more windows")
+        window.close_by_hand()
+
+    run_in_windows(launcher, monkeypatch, on_open)
+    assert popen.verbs()[-1] == ("stop",)
+
+
+def test_the_fallback_waits_for_a_stop_signal_then_shuts_down(layout, payload, tmp_path, monkeypatch):
     opened, notices, handlers = [], [], {}
 
     class Opener:
@@ -923,7 +1058,7 @@ def test_the_fallback_waits_for_a_stop_signal_then_shuts_down(layout, monkeypatc
     monkeypatch.setattr(L, "notify", lambda message, **kwargs: notices.append(message))
     # `signal.signal` only works in the main thread: record the handlers instead of installing them
     monkeypatch.setattr(L.signal, "signal", lambda number, handler: handlers.__setitem__(number, handler))
-    launcher = FakeWindowLauncher(layout)
+    launcher, _ = make_launcher(layout, payload, tmp_path)
     result = {}
     thread = threading.Thread(
         target=lambda: result.update(code=L.run_window(launcher, None, False, "/usr/bin/xdg-open")))
@@ -936,8 +1071,9 @@ def test_the_fallback_waits_for_a_stop_signal_then_shuts_down(layout, monkeypatc
     handlers[L.signal.SIGTERM](L.signal.SIGTERM, None)
     thread.join(timeout=10)
     assert not thread.is_alive() and result["code"] == 0
-    assert opened[0][0] == "/usr/bin/xdg-open" and opened[0][1].startswith("http://127.0.0.1:")
-    assert launcher.events == [("begin", False), ("shutdown",)]
+    assert len(opened) == 1 and opened[0][0] == "/usr/bin/xdg-open"  # no second tab, nothing terminated
+    assert opened[0][1].startswith("http://127.0.0.1:")
+    assert launcher.session.snapshot()["phase"] == "closed"
     assert any("Stop Vacation Memories" in notice for notice in notices)
 
 
@@ -964,6 +1100,14 @@ def test_stop_with_nothing_running_stops_what_an_earlier_run_left_up(layout, pay
     assert L.stop_running(layout, L.load_dist_config(payload), payload, runner=L.Runner(popen=popen)) == 0
     assert popen.verbs() == [("stop",)]
     assert "Stopped" in capsys.readouterr().out
+
+
+def test_stop_says_when_containers_are_still_running(layout, payload, tmp_path, media, capsys):
+    ready_launcher(layout, payload, tmp_path, media)
+    popen = FakePopen(lambda command: (0, ["abc123"]) if is_running_check(command) else (0, []))
+    assert L.stop_running(layout, L.load_dist_config(payload), payload, runner=L.Runner(popen=popen)) == 0
+    out = capsys.readouterr().out
+    assert L.STILL_RUNNING_NOTICE in out and "Stopped." not in out
 
 
 def test_stop_signals_the_running_launcher_and_reports_when_it_does_not_exit(layout, payload, capsys):
