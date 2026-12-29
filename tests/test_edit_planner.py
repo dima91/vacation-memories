@@ -216,6 +216,19 @@ class TestCompressedStructure:
         assert sections(result)["closing"]["clips"] == 1
         assert [e.section for e in result.plan.elements].count("closing") == 1
 
+    @pytest.mark.parametrize("structure", ["narrative", "chronological-bookends"])
+    @pytest.mark.parametrize("material, target, cause", [(12, 300, "usable candidate"), (100, 45, "under 60 s")],
+                             ids=["scarce material", "short target"])
+    def test_the_compressed_structure_is_reported_with_its_cause(self, structure, material, target, cause):
+        result = plan(vacation(material, moments=MOMENTS), target, structure=structure)
+        [warning] = [w for w in result.report["warnings"] if w.startswith("compressed structure")]
+        assert cause in warning
+
+    @pytest.mark.parametrize("structure", ["narrative", "chronological", "chronological-bookends"])
+    def test_a_structure_that_is_not_compressed_reports_nothing_about_it(self, structure):
+        result = plan(vacation(200, moments=MOMENTS), 300, structure=structure)
+        assert not any("compressed" in warning for warning in result.report["warnings"])
+
     def test_at_the_minimum_duration_the_opening_is_merged_into_the_body(self):
         result = plan(vacation(100, moments=MOMENTS), 15)
         assert "opening" not in sections(result)

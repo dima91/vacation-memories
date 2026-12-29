@@ -894,6 +894,10 @@ class _Planner:
                 f"the quality and duplicate filters only {len(self.useful)} usable candidate(s) are left, and no "
                 "discarded scene or repeated clip is used to fill the gap"
             )
+        if self.compressed:
+            cause = (f"the requested duration is under {self.config.short_target_seconds:g} s" if self.short else
+                     f"only {len(self.useful)} usable candidate(s), fewer than {self.config.compressed_min_clips}")
+            warnings.append(f"compressed structure: {cause}; a short opening, one body and a single closing clip")
         for section in self.sections:
             if section.relaxed_pieces:
                 warnings.append(f"{section.name}: not enough other material, some clips give more than one piece")

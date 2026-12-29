@@ -430,7 +430,7 @@ Adapting to the available material:
 
 Configuration and CLI:
 
-- Shares and ranges live in the single configuration. `--structure chronological` disables the sections and produces a purely chronological order. `--structure chronological-bookends` keeps the Opening and the Closing and replaces Beginning, Development and Finale with a single chronological body (budget: the sum of their shares, no allowed range); short targets and scarce material use the compressed structure.
+- Shares and ranges live in the single configuration. `--structure chronological` disables the sections and produces a purely chronological order. `--structure chronological-bookends` keeps the Opening and the Closing and replaces Beginning, Development and Finale with a single chronological body (budget: the sum of their shares, no allowed range); short targets and scarce material use the compressed structure. Whenever the compressed structure is used, a warning of the plan says so and why.
 - Changing structure, shares or `--duration` with a valid cache does not rerun technical analysis or AI: it only redoes selection and plan.
 - `--dry-run` prints for each section planned duration, number of clips and whether the budget was redistributed.
 - Phased implementation: **basic version** in Step 6 of Milestone 1 (budget per section, best-of Opening, calm Closing, chronological body, redistribution, compressed structure); **refinements** in Milestone 2 (section-specific rhythm and Finale crescendo, band boundaries anchored to day or place changes).

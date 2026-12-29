@@ -243,7 +243,7 @@ lists the options of each command.
 
    Time therefore goes back at the start of the Beginning, because the Opening is a teaser of the whole vacation,
    and sometimes at the Closing. Targets under 60 s, or fewer than 15 usable clips, use a compressed structure: an
-   Opening of at most 5 s, one chronological body and a Closing of one clip. `--structure chronological` drops the
+   Opening of at most 5 s, one chronological body and a Closing of one clip. The plan reports it in a warning, with the cause. `--structure chronological` drops the
    sections: one selection in time order. `--structure chronological-bookends` ("Cronologica con intro e chiusura"
    in the editor) keeps the Opening and the Closing, with one chronological body instead of the three stretches
    (85% of the duration), so nothing reserves time for each stretch of the vacation.
