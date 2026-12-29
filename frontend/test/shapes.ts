@@ -118,7 +118,7 @@ export const waveform = obj<Waveform & { signature: unknown }>({ duration: num, 
 
 const settings = obj<Settings>({
   ai: nullable(bool), ai_time_budget: nullable(num), ai_frames: nullable(num), ai_timeout: nullable(num), ai_samples_per_segment: nullable(num), audio_analysis: bool, assume_tz: nullable(str), duration: str,
-  structure: oneOf("narrative", "chronological"), aspect: str, resolution: str, music: arr(str), jobs: any, hwaccel: str, nice: num, auto_preview: bool,
+  structure: oneOf("narrative", "chronological", "chronological-bookends"), aspect: str, resolution: str, music: arr(str), jobs: any, hwaccel: str, nice: num, auto_preview: bool,
 });
 const analysis = obj<AnalysisInfo>({
   present: bool, complete: bool, files: obj({ total: num, analyzed: num, new_or_changed: nullable(num), removed: num }),

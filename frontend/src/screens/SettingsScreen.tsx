@@ -231,6 +231,7 @@ export function SettingsForm({ project, mode, onSaved, onStarted, onBack, ai, tr
           <select id="s-structure" value={form.structure} onChange={(event) => set("structure", event.target.value as Structure)}>
             <option value="narrative">{t("settings.structure.narrative")}</option>
             <option value="chronological">{t("settings.structure.chronological")}</option>
+            <option value="chronological-bookends">{t("settings.structure.chronological-bookends")}</option>
           </select>
         </Field>
         <Field id="s-aspect" label={t("settings.aspect")} error={fieldError("aspect")}>

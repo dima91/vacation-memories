@@ -98,6 +98,7 @@ export const it = {
   "settings.structure": "Struttura",
   "settings.structure.narrative": "Narrativa: apertura, sviluppo e finale",
   "settings.structure.chronological": "Cronologica",
+  "settings.structure.chronological-bookends": "Cronologica con intro e chiusura",
   "settings.aspect": "Formato",
   "settings.resolution": "Risoluzione",
   "settings.music": "Musica",
