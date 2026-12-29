@@ -34,6 +34,7 @@
     "ai": null,
     "ai_frames": null,
     "ai_time_budget": 3000,
+    "ai_samples_per_segment": null,
     "ai_timeout": null,
     "aspect": "16:9",
     "assume_tz": null,

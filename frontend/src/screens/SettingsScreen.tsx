@@ -21,6 +21,7 @@ interface Form {
   ai: AiChoice;
   aiTimeBudget: string;
   aiFrames: string;
+  aiSamples: string;
   aiTimeout: string;
   audioAnalysis: boolean;
   assumeTz: string;
@@ -40,6 +41,7 @@ export function formFrom(settings: Settings): Form {
     ai: settings.ai === null ? "auto" : settings.ai ? "yes" : "no",
     aiTimeBudget: settings.ai_time_budget === null ? "" : String(settings.ai_time_budget),
     aiFrames: settings.ai_frames === null ? "" : String(settings.ai_frames),
+    aiSamples: settings.ai_samples_per_segment === null ? "" : String(settings.ai_samples_per_segment),
     aiTimeout: settings.ai_timeout === null ? "" : String(settings.ai_timeout),
     audioAnalysis: settings.audio_analysis,
     assumeTz: settings.assume_tz ?? "",
@@ -64,6 +66,7 @@ export function settingsFrom(form: Form): Settings {
     ai_time_budget: numberOrNull(form.aiTimeBudget),
     ai_frames: numberOrNull(form.aiFrames),
     ai_timeout: numberOrNull(form.aiTimeout),
+    ai_samples_per_segment: numberOrNull(form.aiSamples),
     audio_analysis: form.audioAnalysis,
     assume_tz: form.assumeTz.trim() === "" ? null : form.assumeTz.trim(),
     duration: form.duration.trim(),
@@ -280,6 +283,10 @@ export function SettingsForm({ project, mode, onSaved, onStarted, onBack, ai, tr
         <Field id="s-frames" label={t("settings.aiFrames")} hint={t("settings.aiFrames.hint")} error={fieldError("ai_frames")}>
           <input id="s-frames" type="number" min={1} inputMode="numeric" value={form.aiFrames} disabled={form.ai === "no"}
             onChange={(event) => set("aiFrames", event.target.value)} aria-describedby="s-frames-hint" />
+        </Field>
+        <Field id="s-ai-samples" label={t("settings.aiSamples")} hint={t("settings.aiSamples.hint")} error={fieldError("ai_samples_per_segment")}>
+          <input id="s-ai-samples" type="number" min={1} inputMode="numeric" value={form.aiSamples} disabled={form.ai === "no"}
+            onChange={(event) => set("aiSamples", event.target.value)} aria-describedby="s-ai-samples-hint" />
         </Field>
         <Field id="s-ai-timeout" label={t("settings.aiTimeout")} hint={t("settings.aiTimeout.hint")} error={fieldError("ai_timeout")}>
           <input id="s-ai-timeout" type="number" min={1} inputMode="numeric" value={form.aiTimeout} disabled={form.ai === "no"}

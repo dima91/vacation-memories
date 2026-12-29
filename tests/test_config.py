@@ -350,3 +350,18 @@ def test_the_audio_analysis_can_be_turned_off_from_the_command_line_and_from_the
     assert resolve(cli={"no_audio_analysis": True}).no_audio_analysis is True
     config = write_config(tmp_path, "no_audio_analysis = true\n")
     assert resolve(cli={"config": config}).no_audio_analysis is True
+
+
+class TestAiSamplesPerSegment:
+    """The option overrides the `[selection]` table of the configuration file."""
+
+    def test_the_option_wins_over_the_table_of_the_file(self, tmp_path):
+        config = write_config(tmp_path, "[selection]\nai_samples_per_segment = 2\n")
+        assert resolve().selection.ai_samples_per_segment == 1
+        assert resolve(cli={"config": config}).selection.ai_samples_per_segment == 2
+        assert resolve(cli={"config": config, "ai_samples_per_segment": "3"}).selection.ai_samples_per_segment == 3
+
+    @pytest.mark.parametrize("value", [0, 1.5, "many"])
+    def test_a_value_that_is_not_a_positive_integer_is_refused(self, value):
+        with pytest.raises(ConfigError, match="invalid value for ai_samples_per_segment"):
+            resolve(cli={"ai_samples_per_segment": value})

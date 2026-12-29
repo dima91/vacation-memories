@@ -23,6 +23,7 @@ export interface Settings {
   ai_time_budget: number | null;
   ai_frames: number | null;
   ai_timeout: number | null; // seconds for one frame; null: what the server's configuration says
+  ai_samples_per_segment: number | null; // frames of each part of a clip; null: what the server's configuration says
   audio_analysis: boolean; // score the sound of the clips during the analysis
   assume_tz: string | null;
   duration: string;
