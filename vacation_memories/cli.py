@@ -78,7 +78,7 @@ def _pipeline_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--duration", default=unset, help="length of the video: 300, 90s, 5m, 1m30s, 05:00 (default 5m)")
     parser.add_argument("--aspect", default=unset, help="16:9, 9:16, 1:1 or 4:3 (default 16:9)")
     parser.add_argument("--resolution", default=unset, help="480p, 720p, 1080p, 1440p, 4k or WxH (default 1080p)")
-    parser.add_argument("--structure", default=unset, help="narrative (default) or chronological")
+    parser.add_argument("--structure", default=unset, help="narrative (default), chronological or chronological-bookends")
     parser.add_argument("--preview", action="store_true", help="quick low-resolution render (540p, 24 fps)")
     parser.add_argument("--resume", action="store_true", help="resume the interrupted run of this workdir")
     modes = parser.add_argument_group("modes (mutually exclusive)")

@@ -9,6 +9,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Added
 
+- A warning when the plan uses the compressed structure (short duration or too few usable clips),
+  with the cause, in the log, in `--dry-run` and among the editor's warnings.
+- Structure "chronological with intro and closing" (`--structure chronological-bookends`,
+  "Cronologica con intro e chiusura" in the editor): the best-of opening, one chronological body
+  instead of the three stretches, and the calm closing.
 - AI: the vision model can look at more than one frame of each video segment and merge the
   answers into one judgement. Set `ai_samples_per_segment` in `[selection]` (default 1),
   `--ai-samples-per-segment`, or "Fotogrammi per momento video" in a project's advanced

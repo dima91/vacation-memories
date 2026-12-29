@@ -16,7 +16,7 @@ export interface FoldersResponse {
   folders: FolderEntry[];
 }
 
-export type Structure = "narrative" | "chronological";
+export type Structure = "narrative" | "chronological" | "chronological-bookends";
 
 export interface Settings {
   ai: boolean | null; // null: with the AI if it is available

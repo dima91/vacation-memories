@@ -430,7 +430,7 @@ Adapting to the available material:
 
 Configuration and CLI:
 
-- Shares and ranges live in the single configuration. `--structure chronological` disables the sections and produces a purely chronological order.
+- Shares and ranges live in the single configuration. `--structure chronological` disables the sections and produces a purely chronological order. `--structure chronological-bookends` keeps the Opening and the Closing and replaces Beginning, Development and Finale with a single chronological body (budget: the sum of their shares, no allowed range); short targets and scarce material use the compressed structure. Whenever the compressed structure is used, a warning of the plan says so and why.
 - Changing structure, shares or `--duration` with a valid cache does not rerun technical analysis or AI: it only redoes selection and plan.
 - `--dry-run` prints for each section planned duration, number of clips and whether the budget was redistributed.
 - Phased implementation: **basic version** in Step 6 of Milestone 1 (budget per section, best-of Opening, calm Closing, chronological body, redistribution, compressed structure); **refinements** in Milestone 2 (section-specific rhythm and Finale crescendo, band boundaries anchored to day or place changes).
@@ -544,7 +544,7 @@ docker compose run --rm app \
 
 `--input` and `--workdir` come from the compose configuration. In the `dev` container that configuration is absent: the same CLI is invoked as `python -m vacation_memories --input dev-media ...`, with the repository's default workdir `./work` (ignored by git). Since in `dev` `OLLAMA_HOST` points to the `ollama` service, `--allow-remote-ollama` is needed (with Ollama started) or `--no-ai`.
 
-Options: `--input`, `--music`, `--output`, `--duration`, `--aspect`, `--resolution` (see below), `--analyze-only`, `--preview` (low resolution, see "Resolution and format"), `--render-only`, `--resume`, `--dry-run`, `--model`, `--no-ai`, `--workdir`, `--structure narrative|chronological` (default `narrative`, see "Narrative structure" in section 6). Execution options (see "Runtime profile"): `--jobs`, `--hwaccel`, `--ai-frames`, `--ai-time-budget`, `--ai-samples-per-segment`, `--ollama-url`. For non-interactive use (see "Headless execution"): `--log-file`, `--log-format text|json`, `--quiet`, `--config`, `--require-ai`, `--allow-remote-ollama`, `--nice`, `--assume-tz`; subcommands `doctor`, `bench`, `evaluate` (Milestone 2) and `serve` (the editor, from U3).
+Options: `--input`, `--music`, `--output`, `--duration`, `--aspect`, `--resolution` (see below), `--analyze-only`, `--preview` (low resolution, see "Resolution and format"), `--render-only`, `--resume`, `--dry-run`, `--model`, `--no-ai`, `--workdir`, `--structure narrative|chronological|chronological-bookends` (default `narrative`, see "Narrative structure" in section 6). Execution options (see "Runtime profile"): `--jobs`, `--hwaccel`, `--ai-frames`, `--ai-time-budget`, `--ai-samples-per-segment`, `--ollama-url`. For non-interactive use (see "Headless execution"): `--log-file`, `--log-format text|json`, `--quiet`, `--config`, `--require-ai`, `--allow-remote-ollama`, `--nice`, `--assume-tz`; subcommands `doctor`, `bench`, `evaluate` (Milestone 2) and `serve` (the editor, from U3).
 
 ### Execution modes and subcommands
 

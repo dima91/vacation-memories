@@ -216,6 +216,19 @@ class TestCompressedStructure:
         assert sections(result)["closing"]["clips"] == 1
         assert [e.section for e in result.plan.elements].count("closing") == 1
 
+    @pytest.mark.parametrize("structure", ["narrative", "chronological-bookends"])
+    @pytest.mark.parametrize("material, target, cause", [(12, 300, "usable candidate"), (100, 45, "under 60 s")],
+                             ids=["scarce material", "short target"])
+    def test_the_compressed_structure_is_reported_with_its_cause(self, structure, material, target, cause):
+        result = plan(vacation(material, moments=MOMENTS), target, structure=structure)
+        [warning] = [w for w in result.report["warnings"] if w.startswith("compressed structure")]
+        assert cause in warning
+
+    @pytest.mark.parametrize("structure", ["narrative", "chronological", "chronological-bookends"])
+    def test_a_structure_that_is_not_compressed_reports_nothing_about_it(self, structure):
+        result = plan(vacation(200, moments=MOMENTS), 300, structure=structure)
+        assert not any("compressed" in warning for warning in result.report["warnings"])
+
     def test_at_the_minimum_duration_the_opening_is_merged_into_the_body(self):
         result = plan(vacation(100, moments=MOMENTS), 15)
         assert "opening" not in sections(result)
@@ -229,6 +242,24 @@ class TestChronologicalStructure:
         assert {e.section for e in result.plan.elements} == {"chronological"}
         assert_chronological(result.plan.elements)
         assert result.plan.planned_duration == pytest.approx(300, rel=0.05)
+
+
+class TestChronologicalBookendsStructure:
+    def test_the_narrative_opening_and_closing_frame_one_chronological_body(self):
+        result = plan(vacation(200, moments=MOMENTS), 300, structure="chronological-bookends")
+        assert result.report["structure"] == "chronological-bookends"
+        found = sections(result)
+        assert list(found) == ["opening", "body", "closing"]
+        assert [found[name]["initial_budget"] for name in found] == [30, 255, 15]
+        assert [e.section for e in result.plan.elements] == sorted(
+            (e.section for e in result.plan.elements), key=list(found).index)
+        assert_chronological(elements_of(result, "body"))
+        assert result.plan.planned_duration == pytest.approx(300, rel=0.05)
+
+    def test_scarce_material_compresses_it_like_the_narrative_structure(self):
+        result = plan(vacation(12, moments=MOMENTS), 300, structure="chronological-bookends")
+        assert result.report["structure"] == "compressed"
+        assert sections(result)["closing"]["clips"] == 1
 
 
 class TestMomentTypes:
@@ -441,8 +472,8 @@ class TestSchema2:
 
     @pytest.mark.parametrize(
         "target, structure, kwargs",
-        [(300, "narrative", {}), (300, "chronological", {}), (45, "narrative", {}), (120, "narrative", {"ai_used": False})],
-        ids=["narrative", "chronological", "short", "without AI"],
+        [(300, "narrative", {}), (300, "chronological", {}), (300, "chronological-bookends", {}), (45, "narrative", {}), (120, "narrative", {"ai_used": False})],
+        ids=["narrative", "chronological", "bookends", "short", "without AI"],
     )
     def test_the_plan_respects_the_editing_rules_and_reads_back_as_it_is(self, target, structure, kwargs):
         from vacation_memories.planning.plan_rules import check_plan, plan_duration
