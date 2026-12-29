@@ -79,7 +79,7 @@ browser (host) ──► nginx ────────────────�
 
 | Job | Child process (CLI) | When |
 |---|---|---|
-| Analysis and plan | `--dry-run` with the project's options: `--input`, `--workdir`, `--duration`, `--structure`, `--aspect`, `--resolution`, `--assume-tz`, `--ai-time-budget` or `--ai-frames`, `--ai-timeout` when set, and `--require-ai` or `--no-ai` | after the settings of a new project; after a change of duration or structure; "Complete the analysis" in the settings of a project with no plan |
+| Analysis and plan | `--dry-run` with the project's options: `--input`, `--workdir`, `--duration`, `--structure`, `--aspect`, `--resolution`, `--assume-tz`, `--ai-time-budget` or `--ai-frames`, `--ai-timeout` and `--ai-samples-per-segment` when set, and `--require-ai` or `--no-ai` | after the settings of a new project; after a change of duration or structure; "Complete the analysis" in the settings of a project with no plan |
 | Analysis | `--analyze-only` with the same options: `candidates.json` is updated, `edit_plan.json` is not touched | "Complete the analysis" in the report |
 | Preview | `--render-only --preview --output <name>.mp4` (writes `<name>_preview.mp4`) | by itself after every new plan (setting, on by default); "Full preview" |
 | Export | `--render-only --output <name>.mp4` | "Export video" |
@@ -98,10 +98,10 @@ Shown before the first analysis and reachable later from the top bar. Every fiel
 
 - **Analysis**: AI yes or no (default yes if Ollama and the model are available, otherwise no, with the reason); AI time budget (`--ai-time-budget`, default 3000 s), or an exact number of frames (`--ai-frames`, under "Advanced"); assumed time zone for the `mtime` fallback (`--assume-tz`, default `ASSUME_TZ` of the compose file). The model is shown but not chosen: it is `OLLAMA_MODEL` of the compose file, the one `ollama-pull` downloads.
 - **Edit**: duration (`--duration`, same formats and limits, default 5:00), asked before the analysis because it sizes the AI budget; structure (narrative or chronological); aspect; resolution; music (tracks from the music root, optional).
-- **Advanced** (collapsed): time for one AI frame (`--ai-timeout`; empty by default: the value of the configuration, 120 s), `--jobs`, `--hwaccel`, `--nice`.
+- **Advanced** (collapsed): frames per video moment the AI sees (`--ai-samples-per-segment`; empty by default: the value of the configuration, 1); time for one AI frame (`--ai-timeout`; empty by default: the value of the configuration, 120 s), `--jobs`, `--hwaccel`, `--nice`.
 - **What each change requires** (as in `SPEC.md`): model or AI → AI analysis again (cache); duration or structure → new plan (regeneration, section 5), no analysis; resolution or aspect → only the `output` of the plan and the rendering; music → only the `music` block of the plan.
 - Saved in `project.json`. The child process receives them as CLI options, which take precedence over `docker/compose.toml` (precedence of "Headless execution" in `SPEC.md`).
-- The `[selection]` table of the configuration file is not exposed: it stays an expert setting in TOML.
+- The `[selection]` table of the configuration file is not exposed: it stays an expert setting in TOML, except `ai_samples_per_segment`, through its CLI option.
 
 ## 8. Data model: `edit_plan.json`, schema 5
 

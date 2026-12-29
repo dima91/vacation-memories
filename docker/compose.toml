@@ -4,3 +4,6 @@ ollama_url = "http://ollama:11434"
 allow_remote_ollama = true
 require_ai = true
 music_dir = "/music"
+
+[selection]
+ai_samples_per_segment = 1  # frames of each clip segment the vision model sees; more is slower

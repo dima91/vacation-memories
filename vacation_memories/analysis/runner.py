@@ -24,8 +24,9 @@ from vacation_memories.ai.vision_analyzer import (
     VisionAnalyzer,
     analyze_candidates,
     prioritize,
+    sample_timestamps,
 )
-from vacation_memories.ai.vision_schema import VisionResult
+from vacation_memories.ai.vision_schema import VisionResult, aggregate
 from vacation_memories.analysis.analysis_log import AnalysisLog
 from vacation_memories.analysis.audio_classifier import AudioClassifier, AudioModelError
 from vacation_memories.analysis.cache_manager import CacheManager
@@ -301,16 +302,21 @@ def _ai_phase(request, settings, survivors, readable, cache, controller, progres
         selected, frames, budget = ordered[:cap], None, request.ai_time_budget
     media_by_path = {media.rel_path: media for media in readable}
 
-    cached = {}
-    for candidate in selected:
-        media = media_by_path[candidate.rel_path]
-        timestamp = None if candidate.start is None else (candidate.start + candidate.end) / 2
-        if (result := analyzer.lookup(media, timestamp)) is not None:
-            cached[candidate.id] = result
-    if len(cached) == len(selected):
-        logger.info("AI analysis: all %d frame(s) already in the cache, Ollama is not contacted", len(cached))
+    samples = settings.selection.ai_samples_per_segment
+    answers = {
+        candidate.id: [analyzer.lookup(media_by_path[candidate.rel_path], timestamp)
+                       for timestamp in sample_timestamps(candidate, samples)]
+        for candidate in selected
+    }
+    frame_count = sum(map(len, answers.values()))
+    cached_frames = sum(answer is not None for frame_answers in answers.values() for answer in frame_answers)
+    cached = {candidate_id: result for candidate_id, frame_answers in answers.items()
+              if (result := aggregate(frame_answers)) is not None}
+    if cached_frames == frame_count:
+        logger.info("AI analysis: all %d frame(s) already in the cache, Ollama is not contacted", frame_count)
         coverage = AiCoverage(model=request.model, mode="cache", limit=len(selected), candidates=len(survivors),
-                              selected=len(selected), analyzed=len(cached), from_cache=len(cached))
+                              selected=len(selected), analyzed=len(cached), from_cache=len(cached),
+                              frames_analyzed=cached_frames)
         return cached, coverage, dict.fromkeys(cached, AI_CACHED)
 
     ollama = detect_ollama(env, settings.ollama_url, request.model, logger.warning)
@@ -321,18 +327,18 @@ def _ai_phase(request, settings, survivors, readable, cache, controller, progres
         if settings.require_ai:
             raise RequirementsError(f"{problem}, and --require-ai is set")
         logger.warning("%s: continuing without AI for the %d frame(s) not in the cache", problem,
-                       len(selected) - len(cached))
+                       frame_count - cached_frames)
         coverage = AiCoverage(model=request.model, mode="unavailable", limit=len(selected),
                               candidates=len(survivors), selected=len(selected), analyzed=len(cached),
-                              from_cache=len(cached))
+                              from_cache=len(cached), frames_analyzed=cached_frames)
         outcomes = dict.fromkeys((candidate.id for candidate in selected), AI_UNAVAILABLE)
         return cached, coverage, {**outcomes, **dict.fromkeys(cached, AI_CACHED)}
 
     controller.on_shutdown(client.abort)
-    progress.phase("AI analysis", len(selected))
+    progress.phase("AI analysis", frame_count)
     with analyzer:
         outcome = analyze_candidates(
-            selected, media_by_path, analyzer, frames=frames, time_budget=budget,
+            selected, media_by_path, analyzer, frames=frames, time_budget=budget, samples=samples,
             max_concurrency=settings.ai_max_concurrency,
             probe_placement=lambda: loaded_model_placement(env, settings.ollama_url, request.model),
             progress=lambda done, total: progress.advance_to(done), stop=lambda: controller.requested,

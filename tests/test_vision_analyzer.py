@@ -15,6 +15,7 @@ from vacation_memories.ai.vision_analyzer import (
     VisionAnalyzer,
     analyze_candidates,
     prepare_image,
+    sample_timestamps,
 )
 from vacation_memories.ai.vision_schema import VisionResult
 from vacation_memories.analysis.cache_manager import CacheManager
@@ -66,6 +67,23 @@ class TestPrepareImage:
     def test_a_small_image_is_not_enlarged(self):
         image = Image.open(io.BytesIO(base64.b64decode(prepare_image(Image.new("RGB", (300, 200)), 512))))
         assert image.size == (300, 200)
+
+
+class TestSampleTimestamps:
+    @pytest.mark.parametrize(("samples", "expected"), [
+        (1, [6.0]), (2, [2 + 8 / 3, 2 + 16 / 3]), (3, [4.0, 6.0, 8.0]),
+    ])
+    def test_the_frames_of_a_segment_are_evenly_spaced_inside_it(self, samples, expected):
+        clip = candidate("clip.mp4", 0.9, start=2.0, end=10.0)
+        assert sample_timestamps(clip, samples) == pytest.approx(expected)
+
+    def test_a_photo_has_one_frame_whatever_the_setting(self):
+        assert sample_timestamps(candidate("p.jpg", 0.9), 3) == [None]
+
+    def test_the_middle_of_the_segment_is_exactly_the_same_for_every_odd_number(self):
+        clip = candidate("clip.mp4", 0.9, start=0.1, end=10.433333)
+        middle = (clip.start + clip.end) / 2  # the cache key of the answers of earlier runs
+        assert sample_timestamps(clip, 1) == [middle] and sample_timestamps(clip, 3)[1] == middle
 
 
 class TestAnalyzeImage:
@@ -332,6 +350,88 @@ class TestCache:
         first, second = (decode_sent_image(fake_ollama, i) for i in range(2))
         assert first.size == (160, 120)
         assert np.abs(np.asarray(first, float) - np.asarray(second, float)).mean() > 10  # two different scenes
+
+
+class TestSamplesPerSegment:
+    """Three frames per segment; counters and outcomes stay per candidate."""
+
+    @pytest.fixture
+    def clips(self, tmp_path):
+        """One video of four 2 s scenes: its files and the four segments, best first."""
+        root = tmp_path / "media"
+        root.mkdir()
+        sm.make_video(root / "clip.mp4", [(1, 2.0), (2, 2.0), (3, 2.0), (4, 2.0)], 160, 120, fps=10)
+        files = {file.rel_path: file for file in scan_media(root)}
+        return files, [candidate("clip.mp4", 0.9 - n / 10, start=2.0 * n, end=2.0 * n + 2) for n in range(4)]
+
+    def test_every_segment_is_asked_about_three_frames_and_gives_one_result(self, fake_ollama, clips):
+        files, segments = clips
+        reports = []
+        outcome = analyze_candidates(segments, files, make_analyzer(fake_ollama), frames=2, samples=3,
+                                     progress=lambda done, total: reports.append((done, total)))
+        assert len(fake_ollama.chat_requests) == 6
+        assert set(outcome.results) == {segment.id for segment in segments[:2]}
+        coverage = outcome.coverage
+        assert (coverage.selected, coverage.analyzed, coverage.frames_analyzed) == (2, 2, 6)
+        assert reports[-1] == (6, 6)
+
+    def test_the_cached_middle_frame_is_not_asked_again(self, fake_ollama, clips, tmp_path):
+        files, segments = clips
+        with CacheManager(tmp_path / "work") as cache:
+            analyze_candidates(segments, files, make_analyzer(fake_ollama, cache), frames=2)
+            assert len(fake_ollama.chat_requests) == 2
+            more = analyze_candidates(segments, files, make_analyzer(fake_ollama, cache), frames=2, samples=3)
+            assert len(fake_ollama.chat_requests) == 2 + 4
+            again = analyze_candidates(segments, files, make_analyzer(fake_ollama, cache), frames=2, samples=3)
+        assert len(fake_ollama.chat_requests) == 6
+        assert set(more.outcomes.values()) == {"analyzed"} and more.coverage.from_cache == 0
+        assert set(again.outcomes.values()) == {"cached"} and again.coverage.from_cache == 2
+        assert again.results == more.results
+
+    def test_the_time_budget_counts_frames_and_a_partly_answered_segment_is_kept(self, fake_ollama, clips):
+        files, segments = clips
+        clock = FakeClock()
+        fake_ollama.on_chat = lambda body: (clock.advance(2.0), Reply(VALID_ANSWER))[1]
+        outcome = analyze_candidates(segments[:3], files, make_analyzer(fake_ollama), time_budget=10.0, samples=3,
+                                     clock=clock)
+        assert len(fake_ollama.chat_requests) == 5
+        coverage = outcome.coverage
+        assert (coverage.analyzed, coverage.skipped_by_budget, coverage.frames_analyzed) == (2, 1, 5)
+        assert [outcome.outcomes[segment.id] for segment in segments[:3]] == ["analyzed", "analyzed", "skipped_budget"]
+
+    def test_a_segment_with_no_answer_for_any_frame_does_not_stop_the_phase(self, fake_ollama, clips):
+        files, segments = clips
+        fake_ollama.script.extend([Reply(status=500)] * 6)  # the three frames of the best segment, twice each
+        outcome = analyze_candidates(segments[:3], files, make_analyzer(fake_ollama), frames=3, samples=3)
+        assert not outcome.coverage.aborted
+        assert (outcome.coverage.analyzed, outcome.coverage.failed) == (2, 1)
+        assert outcome.outcomes[segments[0].id] == "model_failed" and segments[0].id not in outcome.results
+
+    def test_one_failed_frame_leaves_the_segment_analyzed(self, fake_ollama, clips):
+        files, segments = clips
+        fake_ollama.script.extend([Reply(status=500)] * 2)
+        outcome = analyze_candidates(segments[:2], files, make_analyzer(fake_ollama), frames=2, samples=3)
+        assert outcome.outcomes[segments[0].id] == "analyzed"
+        assert (outcome.coverage.analyzed, outcome.coverage.failed, outcome.coverage.frames_analyzed) == (2, 0, 5)
+
+    def test_a_model_that_is_down_stops_the_phase_at_the_third_segment(self, fake_ollama, clips):
+        files, segments = clips
+        fake_ollama.on_chat = lambda body: Reply(status=500)
+        outcome = analyze_candidates(segments, files, make_analyzer(fake_ollama), frames=4, samples=3)
+        assert outcome.coverage.aborted
+        assert len(fake_ollama.chat_requests) == (2 * 3 + 1) * 2  # two segments, one frame of the third, two attempts
+        assert (outcome.coverage.failed, outcome.coverage.skipped_after_failures) == (3, 1)
+
+    def test_the_frames_of_a_segment_that_failed_before_stay_together(self, fake_ollama, clips, tmp_path):
+        files, segments = clips
+        clock = FakeClock()
+        with CacheManager(tmp_path / "work") as cache:
+            fake_ollama.script.extend([Reply(status=500)] * 2)  # the middle frame of the best segment
+            analyze_candidates(segments[:1], files, make_analyzer(fake_ollama, cache), frames=1)
+            fake_ollama.on_chat = lambda body: (clock.advance(2.0), Reply(VALID_ANSWER))[1]
+            outcome = analyze_candidates(segments[:2], files, make_analyzer(fake_ollama, cache), time_budget=6.0,
+                                         samples=3, clock=clock)
+        assert [outcome.outcomes[segment.id] for segment in segments[:2]] == ["skipped_budget", "analyzed"]
 
 
 class TestFailures:

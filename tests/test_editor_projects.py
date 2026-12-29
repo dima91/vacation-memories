@@ -125,6 +125,13 @@ class TestSettings:
         assert project.settings()["ai_timeout"] == 300
         assert project.save_settings({"ai_timeout": None})["settings"]["ai_timeout"] is None
 
+    def test_the_frames_per_video_moment_are_left_to_the_configuration_until_they_are_set(self, projects):
+        project = projects.open("trip")
+        assert project.settings()["ai_samples_per_segment"] is None
+        assert project.save_settings({"ai_samples_per_segment": 3})["requires"] == ["analysis"]
+        assert project.settings()["ai_samples_per_segment"] == 3
+        assert project.save_settings({"ai_samples_per_segment": None})["settings"]["ai_samples_per_segment"] is None
+
     @pytest.mark.parametrize(("settings", "field"), [
         ({"duration": "soon"}, "duration"),
         ({"duration": "5"}, "duration"),  # below the 15 s minimum
@@ -135,6 +142,9 @@ class TestSettings:
         ({"nice": 99}, "nice"),
         ({"ai_timeout": 0}, "ai_timeout"),
         ({"ai_timeout": "long"}, "ai_timeout"),
+        ({"ai_samples_per_segment": 0}, "ai_samples_per_segment"),
+        ({"ai_samples_per_segment": 1.5}, "ai_samples_per_segment"),
+        ({"ai_samples_per_segment": "many"}, "ai_samples_per_segment"),
         ({"colour": "red"}, "colour"),
         ({"ai": "yes"}, "ai"),
         ({"auto_preview": "yes"}, "auto_preview"),

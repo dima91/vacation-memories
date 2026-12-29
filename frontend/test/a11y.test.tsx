@@ -1061,6 +1061,18 @@ test("the settings have the time for one frame, empty when the configuration dec
   assert.ok("disabled" in field((project) => { project.settings.ai = false; }).attrs);
 });
 
+test("the settings have the frames per video moment, empty when the configuration decides", () => {
+  const field = (change: (project: ProjectState) => void) => {
+    const project = clone(projectPlanned);
+    change(project);
+    const root = auditHtml(render(<SettingsForm project={project} mode="edit" onSaved={noop} onStarted={noop} ai={aiAvailable} tracks={[]} />), "settings with the frames per video moment");
+    return all(root, (node) => node.attrs.id === "s-ai-samples")[0]!;
+  };
+  assert.equal(field((project) => { project.settings.ai = null; }).attrs.value, "");
+  assert.equal(field((project) => { project.settings.ai_samples_per_segment = 3; }).attrs.value, "3");
+  assert.ok("disabled" in field((project) => { project.settings.ai = false; }).attrs);
+});
+
 test("leaving the application asks first; without the launcher there is no button", () => {
   assert.equal(render(<ExitButton />), "");
   const root = auditHtml(render(<ExitDialog onConfirm={noop} onCancel={noop} />), "exit dialog");

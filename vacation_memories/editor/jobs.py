@@ -265,6 +265,8 @@ def analysis_arguments(input_dir: Path, workdir: Path, settings: dict, *, ai: bo
     arguments.append("--require-ai")  # a result without AI is never produced silently
     if settings["ai_timeout"] is not None:
         arguments += ["--ai-timeout", str(settings["ai_timeout"])]
+    if settings["ai_samples_per_segment"] is not None:
+        arguments += ["--ai-samples-per-segment", str(settings["ai_samples_per_segment"])]
     if settings["ai_frames"] is not None:
         return [*arguments, "--ai-frames", str(settings["ai_frames"])]
     return [*arguments, "--ai-time-budget", str(settings["ai_time_budget"])]

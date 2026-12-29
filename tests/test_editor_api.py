@@ -585,6 +585,20 @@ class TestWithStandInJobs:
             assert "--ai-timeout" not in self.arguments(work, trip)
             client.put(f"/api/projects/{trip}/settings", {"ai_timeout": None})
 
+    def test_the_frames_per_video_moment_reach_the_job_only_when_set_and_with_ai(self, stand_in, world, trip):
+        _, work, _ = world
+        with stand_in("ok") as running:
+            client = running.client
+            for ai, frames, expected in ((True, None, False), (True, 3, True), (False, 3, False)):
+                client.put(f"/api/projects/{trip}/settings", {"ai": ai, "ai_samples_per_segment": frames})
+                assert client.post(f"/api/projects/{trip}/jobs", {"type": "plan"})[0] == 202
+                wait_for_job(client, trip)
+                arguments = self.arguments(work, trip)
+                assert ("--ai-samples-per-segment" in arguments) == expected
+                if expected:
+                    assert arguments[arguments.index("--ai-samples-per-segment") + 1] == "3"
+            client.put(f"/api/projects/{trip}/settings", {"ai": False, "ai_samples_per_segment": None})
+
     def test_the_analysis_job_has_the_options_of_the_plan_job_but_makes_no_plan(self, stand_in, world, trip):
         _, work, _ = world
         with stand_in("ok") as running:

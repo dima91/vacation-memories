@@ -5,6 +5,21 @@ All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- AI: the vision model can look at more than one frame of each video segment and merge the
+  answers into one judgement. Set `ai_samples_per_segment` in `[selection]` (default 1),
+  `--ai-samples-per-segment`, or "Fotogrammi per momento video" in a project's advanced
+  settings. Photos are unchanged, and `--ai-frames` still counts photos and segments.
+  More frames take longer; with a time budget, fewer candidates may be analyzed.
+
+### Upgrade notes
+
+- Update the image together with `docker/compose.toml`: an older image rejects the new key.
+- A run interrupted with an earlier version cannot be continued with `--resume`.
+
 ## [0.5.0] - 2026-12-28
 
 ### Added

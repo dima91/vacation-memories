@@ -112,8 +112,9 @@ class SelectionConfig:
     compressed_min_clips: int = 15  # with fewer useful clips the structure is compressed
     compressed_opening_max_seconds: float = 5.0
 
-    # AI budget: at most this many analyzed frames per clip needed by the edit.
+    # AI budget: at most this many analyzed candidates per clip needed by the edit.
     ai_frames_per_clip: float = 3.0
+    ai_samples_per_segment: int = 1  # frames of a clip segment sent to the vision model; a photo has one
 
     def to_dict(self) -> dict:
         data = {}
@@ -162,6 +163,8 @@ def validate(config: SelectionConfig) -> None:
         raise ValueError("selection.narrative_weight and selection.technical_weight must add up to 1")
     if config.max_same_moment_run < 1 or config.compressed_min_clips < 1:
         raise ValueError("selection.max_same_moment_run and selection.compressed_min_clips must be at least 1")
+    if config.ai_samples_per_segment < 1:
+        raise ValueError("selection.ai_samples_per_segment must be at least 1")
     pairs = [("photo_min_seconds", "photo_max_seconds"), ("video_min_seconds", "video_max_seconds"),
              ("video_max_seconds", "video_shot_max_seconds"),
              ("short_photo_min_seconds", "short_photo_max_seconds"),

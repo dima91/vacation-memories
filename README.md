@@ -170,7 +170,8 @@ docker compose run --rm --no-deps -T app --no-ai --duration 90s
 | `--structure` | `narrative` (default: opening, beginning, development, finale, closing) or `chronological` |
 | `--preview` | quick trial: short side 540 px, 24 fps, fast encoder; writes `<name>_preview.mp4` |
 | `--no-ai`, `--require-ai` | without the vision model; or stop (code 4) if it is not available |
-| `--model`, `--ai-frames`, `--ai-time-budget` | vision model, a fixed number of analyzed frames, or the seconds the AI may take (default 3000) |
+| `--model`, `--ai-frames`, `--ai-time-budget` | vision model, a fixed number of analyzed photos and clip segments, or the seconds the AI may take (default 3000) |
+| `--ai-samples-per-segment` | frames of each part of a clip the vision model sees (default 1), in place of `ai_samples_per_segment` of the configuration |
 | `--ai-timeout` | seconds the vision model may take for one frame (default 120), with one retry |
 | `--ollama-url`, `--allow-remote-ollama` | address of Ollama; one that is not on this machine is refused unless allowed |
 | `--assume-tz` | time zone of the files without a date in their metadata, e.g. `Europe/Rome` (`ASSUME_TZ` in `.env`) |
@@ -220,7 +221,7 @@ lists the options of each command.
 
 1. **Analysis.** Every photo, and every scene of a clip in parts of at most 10 s, gets a technical score (sharpness,
    exposure, contrast, black frames): below the threshold it is discarded, and of a group of near-duplicates only
-   the best is kept. With the AI, the vision model gives each analyzed frame a moment type (`scenery`, `social`,
+   the best is kept. With the AI, the vision model gives each analyzed photo or part a moment type (`scenery`, `social`,
    `action`, `detail`, `transition`, `other`) and a value from 1 to 5. The final score weighs the narrative side
    (AI value, uniqueness, variety, motion, spread over time) more than the technical one. Without the AI there are
    no moment types, and the narrative side uses only uniqueness, motion and spread over time.
@@ -323,6 +324,7 @@ technical_threshold = 0.3     # below it a shot is discarded as blurred, dark or
 narrative_weight = 0.7        # with technical_weight, adds up to 1
 technical_weight = 0.3
 video_shot_max_seconds = 12   # longest continuous shot; equal to video_max_seconds (8) turns the shots off
+ai_samples_per_segment = 3    # frames of each part of a clip shown to the vision model (default 1)
 
 [selection.sections.opening]
 share = 0.08                  # the shares of the five sections add up to 1
@@ -331,6 +333,16 @@ share = 0.47
 ```
 
 The names and default values are in `vacation_memories/planning/selection_config.py`.
+
+With `ai_samples_per_segment` above 1 the vision model sees several frames of each part of a clip, evenly spaced
+(with 3: at a quarter, half and three quarters), so a part whose content changes is judged better. A photo is always
+one frame. The answers become one: the mean of the values, the most frequent category and moment type, the
+description of the middle frame, and people if any frame has them; the middle frame decides a tie. Each frame is a
+request to the model: with `--ai-frames` the AI takes about that many times longer on the clips; with a time budget
+it reaches fewer photos and clips, about a third with 3. The answers already cached are kept. The editor sets it
+for one project with "Fotogrammi per momento video" in the advanced settings, and one run of the CLI with
+`--ai-samples-per-segment`; left unset, the `[selection]` table of `docker/compose.toml` decides. `--resume` needs
+the same value as the interrupted run.
 
 ## Editor
 
@@ -994,8 +1006,8 @@ still an error.
 - `docker compose exec ollama ollama ps` still says `100% GPU`.
 
 The application tolerates this. A request is retried once, a frame without an answer keeps only its
-non-semantic scores, and after 3 frames in a row without an answer the AI analysis stops, leaving the
-remaining frames without a semantic score. The next run starts from the frames that failed least. It is a problem of
+non-semantic scores, and after 3 photos or clip parts in a row without an answer the AI analysis stops, leaving the
+remaining ones without a semantic score. The next run starts from the frames that failed least. It is a problem of
 the GPU driver stack, not of the application, but it can make the AI phase slow or incomplete.
 
 #### What to do

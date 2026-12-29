@@ -56,7 +56,9 @@ def _common_options() -> argparse.ArgumentParser:
     parser.add_argument("--hwaccel", default=unset, help="auto, none or an accelerator name")
     parser.add_argument("--ollama-url", default=unset, help="Ollama server URL")
     parser.add_argument("--model", default=unset, help="vision model served by Ollama")
-    parser.add_argument("--ai-frames", default=unset, help="analyze exactly this many frames with the vision model")
+    parser.add_argument("--ai-frames", default=unset, help="analyze exactly this many photos and clip segments with the vision model")
+    parser.add_argument("--ai-samples-per-segment", default=unset,
+                        help="frames of each part of a clip the vision model sees (default 1)")
     parser.add_argument("--ai-time-budget", default=unset, help="seconds the AI analysis may take (not with --ai-frames)")
     parser.add_argument("--ai-timeout", default=unset, help="seconds the vision model may take for one frame (default 120)")
     parser.add_argument("--allow-remote-ollama", action="store_const", const=True, default=unset)

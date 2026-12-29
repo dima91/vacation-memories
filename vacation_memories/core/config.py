@@ -9,7 +9,7 @@ import ipaddress
 import re
 import tomllib
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
@@ -78,6 +78,7 @@ class Settings:
     ai_timeout: float
     ai_max_concurrency: int
     ai_unload_model: bool
+    ai_samples_per_segment: int | None  # given: it replaces the one of `selection`
     transition_duration: float
     transition_max_fraction: float
     transition_min_duration: float
@@ -253,6 +254,7 @@ _PARSERS: dict[str, Callable[[object], object]] = {
     "no_audio_analysis": _boolean,
     "model": _text,
     "ai_frames": _positive_integer,
+    "ai_samples_per_segment": _positive_integer,
     "ai_time_budget": _positive_float,
     "ai_resolution": _ai_resolution,
     "ai_timeout": _positive_float,
@@ -287,6 +289,7 @@ _DEFAULTS: dict[str, object] = {
     "no_audio_analysis": False,
     "model": DEFAULT_MODEL,
     "ai_frames": None,
+    "ai_samples_per_segment": None,
     "ai_time_budget": None,
     "ai_resolution": DEFAULT_AI_RESOLUTION,
     "ai_timeout": DEFAULT_TIMEOUT_SECONDS,
@@ -396,6 +399,8 @@ def resolve_settings(cli: Mapping[str, object], env: Mapping[str, str]) -> Setti
         selection = selection_from_mapping(file_values.get(SELECTION_TABLE, {}))
     except ValueError as error:
         raise ConfigError(f"invalid configuration file {file_name}: {error}") from None
+    if values["ai_samples_per_segment"] is not None:
+        selection = replace(selection, ai_samples_per_segment=values["ai_samples_per_segment"])
 
     workdir = values["workdir"]
     log_file = values["log_file"]
