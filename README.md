@@ -167,7 +167,7 @@ docker compose run --rm --no-deps -T app --no-ai --duration 90s
 | `--aspect` | `16:9` (default), `9:16`, `1:1`, `4:3`. With `WxH` the ratio comes from the dimensions |
 | `--music` | background music, a file under the music folder (`/music/track.mp3`, or `track.mp3`); shorter tracks loop with a crossfade, longer ones fade out at the end. A plan with its own `music` tracks ignores it |
 | `--output` | the video file (`.mp4`); never inside the media folder |
-| `--structure` | `narrative` (default: opening, beginning, development, finale, closing) or `chronological` |
+| `--structure` | `narrative` (default: opening, beginning, development, finale, closing), `chronological` or `chronological-bookends` (opening, one chronological body, closing) |
 | `--preview` | quick trial: short side 540 px, 24 fps, fast encoder; writes `<name>_preview.mp4` |
 | `--no-ai`, `--require-ai` | without the vision model; or stop (code 4) if it is not available |
 | `--model`, `--ai-frames`, `--ai-time-budget` | vision model, a fixed number of analyzed photos and clip segments, or the seconds the AI may take (default 3000) |
@@ -244,7 +244,9 @@ lists the options of each command.
    Time therefore goes back at the start of the Beginning, because the Opening is a teaser of the whole vacation,
    and sometimes at the Closing. Targets under 60 s, or fewer than 15 usable clips, use a compressed structure: an
    Opening of at most 5 s, one chronological body and a Closing of one clip. `--structure chronological` drops the
-   sections: one selection in time order.
+   sections: one selection in time order. `--structure chronological-bookends` ("Cronologica con intro e chiusura"
+   in the editor) keeps the Opening and the Closing, with one chronological body instead of the three stretches
+   (85% of the duration), so nothing reserves time for each stretch of the vacation.
 4. **Variety.** At most 3 clips of the same moment type in a row; no file over 20% of the duration (at least 10 s);
    `transition` clips only between two days and at most 10% of the time. A section that runs out of material gives
    its time to the others, never by repeating clips.
