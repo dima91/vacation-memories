@@ -9,6 +9,7 @@ from vacation_memories.ai.vision_schema import (
     RESPONSE_SCHEMA,
     VisionResponseError,
     VisionResult,
+    aggregate,
     prompt_fingerprint,
 )
 
@@ -105,6 +106,56 @@ def test_the_description_has_a_length_limit_so_the_model_cannot_ramble_until_the
 def test_the_specified_enums():
     assert CATEGORIES == ("nature", "sea", "city", "monument", "food", "animals", "indoor", "other")
     assert MOMENT_TYPES == ("scenery", "social", "action", "detail", "transition", "other")
+
+
+def frame(value=None, category=None, moment=None, description=None, people=None) -> VisionResult:
+    return VisionResult(description, category, moment, value, people)
+
+
+class TestAggregate:
+    """The answers for the frames of one segment, by position; `None` is a frame without an answer."""
+
+    def test_a_single_answer_is_the_result(self):
+        only = frame(4, "sea", "social", "a beach", True)
+        assert aggregate([only]) == only
+
+    def test_no_answer_at_all_gives_no_result(self):
+        assert aggregate([None, None, None]) is None
+
+    @pytest.mark.parametrize(("values", "expected"), [
+        ([2, 5, 3], 3), ([2, 3], 3), ([3, 4], 4), ([None, 4, 5], 5), ([None, None], None),
+    ])
+    def test_the_narrative_value_is_the_mean_of_the_valid_ones_rounded_half_up(self, values, expected):
+        assert aggregate([frame(value) for value in values]).narrative_value == expected
+
+    def test_the_most_frequent_category_and_moment_type_win_over_the_central_frame(self):
+        result = aggregate([frame(category="sea", moment="action"), frame(category="city", moment="detail"),
+                            frame(category="sea", moment="action")])
+        assert (result.category, result.moment_type) == ("sea", "action")
+
+    def test_a_tie_goes_to_the_central_frame(self):
+        result = aggregate([frame(category="sea", moment="action", description="first"),
+                            frame(category="city", moment="detail", description="middle"),
+                            frame(category="food", moment="social", description="last")])
+        assert (result.category, result.moment_type, result.description) == ("city", "detail", "middle")
+
+    def test_with_an_even_number_of_frames_the_earlier_of_the_two_central_ones_decides(self):
+        result = aggregate([frame(category="sea", description="first"), frame(category="city", description="second")])
+        assert (result.category, result.description) == ("sea", "first")
+
+    def test_without_the_central_frame_the_nearest_one_decides(self):
+        result = aggregate([frame(category="sea", description="far"), frame(category="city", description="near"),
+                            None, None, frame(category="food", description="other")])
+        assert (result.category, result.description) == ("city", "near")
+
+    def test_a_missing_description_is_taken_from_the_nearest_frame_that_has_one(self):
+        assert aggregate([frame(description="first"), frame(), frame(description="last")]).description == "first"
+
+    @pytest.mark.parametrize(("people", "expected"), [
+        ([False, True, False], True), ([False, None, False], False), ([None, None], None),
+    ])
+    def test_there_are_people_if_any_frame_has_them(self, people, expected):
+        assert aggregate([frame(people=value) for value in people]).people is expected
 
 
 class TestPrompt:

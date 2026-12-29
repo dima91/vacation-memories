@@ -7,6 +7,8 @@ model judges the content only; technical quality is measured elsewhere and the t
 
 import hashlib
 import json
+from collections import Counter
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass
 
 CATEGORIES = ("nature", "sea", "city", "monument", "food", "animals", "indoor", "other")
@@ -79,6 +81,34 @@ class VisionResult:
 
     def to_dict(self) -> dict:
         return asdict(self)
+
+
+def aggregate(answers: Sequence[VisionResult | None]) -> VisionResult | None:
+    """One result for a segment from the answers for its frames, by position (`None`: no answer).
+
+    The frame nearest the middle decides what a majority cannot; of two equally near, the earlier.
+    """
+    last = len(answers) - 1
+    nearest = sorted((i for i, answer in enumerate(answers) if answer is not None), key=lambda i: abs(2 * i - last))
+    if not nearest:
+        return None
+    answered = [answers[i] for i in nearest]
+
+    def known(name: str) -> list:
+        return [value for answer in answered if (value := getattr(answer, name)) is not None]
+
+    def most_frequent(name: str) -> str | None:
+        values = known(name)  # nearest first, and `most_common` keeps that order among equal counts
+        return Counter(values).most_common(1)[0][0] if values else None
+
+    values, people = known("narrative_value"), known("people")
+    return VisionResult(
+        description=next(iter(known("description")), None),
+        category=most_frequent("category"),
+        moment_type=most_frequent("moment_type"),
+        narrative_value=(2 * sum(values) + len(values)) // (2 * len(values)) if values else None,  # half up
+        people=any(people) if people else None,
+    )
 
 
 def prompt_fingerprint(prompt: str = PROMPT, schema: dict = RESPONSE_SCHEMA) -> str:

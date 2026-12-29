@@ -16,7 +16,7 @@ from vacation_memories.analysis.media_probe import probe
 from vacation_memories.core import exit_codes
 from vacation_memories.core.process import Interrupted, ToolRunner
 from vacation_memories.evaluate.synthetic_media import populate_vacation
-from vacation_memories.rendering.renderer import REPORT_NAME, RenderResult
+from vacation_memories.rendering.renderer import REPORT_NAME, Progress, RenderResult
 
 pytestmark = pytest.mark.usefixtures("isolate_process_state")
 SMALL_FRAME = ["--resolution", "568x320"]  # the smallest 16:9-like frame: quick to render
@@ -430,6 +430,43 @@ class TestResume:
 
 
 class TestAi:
+    def test_more_frames_per_segment_ask_only_for_the_new_ones(self, tmp_path, fake_ollama, monkeypatch):
+        media, work, config = tmp_path / "media", tmp_path / "work", tmp_path / "three.toml"
+        media.mkdir()
+        populate_vacation(media, photos=2, videos=1, days=1, first_scene=600)
+        config.write_text("[selection]\nai_samples_per_segment = 3\n")
+        closed = f"http://127.0.0.1:{_free_port()}"
+
+        def plan(*args) -> dict:
+            assert run(media, work, "--dry-run", "--duration", "20", *args) == exit_codes.OK
+            return json.loads((work / "edit_plan.json").read_text())["runtime"]["ai"]["coverage"]
+
+        plan("--ollama-url", fake_ollama.url)
+        one_per_candidate = len(fake_ollama.chat_requests)
+        catalog = json.loads((work / "candidates.json").read_text())
+        clips = sum(c["type"] == "video" and c["status"] == "eligible" for c in catalog["candidates"])
+        assert clips > 0
+
+        offline = plan("--ollama-url", closed, "--config", str(config))
+        assert offline["mode"] == "unavailable"
+        assert (offline["analyzed"], offline["frames_analyzed"]) == (one_per_candidate, one_per_candidate)
+
+        phases = []
+        announce = Progress.phase
+        monkeypatch.setattr(Progress, "phase", lambda self, name, total: (phases.append((name, total)),
+                                                                        announce(self, name, total))[1])
+        coverage = plan("--ollama-url", fake_ollama.url, "--config", str(config))
+        frames = one_per_candidate + 2 * clips
+        assert len(fake_ollama.chat_requests) == frames
+        assert (coverage["analyzed"], coverage["frames_analyzed"]) == (one_per_candidate, frames)
+        assert ("AI analysis", frames) in phases
+
+        coverage = plan("--ollama-url", closed, "--config", str(config), "--require-ai")
+        assert (coverage["mode"], coverage["frames_analyzed"]) == ("cache", frames)
+        coverage = plan("--ollama-url", closed, "--require-ai")
+        assert (coverage["mode"], coverage["frames_analyzed"]) == ("cache", one_per_candidate)
+        assert len(fake_ollama.chat_requests) == frames
+
     def test_the_vision_model_is_used_and_its_answers_reach_the_plan(self, few, tmp_path, fake_ollama):
         work = tmp_path / "work"
         code = run(few, work, "--dry-run", "--duration", "20", "--ollama-url", fake_ollama.url)

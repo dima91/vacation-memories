@@ -45,6 +45,11 @@ detail = 0.2
     assert selection.moment_shares["detail"] == 0.2 and selection.moment_shares["scenery"] == 0.25
 
 
+def test_one_frame_per_segment_unless_the_file_asks_for_more(tmp_path):
+    assert SelectionConfig().ai_samples_per_segment == 1
+    assert settings_from(tmp_path, "[selection]\nai_samples_per_segment = 3\n").selection.ai_samples_per_segment == 3
+
+
 def test_without_the_table_the_defaults_apply(tmp_path):
     assert settings_from(tmp_path, "nice = 1\n").selection == SelectionConfig()
 
@@ -67,6 +72,8 @@ def test_without_the_table_the_defaults_apply(tmp_path):
         "[selection.sections.opening]\nweight = 0.1\n",
         "[selection.moment_shares]\nportrait = 0.1\n",
         "selection = 3\n",
+        "[selection]\nai_samples_per_segment = 0\n",
+        "[selection]\nai_samples_per_segment = 1.5\n",
     ],
 )
 def test_invalid_values_are_configuration_errors(tmp_path, text):

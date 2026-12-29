@@ -2,14 +2,17 @@
 
 The caller passes the candidates that passed the technical filters and the duplicate grouping. They
 are taken in priority order (best technical score first), so partial coverage is still useful: the
-frames that are not analyzed, or whose analysis fails, simply keep their non-semantic scores.
+candidates that are not analyzed, or whose analysis fails, simply keep their non-semantic scores.
+
+A clip segment can be shown to the model in several frames (`samples`), one request each; the
+answers are merged into one result per candidate, and the frames without an answer are left out.
 
 How many frames are analyzed is decided at runtime. A short warm-up measures the seconds per frame
 of the machine in use; with a time budget the number of frames follows from it, and the clock still
 stops the phase when the budget is spent (the model may slow down after the warm-up). A fixed number
-of frames (`frames`) gives the same selection on any machine. Frames already in the cache cost
-nothing and do not use the budget. Answers are cached per (file, timestamp, model, prompt,
-resolution); failures are not.
+of candidates (`frames`, from `--ai-frames`) gives the same selection on any machine. Frames already
+in the cache cost nothing and do not use the budget. Answers are cached per (file, timestamp, model,
+prompt, resolution); failures are not.
 """
 
 import base64
@@ -32,6 +35,7 @@ from vacation_memories.ai.vision_schema import (
     RESPONSE_SCHEMA,
     VisionResponseError,
     VisionResult,
+    aggregate,
     prompt_fingerprint,
 )
 from vacation_memories.analysis.cache_manager import CacheManager
@@ -44,7 +48,7 @@ logger = logging.getLogger(__name__)
 
 WARMUP_FRAMES = 3
 ATTEMPTS = 2  # the first request plus at most one retry
-MAX_CONSECUTIVE_FAILURES = 3  # frames in a row without an answer: the model is considered unavailable
+MAX_CONSECUTIVE_FAILURES = 3  # candidates in a row without an answer: the model is considered unavailable
 NUM_PREDICT = 200  # the answer is a small JSON object
 JPEG_QUALITY = 85
 PROGRESS_LOG_SECONDS = 10.0
@@ -143,18 +147,21 @@ AI_MODEL_FAILED = "model_failed"  # the model gave no usable answer for another 
 AI_SKIPPED_BUDGET = "skipped_budget"  # the time budget was spent before its turn
 AI_SKIPPED_FAILURES = "skipped_after_failures"  # the phase stopped after repeated failures
 AI_UNAVAILABLE = "unavailable"  # Ollama or the model was not there, so the frame was not sent
-AI_NOT_OFFERED = "not_offered"  # past the cap of frames of the phase: it never reached the model
+AI_NOT_OFFERED = "not_offered"  # past the cap of candidates of the phase: it never reached the model
 
 
 @dataclass
 class AiCoverage:
-    """What the AI phase covered; recorded in the plan (`runtime.ai_coverage`)."""
+    """What the AI phase covered; recorded in the plan (`runtime.ai_coverage`).
+
+    The counts are of candidates, except `frames_analyzed`.
+    """
 
     model: str
     mode: str  # "frames" (fixed number) or "time_budget"
-    limit: float  # the number of frames, or the budget in seconds
+    limit: float  # the number of candidates, or the budget in seconds
     candidates: int  # offered to the phase
-    selected: int = 0  # inside the limit of frames (all of them with a time budget)
+    selected: int = 0  # inside the limit of candidates (all of them with a time budget)
     analyzed: int = 0  # with an answer, from the model or the cache
     from_cache: int = 0
     failed: int = 0
@@ -163,6 +170,7 @@ class AiCoverage:
     aborted: bool = False
     seconds_per_frame: float | None = None
     placement: str = "unknown"  # where the model runs once it is loaded: gpu, cpu, mixed
+    frames_analyzed: int = 0  # frames with an answer, from the model or the cache
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -172,7 +180,7 @@ class AiCoverage:
 class AiOutcome:
     results: dict[str, VisionResult]  # candidate id -> answer; frames without one are absent
     coverage: AiCoverage
-    # candidate id -> what became of its frame, one of `AI_*` below; a frame that was stopped with the job is absent
+    # candidate id -> what became of it, one of `AI_*` above; a candidate only stopped with the job is absent
     outcomes: dict[str, str] = field(default_factory=dict)
 
 
@@ -180,7 +188,8 @@ class AiOutcome:
 class _Target:
     candidate_id: str
     media: MediaFile
-    timestamp: float | None  # middle of the segment for a clip, None for a photo
+    position: int  # among the frames of the candidate
+    timestamp: float | None  # seconds into the clip, None for a photo
 
 
 @dataclass(frozen=True)
@@ -192,6 +201,16 @@ class _Done:
     skipped: bool = False
     stopped: bool = False  # the job is stopping
     over_budget: bool = False  # the time budget was spent before it could be sent
+
+
+@dataclass
+class _Segment:
+    """What is known of the frames of one candidate."""
+
+    answers: list[VisionResult | None]
+    cached: int = 0  # answers from the cache
+    failure: str | None = None  # of the first frame that failed
+    skip: str | None = None  # of the first frame that was never sent
 
 
 def prioritize(candidates: list[Candidate]) -> list[Candidate]:
@@ -212,8 +231,9 @@ def analyze_candidates(
     progress: Callable[[int, int], None] | None = None,
     clock: Callable[[], float] = time.monotonic,
     stop: Callable[[], bool] | None = None,
+    samples: int = 1,
 ) -> AiOutcome:
-    """Analyze the candidates in priority order within `frames` or `time_budget` seconds.
+    """Analyze the candidates in priority order: the first `frames` of them, or as `time_budget` seconds allow.
 
     `media_by_path` maps each candidate's relative path to its file. `probe_placement` is called
     once after the warm-up, when the model is loaded, and returns where it runs. When `stop`
@@ -232,61 +252,77 @@ def analyze_candidates(
     ordered = prioritize(candidates)
     selected = ordered[:frames] if frames is not None else ordered
     coverage.selected = len(selected)
-    run = _Run(analyzer, coverage, len(selected), progress, clock)
+    timestamps = {candidate.id: sample_timestamps(candidate, samples) for candidate in selected}
+    total = sum(map(len, timestamps.values()))
+    segments = {candidate_id: _Segment([None] * len(points)) for candidate_id, points in timestamps.items()}
+    run = _Run(analyzer, coverage, segments, total, progress, clock)
 
     to_compute: list[_Target] = []
+    from_cache = 0
     for candidate in selected:
         media = media_by_path.get(candidate.rel_path)
         if media is None:
             logger.warning("no file for the candidate %s, skipping it", candidate.id)
-            run.count_failure(candidate.id, AI_FRAME_FAILED)
+            for _ in timestamps[candidate.id]:
+                run.count_failure(candidate.id, AI_FRAME_FAILED)
             continue
-        target = _Target(candidate.id, media, _timestamp_of(candidate))
-        cached = analyzer.lookup(media, target.timestamp)
-        if cached is None:
-            to_compute.append(target)
-        else:
-            run.accept(target, cached, from_cache=True)
+        for position, timestamp in enumerate(timestamps[candidate.id]):
+            target = _Target(candidate.id, media, position, timestamp)
+            if (cached := analyzer.lookup(media, timestamp)) is None:
+                to_compute.append(target)
+            else:
+                from_cache += 1
+                run.accept(target, cached, from_cache=True)
 
-    # The frames that failed least go first, or the same ones could stop the phase at every run and the others never
-    # get their turn. The sort is stable: equal counts keep the priority order.
-    to_compute.sort(key=lambda target: analyzer.failures(target.media, target.timestamp))
+    # The candidates that failed least go first, or the same ones could stop the phase at every run and the others
+    # never get their turn. The sort is stable: equal counts keep the priority order and the frames stay together.
+    failures: dict[str, int] = {}
+    for target in to_compute:
+        count = analyzer.failures(target.media, target.timestamp)
+        failures[target.candidate_id] = max(count, failures.get(target.candidate_id, 0))
+    to_compute.sort(key=lambda target: failures[target.candidate_id])
     if to_compute:
-        logger.info("AI analysis: %d frame(s) to analyze, %d already in the cache", len(to_compute), coverage.from_cache)
+        logger.info("AI analysis: %d frame(s) to analyze, %d already in the cache", len(to_compute), from_cache)
         _compute(run, to_compute, warmup_frames, max_concurrency, probe_placement, stop or (lambda: False))
+    run.finish()
     logger.info("AI analysis done: %s", coverage.to_dict())
     return AiOutcome(run.results, coverage, run.outcomes)
 
 
-def _timestamp_of(candidate: Candidate) -> float | None:
-    return None if candidate.start is None else (candidate.start + candidate.end) / 2
+def sample_timestamps(candidate: Candidate, samples: int) -> list[float | None]:
+    """Where the frames of a candidate are taken: `samples` points evenly spaced inside a segment; a photo has one."""
+    if candidate.start is None:
+        return [None]
+    # Written so that the middle point is exactly `(start + end) / 2`, the key of the answers already cached.
+    return [(candidate.start * (samples + 1 - i) + candidate.end * i) / (samples + 1) for i in range(1, samples + 1)]
 
 
 class _Run:
-    """Counters and results of one AI phase."""
+    """Frames as they come back, and the counters and results of one AI phase."""
 
-    def __init__(self, analyzer, coverage, total, progress, clock):
+    def __init__(self, analyzer, coverage, segments, total, progress, clock):
         self.analyzer = analyzer
         self.coverage = coverage
+        self.segments: dict[str, _Segment] = segments
         self.total = total
         self.progress = progress
         self.clock = clock
         self.results: dict[str, VisionResult] = {}
         self.outcomes: dict[str, str] = {}
         self.done = 0
-        self.consecutive_failures = 0
+        self.over_budget = 0  # frames
+        self.failing: set[str] = set()  # candidates with a failed frame since the last answer
         self.last_log = clock()
 
     def accept(self, target: _Target, result: VisionResult, *, from_cache: bool = False) -> None:
-        self.results[target.candidate_id] = result
-        self.outcomes[target.candidate_id] = AI_CACHED if from_cache else AI_ANALYZED
-        self.coverage.analyzed += 1
-        self.coverage.from_cache += from_cache
+        segment = self.segments[target.candidate_id]
+        segment.answers[target.position] = result
+        segment.cached += from_cache
         self._advance(1)
 
     def count_failure(self, candidate_id: str, outcome: str) -> None:
-        self.outcomes[candidate_id] = outcome
-        self.coverage.failed += 1
+        segment = self.segments[candidate_id]
+        segment.failure = segment.failure or outcome
         self._advance(1)
 
     def record(self, done: _Done) -> None:
@@ -299,29 +335,49 @@ class _Run:
             self.skip([done.target], after_failures=True)
         elif done.result is not None:
             self.analyzer.store(done.target.media, done.target.timestamp, done.result)
-            self.consecutive_failures = 0
+            self.failing.clear()
             self.accept(done.target, done.result)
         else:
             if done.failure != AI_FRAME_FAILED:
-                self.consecutive_failures += 1
-                if self.consecutive_failures >= MAX_CONSECUTIVE_FAILURES and not self.coverage.aborted:
+                self.failing.add(done.target.candidate_id)
+                if len(self.failing) >= MAX_CONSECUTIVE_FAILURES and not self.coverage.aborted:
                     self.coverage.aborted = True
                     logger.warning(
-                        "the model gave no answer for %d frames in a row: stopping the AI analysis, "
-                        "the remaining frames keep only their non-semantic scores",
-                        self.consecutive_failures,
+                        "the model gave no answer for %d candidates in a row: stopping the AI analysis, "
+                        "the remaining ones keep only their non-semantic scores",
+                        len(self.failing),
                     )
             self.analyzer.store_failure(done.target.media, done.target.timestamp)
             self.count_failure(done.target.candidate_id, done.failure)
 
     def skip(self, targets: list[_Target], *, after_failures: bool) -> None:
-        if after_failures:
-            self.coverage.skipped_after_failures += len(targets)
-        else:
-            self.coverage.skipped_by_budget += len(targets)
+        if not after_failures:
+            self.over_budget += len(targets)
         for target in targets:
-            self.outcomes[target.candidate_id] = AI_SKIPPED_FAILURES if after_failures else AI_SKIPPED_BUDGET
+            segment = self.segments[target.candidate_id]
+            segment.skip = segment.skip or (AI_SKIPPED_FAILURES if after_failures else AI_SKIPPED_BUDGET)
         self._advance(len(targets))
+
+    def finish(self) -> None:
+        """One result and one outcome per candidate, from whatever frames were answered."""
+        for candidate_id, segment in self.segments.items():
+            answered = sum(answer is not None for answer in segment.answers)
+            if answered:
+                cached = segment.cached == answered
+                self.results[candidate_id] = aggregate(segment.answers)
+                self.outcomes[candidate_id] = AI_CACHED if cached else AI_ANALYZED
+                self.coverage.analyzed += 1
+                self.coverage.from_cache += cached
+                self.coverage.frames_analyzed += answered
+            elif segment.failure:
+                self.outcomes[candidate_id] = segment.failure
+                self.coverage.failed += 1
+            elif segment.skip:
+                self.outcomes[candidate_id] = segment.skip
+                if segment.skip == AI_SKIPPED_BUDGET:
+                    self.coverage.skipped_by_budget += 1
+                else:
+                    self.coverage.skipped_after_failures += 1
 
     def _advance(self, count: int) -> None:
         self.done += count
@@ -400,16 +456,16 @@ def _compute(
             remaining = remaining[:affordable]
         deadline = started + coverage.limit
 
-    skipped_before = coverage.skipped_by_budget
+    skipped_before = run.over_budget
     with ThreadPoolExecutor(max_workers=max_concurrency) as pool:
         for future in [pool.submit(work, target) for target in remaining]:
             run.record(future.result())
             if coverage.aborted:
                 stop.set()
-    if late := coverage.skipped_by_budget - skipped_before:
+    if late := run.over_budget - skipped_before:
         logger.warning(
-            "AI analysis: the time budget of %g s is spent, slower than the warm-up foresaw: %d frame(s) keep only "
-            "their non-semantic scores", coverage.limit, late,
+            "AI analysis: the time budget of %g s is spent, slower than the warm-up foresaw: %d frame(s) are not "
+            "analyzed", coverage.limit, late,
         )
 
 
