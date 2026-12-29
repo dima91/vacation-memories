@@ -27,6 +27,7 @@ Basic version of the narrative structure of section 6:
    video is shorter and the report says why.
 
 `--structure chronological` drops the sections: one chronological selection over the whole vacation.
+`--structure chronological-bookends` keeps the Opening and the Closing around a single chronological body.
 `plan_random` is the random baseline of the evaluation: the same sections and durations, filled by chance.
 
 The plan is written as schema 5 (`UI-SPEC.md`, section 8): ids, `origin: planner`, hard cuts between the
@@ -71,6 +72,7 @@ from vacation_memories.planning.transitions import TransitionRules, layout_timel
 
 NARRATIVE = "narrative"
 CHRONOLOGICAL = "chronological"
+BOOKENDS = "chronological-bookends"
 COMPRESSED = "compressed"
 BODY = "body"  # Beginning, Development and Finale together, in the compressed structure
 SERENE_MOMENTS = ("scenery", "social")
@@ -350,11 +352,17 @@ class _Planner:
             if 0 < budgets[name] < config.min_section_seconds:
                 budgets[neighbor] += budgets[name]
                 budgets[name] = 0.0
-        return [
+        sections = [
             Section(name, shares[name].share, budgets[name], (shares[name].min * target, shares[name].max * target))
             for name in SECTIONS
             if budgets[name] > 0
         ]
+        if self.structure == BOOKENDS:
+            middle = [section for section in sections if section.name not in ("opening", "closing")]
+            body = Section(BODY, sum(s.share for s in middle), sum(s.budget for s in middle), None)
+            opening = [section for section in sections if section.name == "opening"]
+            return [*opening, body, sections[-1]]  # the Closing is never omitted
+        return sections
 
     def _assign_bands(self) -> None:
         """The candidates left after Opening and Closing, split into chronological bands of useful material."""
@@ -894,7 +902,7 @@ class _Planner:
                     f"{section.name}: not enough variety of moment_type, more than "
                     f"{self.config.max_same_moment_run} clips of the same type in a row were allowed"
                 )
-        structure = CHRONOLOGICAL if self.structure == CHRONOLOGICAL else (COMPRESSED if self.compressed else NARRATIVE)
+        structure = COMPRESSED if self.compressed else self.structure
         return {
             "structure": structure,
             "requested_duration": self.target,
