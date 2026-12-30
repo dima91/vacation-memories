@@ -55,12 +55,14 @@ class Assembler:
         fps: Fraction,
         ffmpeg_version: str | None,
         threads: int | None,
+        preview: bool = False,
     ):
         self.runner = runner
         self.config = config
         self.fps = fps
         self.ffmpeg_version = ffmpeg_version
         self.threads = threads
+        self.aac_coder = config.preview_aac_coder if preview else None
 
     def render_block(self, inputs: list[Path], items: list[BlockItem], target: Path, preview: bool) -> None:
         """Join some segments into an intermediate file, encoded like the segments."""
@@ -115,8 +117,9 @@ class Assembler:
         self.runner.ffmpeg(arguments)
 
     def _audio_codec_args(self) -> list[str]:
+        coder = ["-aac_coder", self.aac_coder] if self.aac_coder else []
         rate = str(self.config.audio_sample_rate)
-        return ["-c:a", "aac", "-b:a", self.config.audio_bitrate, "-ar", rate, "-ac", "2"]
+        return ["-c:a", "aac", *coder, "-b:a", self.config.audio_bitrate, "-ar", rate, "-ac", "2"]
 
     def _run(
         self, inputs, items, target: Path, encoder: Encoder, total: int, *, music, fades: MusicFades | None,

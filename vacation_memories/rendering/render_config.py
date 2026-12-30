@@ -48,6 +48,7 @@ class RenderConfig:
     preview_fps: float = 24.0
     preview_preset: str = "ultrafast"
     preview_crf: int = 28
+    preview_aac_coder: str = "fast"  # FFmpeg's default takes two to three times as long
 
     # Photos with a slight Ken Burns effect
     photo_zoom: float = 0.06  # total zoom over the clip (6%)

@@ -281,7 +281,7 @@ def _render(plan, input_dir, workdir, output, options, ffmpeg, controller, statu
 
         assembler = Assembler(
             runner=runner, config=config, fps=fps, ffmpeg_version=ffmpeg.ffmpeg_version,
-            threads=(threads or 0) * max(1, options.jobs) or None,
+            threads=(threads or 0) * max(1, options.jobs) or None, preview=options.preview,
         )
         paths = [result.path for _, result in usable]
         items = [BlockItem(p.frames, fade) for p, fade in zip(layout.placements, effects.fades)]

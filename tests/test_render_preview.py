@@ -164,3 +164,24 @@ def test_pieces_that_are_not_whole_milliseconds_long_stay_on_the_frame_grid(medi
     times = sorted(pts for pts, _ in video_packet_times(result.output, RUNNER, seconds=None))
     assert len(times) == 208
     assert [round((b - a) * 24, 3) for a, b in zip(times, times[1:])] == [1.0] * 207
+
+
+@pytest.mark.parametrize("path", ["joined", "encoded whole", "export"])
+def test_only_the_preview_uses_the_fast_aac_coder(media, tmp_path, monkeypatch, path):
+    finals = []
+    original = ToolRunner.run
+
+    def run(self, command, **kwargs):
+        if command[0] == "ffmpeg" and "aac" in command:
+            finals.append(command)
+        return original(self, command, **kwargs)
+
+    monkeypatch.setattr(ToolRunner, "run", run)
+    if path == "encoded whole":
+        monkeypatch.setattr(Assembler, "join", fail)
+    result = render_plan(make_plan([clip("red4.mp4")]), input_dir=media, workdir=tmp_path, output=tmp_path / "o.mp4",
+                         options=RenderOptions(config=NO_FADES, preview=path != "export"))
+    assert result.ok
+    (final,) = finals
+    coder = final[final.index("-aac_coder") + 1] if "-aac_coder" in final else None
+    assert coder == (None if path == "export" else "fast")
