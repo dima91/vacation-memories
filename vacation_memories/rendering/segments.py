@@ -13,7 +13,7 @@ import json
 import logging
 import os
 import tempfile
-from dataclasses import dataclass, field
+from dataclasses import astuple, dataclass, field
 from fractions import Fraction
 from pathlib import Path
 
@@ -26,11 +26,14 @@ from vacation_memories.core.process import Interrupted, ToolError, ToolRunner
 from vacation_memories.planning.edit_plan import PHOTO, PlanElement
 from vacation_memories.planning.transitions import seconds_to_frames
 from vacation_memories.planning.video_format import even
+from vacation_memories.rendering.assembly import Assembler
 from vacation_memories.rendering.encoders import fps_mode_args, software_encoder, thread_args
 from vacation_memories.rendering.render_checks import check_segment, failed
 from vacation_memories.rendering.render_config import RenderConfig
 from vacation_memories.rendering.render_filters import (
     HDR_TO_SDR,
+    BlockItem,
+    ClipFade,
     Geometry,
     fps_text,
     photo_segment_graph,
@@ -60,6 +63,11 @@ class SegmentResult:
     @property
     def usable(self) -> bool:
         return self.status != SKIPPED
+
+
+def zooms_in(source: str) -> bool:
+    """The zoom direction of a photo: from its path, so a photo that moves in the plan keeps its segment."""
+    return hashlib.sha256(os.fsencode(source)).digest()[0] % 2 == 0
 
 
 class SegmentBuilder:
@@ -106,7 +114,7 @@ class SegmentBuilder:
             stat = source.stat()
         except OSError as error:
             return self._skip(result, f"source not readable: {error.strerror or error}")
-        path = self.segments_dir / f"{self._key(index, element, stat, frames)}.mp4"
+        path = self.segments_dir / f"{self._key(element, stat, frames)}.mp4"
 
         if path.exists() and not failed(self._check(path, frames)):
             result.status, result.path = REUSED, path
@@ -117,7 +125,7 @@ class SegmentBuilder:
         for attempt, conservative in enumerate((False, True)):
             candidate = self.segments_dir / f".{path.stem}.{os.getpid()}.{index}.tmp.mp4"
             try:
-                self._render(index, element, source, candidate, frames, conservative, result)
+                self._render(element, source, candidate, frames, conservative, result)
                 bad = failed(self._check(candidate, frames))
                 if not bad:
                     os.replace(candidate, path)
@@ -136,6 +144,28 @@ class SegmentBuilder:
                 element.source, problem, "" if attempt else ": regenerating with conservative parameters",
             )
         return self._skip(result, problem)
+
+    def faded(
+        self, index: int, segment: Path, frames: int, fades: tuple[ClipFade, ...], assembler: Assembler
+    ) -> Path | None:
+        """A segment with its fades baked in, cached next to it, for the preview to join as it is.
+
+        None when the piece does not conform. Raises `ToolError` when FFmpeg fails.
+        """
+        identity = [segment.stem, [astuple(fade) for fade in fades]]
+        name = hashlib.sha256(json.dumps(identity).encode()).hexdigest()[:24]
+        path = self.segments_dir / f"{name}.mp4"
+        if path.exists() and not failed(self._check(path, frames)):
+            return path
+        candidate = self.segments_dir / f".{name}.{os.getpid()}.{index}.tmp.mp4"
+        try:
+            assembler.render_block([segment], [BlockItem(frames, fades)], candidate, preview=True)
+            if failed(self._check(candidate, frames)):
+                return None
+            os.replace(candidate, path)
+        finally:
+            candidate.unlink(missing_ok=True)
+        return path
 
     def _skip(self, result: SegmentResult, reason: str) -> SegmentResult:
         result.status, result.reason, result.path = SKIPPED, reason, None
@@ -170,7 +200,7 @@ class SegmentBuilder:
         except (OSError, ValueError, AttributeError):
             pass
 
-    def _key(self, index: int, element: PlanElement, stat: os.stat_result, frames: int) -> str:
+    def _key(self, element: PlanElement, stat: os.stat_result, frames: int) -> str:
         identity = {
             "format": SEGMENT_FORMAT_VERSION,
             "source": os.fsencode(element.source).hex(),
@@ -182,7 +212,7 @@ class SegmentBuilder:
             "output": [*self.size, str(self.fps)],
             "encoding": [self.preset, self.crf, self.config.video_timescale],
             "hdr_tonemap": bool(self._hdr_chain_available()),
-            "zoom_in": index % 2 == 0 if element.kind == PHOTO else None,
+            "zoom_in": zooms_in(element.source) if element.kind == PHOTO else None,
         }
         return hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()[:24]
 
@@ -201,11 +231,11 @@ class SegmentBuilder:
         ]
 
     def _render(
-        self, index: int, element: PlanElement, source: Path, target: Path, frames: int, conservative: bool,
+        self, element: PlanElement, source: Path, target: Path, frames: int, conservative: bool,
         result: SegmentResult,
     ) -> None:
         if element.kind == PHOTO:
-            self._render_photo(index, element, source, target, frames, conservative, result)
+            self._render_photo(element, source, target, frames, conservative, result)
         else:
             self._render_video(element, source, target, frames, conservative, result)
 
@@ -268,7 +298,7 @@ class SegmentBuilder:
         self.runner.ffmpeg(command)
 
     def _render_photo(
-        self, index: int, element: PlanElement, source: Path, target: Path, frames: int, conservative: bool,
+        self, element: PlanElement, source: Path, target: Path, frames: int, conservative: bool,
         result: SegmentResult,
     ) -> None:
         with tempfile.TemporaryDirectory(prefix="photo-", dir=self.tmp_dir) as folder:
@@ -279,7 +309,7 @@ class SegmentBuilder:
                 target=self.size,
                 fps=self.fps,
                 frames=frames,
-                zoom_in=index % 2 == 0,  # alternate zoom in and out: consecutive photos do not all drift the same way
+                zoom_in=zooms_in(element.source),
                 config=self.config,
             )
             decode, filtering, encode = thread_args(self.threads)

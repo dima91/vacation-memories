@@ -453,7 +453,7 @@ At plan level: `schema_version`, `requested_duration`, `planned_duration`, `outp
 ### 8. Rendering
 - FFmpeg via `subprocess` with an argument list, **never `shell=True`**; paths with spaces and special characters handled correctly.
 - Uniform resolution and fps according to `--resolution`/`--aspect`; sources with proportions different from the output (e.g. vertical videos in a 16:9 edit, or the reverse) are placed on a blurred background, without distorting or cropping by default.
-- Photos into clips with a slight Ken Burns (`zoompan`), EXIF orientation respected.
+- Photos into clips with a slight Ken Burns (`zoompan`), EXIF orientation respected. Each photo zooms in or out according to its path, so a photo that moves in the plan keeps its segment (two photos in a row may zoom the same way).
 - H.264 + AAC encoding. Default encoder `libx264` (software, more predictable); hardware acceleration is optional and chosen with `--hwaccel` (see "Runtime profile"). The fades and the cuts follow the rules in "Transitions" below.
 - Intermediate files in the working folder. The normalized segments (`<workdir>/segments/`) remain as a cache for later renders and can be deleted by hand to free space, because they are regenerated; the other temporary files are cleaned up at the end of rendering. On error, what is needed to resume is kept.
 
@@ -472,6 +472,8 @@ The renderer does not assemble the sources directly: it first normalizes each cl
 - Each segment is validated with FFprobe before assembly (see "FFprobe verification").
 
 **Phase B — assembly.** Concatenation of the segments according to the rules in "Transitions", then music with fades. Do not build a single filtergraph with hundreds of inputs: for long timelines assembly is done in blocks of limited size (derived by the runtime profile from the available RAM, about 100 MiB per clip of a block and at most 40 clips, and overridable), with the boundaries between blocks preferably on hard cuts, and the blocks are then joined. The fades of a clip at a block boundary stay in the clip, so the block size, and with it the machine, changes neither the transitions nor the duration of the video.
+
+**Preview (`--preview`).** The video is not encoded again in phase B. A segment whose clip has effects gets them in a piece of its own, cached in `<workdir>/segments/`, and the pieces are joined by copying the video stream (FFmpeg concat demuxer, every frame put back on the frame grid); only the audio is encoded, with the fast AAC coder. A change to one clip therefore encodes only that clip. When a piece does not conform, the join fails or the file does not pass the final checks, the preview is assembled in blocks like any other render, with a warning. In the preview report the encoder is then `copy` and `blocks` is empty.
 
 #### Sound of the clips
 

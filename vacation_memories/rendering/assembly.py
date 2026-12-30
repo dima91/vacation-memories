@@ -1,5 +1,8 @@
 """Phase B of rendering: segments joined with cuts, with the clips' fades, then the music.
 
+A preview joins pieces that already have their fades (`Assembler.join`): the video is copied, only the
+sound is encoded.
+
 Long timelines are assembled in blocks of limited size (one filter graph with hundreds of inputs
 would exhaust memory): every block is encoded on its own, then the blocks are joined and the audio
 is added in one last pass. A timeline that fits in one block is assembled and finished in a
@@ -7,6 +10,7 @@ single pass (see `transitions.split_blocks`). The fades of a clip are made where
 so they are in the block files and the last pass only joins them.
 """
 
+import os
 from dataclasses import dataclass
 from fractions import Fraction
 from pathlib import Path
@@ -51,12 +55,14 @@ class Assembler:
         fps: Fraction,
         ffmpeg_version: str | None,
         threads: int | None,
+        preview: bool = False,
     ):
         self.runner = runner
         self.config = config
         self.fps = fps
         self.ffmpeg_version = ffmpeg_version
         self.threads = threads
+        self.aac_coder = config.preview_aac_coder if preview else None
 
     def render_block(self, inputs: list[Path], items: list[BlockItem], target: Path, preview: bool) -> None:
         """Join some segments into an intermediate file, encoded like the segments."""
@@ -86,6 +92,35 @@ class Assembler:
             inputs, items, target, encoder, total, music=music, fades=fades, audio=True, final=True, clips=clips,
         )
 
+    def join(
+        self, pieces: list[Path], frames: int, target: Path, music: LoopedTrack | PartsMusic | None, fades: MusicFades,
+        clips: ClipTrack | None = None, *, folder: Path,
+    ) -> None:
+        """Copy the video of the pieces one after the other, without encoding it again, and add the sound.
+
+        The pieces must share encoder settings and already have their fades. `folder` takes the list file.
+        """
+        listing = folder / "pieces.txt"
+        listing.write_bytes(
+            b"".join(b"file '" + os.fsencode(piece).replace(b"'", b"'\\''") + b"'\n" for piece in pieces)
+        )
+        arguments = ["-f", "concat", "-safe", "0", "-i", str(listing)]
+        _, filtering, encode = thread_args(self.threads)
+        graph = self._audio(arguments, 1, music, fades, float(frames / self.fps), clips)
+        arguments += [*filtering, "-filter_complex", graph, "-map", "0:v", "-map", "[aout]"]
+        arguments += ["-map_metadata", "-1", "-map_chapters", "-1", "-sn", "-dn"]
+        arguments += ["-c:v", "copy", "-video_track_timescale", str(self.config.video_timescale)]
+        # The join offsets each piece by its container's duration, rounded to the millisecond: put every frame back
+        # on the grid. shortcut: assumes no B-frames (the preview preset has none; the checks would catch them).
+        arguments += ["-bsf:v", f"setts=ts=N/({fps_text(self.fps)}*TB)"]
+        arguments += [*self._audio_codec_args(), "-movflags", "+faststart", *encode, str(target)]
+        self.runner.ffmpeg(arguments)
+
+    def _audio_codec_args(self) -> list[str]:
+        coder = ["-aac_coder", self.aac_coder] if self.aac_coder else []
+        rate = str(self.config.audio_sample_rate)
+        return ["-c:a", "aac", *coder, "-b:a", self.config.audio_bitrate, "-ar", rate, "-ac", "2"]
+
     def _run(
         self, inputs, items, target: Path, encoder: Encoder, total: int, *, music, fades: MusicFades | None,
         audio: bool, final: bool, clips: ClipTrack | None = None,
@@ -106,10 +141,7 @@ class Assembler:
         arguments += ["-frames:v", str(total), *encoder.codec_args, *fps_mode_args(self.ffmpeg_version)]
         arguments += ["-r", fps_text(self.fps), "-video_track_timescale", str(self.config.video_timescale)]
         if audio:
-            arguments += [
-                "-c:a", "aac", "-b:a", self.config.audio_bitrate,
-                "-ar", str(self.config.audio_sample_rate), "-ac", "2",
-            ]
+            arguments += self._audio_codec_args()
         if final:
             arguments += ["-movflags", "+faststart"]
         arguments += [*encode, str(target)]
