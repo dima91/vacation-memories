@@ -62,6 +62,11 @@ class SegmentResult:
         return self.status != SKIPPED
 
 
+def zooms_in(source: str) -> bool:
+    """The zoom direction of a photo: from its path, so a photo that moves in the plan keeps its segment."""
+    return hashlib.sha256(os.fsencode(source)).digest()[0] % 2 == 0
+
+
 class SegmentBuilder:
     def __init__(
         self,
@@ -106,7 +111,7 @@ class SegmentBuilder:
             stat = source.stat()
         except OSError as error:
             return self._skip(result, f"source not readable: {error.strerror or error}")
-        path = self.segments_dir / f"{self._key(index, element, stat, frames)}.mp4"
+        path = self.segments_dir / f"{self._key(element, stat, frames)}.mp4"
 
         if path.exists() and not failed(self._check(path, frames)):
             result.status, result.path = REUSED, path
@@ -117,7 +122,7 @@ class SegmentBuilder:
         for attempt, conservative in enumerate((False, True)):
             candidate = self.segments_dir / f".{path.stem}.{os.getpid()}.{index}.tmp.mp4"
             try:
-                self._render(index, element, source, candidate, frames, conservative, result)
+                self._render(element, source, candidate, frames, conservative, result)
                 bad = failed(self._check(candidate, frames))
                 if not bad:
                     os.replace(candidate, path)
@@ -170,7 +175,7 @@ class SegmentBuilder:
         except (OSError, ValueError, AttributeError):
             pass
 
-    def _key(self, index: int, element: PlanElement, stat: os.stat_result, frames: int) -> str:
+    def _key(self, element: PlanElement, stat: os.stat_result, frames: int) -> str:
         identity = {
             "format": SEGMENT_FORMAT_VERSION,
             "source": os.fsencode(element.source).hex(),
@@ -182,7 +187,7 @@ class SegmentBuilder:
             "output": [*self.size, str(self.fps)],
             "encoding": [self.preset, self.crf, self.config.video_timescale],
             "hdr_tonemap": bool(self._hdr_chain_available()),
-            "zoom_in": index % 2 == 0 if element.kind == PHOTO else None,
+            "zoom_in": zooms_in(element.source) if element.kind == PHOTO else None,
         }
         return hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()[:24]
 
@@ -201,11 +206,11 @@ class SegmentBuilder:
         ]
 
     def _render(
-        self, index: int, element: PlanElement, source: Path, target: Path, frames: int, conservative: bool,
+        self, element: PlanElement, source: Path, target: Path, frames: int, conservative: bool,
         result: SegmentResult,
     ) -> None:
         if element.kind == PHOTO:
-            self._render_photo(index, element, source, target, frames, conservative, result)
+            self._render_photo(element, source, target, frames, conservative, result)
         else:
             self._render_video(element, source, target, frames, conservative, result)
 
@@ -268,7 +273,7 @@ class SegmentBuilder:
         self.runner.ffmpeg(command)
 
     def _render_photo(
-        self, index: int, element: PlanElement, source: Path, target: Path, frames: int, conservative: bool,
+        self, element: PlanElement, source: Path, target: Path, frames: int, conservative: bool,
         result: SegmentResult,
     ) -> None:
         with tempfile.TemporaryDirectory(prefix="photo-", dir=self.tmp_dir) as folder:
@@ -279,7 +284,7 @@ class SegmentBuilder:
                 target=self.size,
                 fps=self.fps,
                 frames=frames,
-                zoom_in=index % 2 == 0,  # alternate zoom in and out: consecutive photos do not all drift the same way
+                zoom_in=zooms_in(element.source),
                 config=self.config,
             )
             decode, filtering, encode = thread_args(self.threads)

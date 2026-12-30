@@ -60,6 +60,7 @@ def media(tmp_path_factory):
     halves_photo(root / "portrait.jpg", PURE_RED, PURE_BLUE, exif_orientation=6)
     halves_photo(root / "photo.heic", PURE_RED, PURE_BLUE)
     halves_photo(root / "framed.jpg", PURE_RED, PURE_BLUE, border=MAGENTA)
+    halves_photo(root / "framed-a.jpg", PURE_RED, PURE_BLUE, border=MAGENTA)  # zooms in; framed.jpg zooms out
     music_file(root / "long.wav", 20.0)
     music_file(root / "short.wav", 2.0)
     return root
@@ -281,7 +282,7 @@ def picture_width(image) -> int:
 
 
 def test_photos_get_a_ken_burns_zoom(media, tmp_path):
-    result = render(make_plan([photo_element("framed.jpg", 3.0)], 640, 360), media, tmp_path)
+    result = render(make_plan([photo_element("framed-a.jpg", 3.0)], 640, 360), media, tmp_path)
     assert result.ok and frames_of(result.output) == 90
     # a 4:3 photo on a 16:9 frame is 480 px wide; the slow zoom grows it by 6% over the clip
     first, last = picture_width(frame_at(result.output, 0.0)), picture_width(frame_at(result.output, 2.95))
@@ -289,12 +290,18 @@ def test_photos_get_a_ken_burns_zoom(media, tmp_path):
     assert last > first * 1.04 and last < first * 1.08
 
 
-def test_consecutive_photos_alternate_zoom_direction(media, tmp_path):
-    plan = make_plan([photo_element("framed.jpg", 2.0), photo_element("framed.jpg", 2.0)], 640, 360)
+def test_the_zoom_direction_comes_from_the_photo(media, tmp_path):
+    plan = make_plan([photo_element("framed.jpg", 2.0), photo_element("framed-a.jpg", 2.0)], 640, 360)
     result = render(plan, media, tmp_path)
     widths = [picture_width(frame_at(result.output, t)) for t in (0.0, 1.95, 2.0, 3.95)]
-    assert widths[1] > widths[0] + 15  # the first photo zooms in
-    assert widths[2] > widths[3] + 15  # the second zooms out, starting where the first ended
+    assert widths[0] > widths[1] + 15  # framed.jpg zooms out, whatever its position
+    assert widths[3] > widths[2] + 15  # framed-a.jpg zooms in
+
+
+def test_a_photo_that_moves_keeps_its_segment(media, tmp_path):
+    render(make_plan([photo_element("framed.jpg", 1.0)]), media, tmp_path)
+    moved = render(make_plan([video_element("red.mp4", 0, 1), photo_element("framed.jpg", 1.0)]), media, tmp_path)
+    assert moved.report["segments"]["reused"] == 1
 
 
 def test_photo_exif_orientation_is_respected(media, tmp_path):
