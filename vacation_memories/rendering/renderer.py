@@ -9,7 +9,9 @@
    dips of the clips (`effects.py`) are brought inside their limits too;
 3. the segments are assembled in blocks (`assembly.py`), with the fades, and the music is added
    (`music.py`: the plan's tracks and parts, or the `--music` file), with the sound of the clips
-   that have `audio` in the plan (`clip_audio.py`);
+   that have `audio` in the plan (`clip_audio.py`). A preview does not encode the video again: the
+   segments with fades get them in a cached piece of their own and the pieces are joined as they are
+   (the assembly in blocks is its fallback);
 4. the file is written as `<name>.partial.mp4`, checked with FFprobe and only then renamed.
 
 Nothing is written outside the workdir except the output file. A failed check leaves the
@@ -23,13 +25,14 @@ import shutil
 import tempfile
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from vacation_memories.core import exit_codes
 from vacation_memories.core.atomic import atomic_write_json
 from vacation_memories.core.doctor import ffmpeg_problem
-from vacation_memories.core.process import Interrupted, ShutdownController, ToolRunner, parallel_map
+from vacation_memories.core.process import Interrupted, ShutdownController, ToolError, ToolRunner, parallel_map
 from vacation_memories.core.runtime_profile import DetectionEnv, FFmpegInfo, detect_ffmpeg
 from vacation_memories.core.workdir import StatusWriter
 from vacation_memories.planning.edit_plan import EditPlan, OutputSpec, PlanError
@@ -276,11 +279,6 @@ def _render(plan, input_dir, workdir, output, options, ffmpeg, controller, statu
             input_dir=input_dir, work=work, config=config, runner=runner, progress=progress, warn=warn,
         )
 
-        encoder, fallback = choose_assembly_encoder(
-            options.hwaccel, ffmpeg.hw_encoders, runner, config, preview=options.preview
-        )
-        if fallback:
-            warn(f"using {encoder.name}: {fallback}")
         assembler = Assembler(
             runner=runner, config=config, fps=fps, ffmpeg_version=ffmpeg.ffmpeg_version,
             threads=(threads or 0) * max(1, options.jobs) or None,
@@ -289,25 +287,42 @@ def _render(plan, input_dir, workdir, output, options, ffmpeg, controller, statu
         items = [BlockItem(p.frames, fade) for p, fade in zip(layout.placements, effects.fades)]
 
         partial.unlink(missing_ok=True)
-        try:
-            if len(blocks) == 1:
-                progress.phase("encoding the video", 1)
-                assembler.render_final(paths, items, partial, encoder, music, audio_fades, sound)
-                progress.advance()
-            else:
-                block_files = _render_blocks(
-                    assembler, blocks, paths, items, work, options, controller, progress
-                )
-                progress.phase("encoding the video", 1)
-                whole = [BlockItem(sum(item.frames for item in items[b.start : b.stop])) for b in blocks]
-                assembler.render_final(block_files, whole, partial, encoder, music, audio_fades, sound)
-                progress.advance()
 
-            progress.phase("verifying the file", 1)
-            checks = check_final(
-                partial, runner, config, size=size, fps=fps, planned_duration=layout.duration
-            )
-            progress.advance()
+        def verify() -> list[Check]:
+            return check_final(partial, runner, config, size=size, fps=fps, planned_duration=layout.duration)
+
+        try:
+            checks = None
+            if options.preview:
+                checks = _join_preview(
+                    builder, assembler, paths, items, partial, music, audio_fades, sound, verify,
+                    work=work, options=options, controller=controller, progress=progress, warn=warn,
+                )
+            if checks is not None:
+                blocks, encoder_name, fallback = [], "copy", None
+            else:
+                encoder, fallback = choose_assembly_encoder(
+                    options.hwaccel, ffmpeg.hw_encoders, runner, config, preview=options.preview
+                )
+                encoder_name = encoder.name
+                if fallback:
+                    warn(f"using {encoder_name}: {fallback}")
+                if len(blocks) == 1:
+                    progress.phase("encoding the video", 1)
+                    assembler.render_final(paths, items, partial, encoder, music, audio_fades, sound)
+                    progress.advance()
+                else:
+                    block_files = _render_blocks(
+                        assembler, blocks, paths, items, work, options, controller, progress
+                    )
+                    progress.phase("encoding the video", 1)
+                    whole = [BlockItem(sum(item.frames for item in items[b.start : b.stop])) for b in blocks]
+                    assembler.render_final(block_files, whole, partial, encoder, music, audio_fades, sound)
+                    progress.advance()
+
+                progress.phase("verifying the file", 1)
+                checks = verify()
+                progress.advance()
         except BaseException:
             partial.unlink(missing_ok=True)  # truncated by the failure or the signal
             raise
@@ -320,13 +335,48 @@ def _render(plan, input_dir, workdir, output, options, ffmpeg, controller, statu
                 warn(f"check failed: {check.name}: {check.detail}")
         report = _report(
             plan, options, final_path if ok else partial, ok, spec, layout, results, usable, blocks,
-            checks, music, audio_fades, effects, encoder.name, fallback, warnings, time.monotonic() - started, sound_report,
+            checks, music, audio_fades, effects, encoder_name, fallback, warnings, time.monotonic() - started, sound_report,
         )
         atomic_write_json(report_path, report)
         _log_outcome(report)
         return RenderResult(ok, final_path if ok else partial, report)
     finally:
         shutil.rmtree(work, ignore_errors=True)
+
+
+def _join_preview(
+    builder: SegmentBuilder, assembler: Assembler, paths: list[Path], items: list[BlockItem], target: Path, music,
+    fades: MusicFades, sound: ClipTrack | None, verify: Callable[[], list[Check]], *, work: Path,
+    options: RenderOptions, controller: ShutdownController, progress: Progress, warn,
+) -> list[Check] | None:
+    """Join the cached pieces without encoding them again: the checks of the file, or None when it did not work."""
+    faded = [index for index, item in enumerate(items) if item.fades]
+    progress.phase("encoding the video", len(faded) + 1)
+
+    def make(index: int) -> Path | None:
+        piece = builder.faded(index, paths[index], items[index].frames, items[index].fades, assembler)
+        progress.advance()
+        return piece
+
+    pieces = list(paths)
+    try:
+        for index, piece in zip(faded, parallel_map(make, faded, max(1, options.jobs), controller)):
+            pieces[index] = piece
+        if None in pieces:
+            problem = "a piece with its fades is not conforming"
+        else:
+            assembler.join(pieces, sum(item.frames for item in items), target, music, fades, sound, folder=work)
+            progress.advance()
+            progress.phase("verifying the file", 1)
+            checks = verify()
+            progress.advance()
+            problem = "; ".join(f"{check.name}: {check.detail}" for check in failed(checks))
+            if not problem:
+                return checks
+    except ToolError as error:
+        problem = str(error)
+    warn(f"the preview could not be joined as it is ({problem}): encoding it whole")
+    return None
 
 
 def _sound_of_clips(

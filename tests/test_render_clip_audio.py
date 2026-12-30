@@ -167,6 +167,7 @@ def test_the_sound_follows_the_clips_across_blocks(media, tmp_path):
 def test_the_preview_has_the_sound_at_the_same_seconds(media, tmp_path):
     plan = make_plan(heard_in(three_clips(), {1: {"start": 0.2, "end": 1.8}}))
     result = render(plan, media, tmp_path, preview=True)
+    assert result.report["encoder"]["name"] == "copy"
     assert [heard(result.output, second) for second in (1.0, 3.0, 5.0)] == [set(), {MIDDLE}, set()]
 
 
@@ -220,6 +221,7 @@ def test_in_the_preview_the_sound_of_a_clip_does_not_reach_the_next(media, tmp_p
     names = ["low.mp4", "high.mp4"] * 4
     elements = [video_element(name, 0, length) for name in names]
     result = render(make_plan(heard_in(elements, {5: {}})), media, tmp_path, preview=True)
+    assert result.report["encoder"]["name"] == "copy"
     shown = 26 / 24
     assert result.report["clip_audio"]["heard_seconds"] == pytest.approx(shown, abs=0.002)
     assert level(result.output, 5 * shown - 0.045, LOW, 0.07) < SILENT  # the fifth clip is silent
