@@ -1,6 +1,8 @@
 import logging
+import os
 import signal
 import subprocess
+import threading
 import time
 from datetime import datetime
 from pathlib import Path
@@ -251,3 +253,18 @@ def test_a_clip_with_an_audio_stream_is_marked_and_a_silent_one_is_not(tmp_path)
     solid_clip(tmp_path / "without.mp4", "0x00ff00", 1.0)
     found = {media.rel_path.name: me.extract_metadata(media) for media in scan_media(tmp_path)}
     assert found["with.mp4"].has_audio is True and found["without.mp4"].has_audio is False
+
+
+def test_a_stop_ends_an_ffprobe_that_hangs(tmp_path):
+    clip = tmp_path / "stuck.mp4"
+    os.mkfifo(clip)  # nobody writes to it: ffprobe blocks on it
+    controller = ShutdownController()
+    stop = threading.Timer(0.5, controller.request, (signal.SIGTERM,))
+    stop.start()
+    began = time.monotonic()
+    try:
+        with pytest.raises(Interrupted):
+            me.extract_metadata(media_at(clip, "video", tmp_path), runner=ToolRunner(controller))
+    finally:
+        stop.cancel()
+    assert time.monotonic() - began < 10

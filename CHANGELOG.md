@@ -7,6 +7,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Fixed
+
+- Stopping an analysis no longer waits up to 60 s when a clip blocks `ffprobe`.
+
 ### Added
 
 - A warning when the plan uses the compressed structure (short duration or too few usable clips),

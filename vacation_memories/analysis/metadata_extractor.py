@@ -11,7 +11,6 @@ time zone of the machine that runs the job. Only the `mtime` fallback uses a tim
 
 import json
 import logging
-import subprocess
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from datetime import datetime
@@ -29,7 +28,7 @@ from vacation_memories.analysis.media_probe import (
     stream_rotation,
 )
 from vacation_memories.analysis.media_scanner import MediaFile, heic_available
-from vacation_memories.core.process import ToolRunner
+from vacation_memories.core.process import ToolError, ToolRunner
 
 logger = logging.getLogger(__name__)
 
@@ -88,8 +87,7 @@ def extract_metadata(
 ) -> MediaMetadata:
     """Read the metadata of one file; raise `MetadataError` if it is unusable.
 
-    `runner` scans the packets of a clip whose frame rate may vary: with the run's controller a
-    signal stops the scan.
+    `runner` runs FFprobe on a clip: with the run's controller a signal stops it.
     """
     zone = _resolve_zone(assume_tz)
     if media.kind == "photo":
@@ -204,17 +202,13 @@ def _exif_date(exif) -> datetime | None:
     return None
 
 
-def _run_ffprobe(media: MediaFile) -> dict:
-    command = ["ffprobe", "-hide_banner", "-v", "error", "-print_format", "json",
-               "-show_format", "-show_streams", str(media.path)]
+def _run_ffprobe(media: MediaFile, runner: ToolRunner) -> dict:
+    command = ["-print_format", "json", "-show_format", "-show_streams", str(media.path)]
     try:
-        result = subprocess.run(command, capture_output=True, stdin=subprocess.DEVNULL,
-                                timeout=FFPROBE_TIMEOUT_SECONDS)
-    except subprocess.TimeoutExpired as error:
-        raise MetadataError("ffprobe timed out") from error
-    if result.returncode != 0:
-        detail = result.stderr.decode("utf-8", errors="replace").strip().splitlines()
-        raise MetadataError(f"ffprobe failed: {detail[-1] if detail else result.returncode}")
+        result = runner.ffprobe(command, timeout=FFPROBE_TIMEOUT_SECONDS)
+    except ToolError as error:
+        detail = error.stderr.strip().splitlines()
+        raise MetadataError(f"ffprobe failed: {detail[-1] if detail else error.returncode}") from error
     try:
         return json.loads(result.stdout.decode("utf-8", errors="replace"))
     except ValueError as error:
@@ -222,7 +216,7 @@ def _run_ffprobe(media: MediaFile) -> dict:
 
 
 def _extract_video(media: MediaFile, assume_tz: str | None, zone: ZoneInfo | None, runner: ToolRunner) -> MediaMetadata:
-    info = _run_ffprobe(media)
+    info = _run_ffprobe(media, runner)
     video = next(
         (s for s in info.get("streams", [])
          if s.get("codec_type") == "video" and not s.get("disposition", {}).get("attached_pic")),

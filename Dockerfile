@@ -7,8 +7,9 @@ ARG LAUNCHER_BUILD_IMAGE=python:3.12-slim-bullseye
 
 # The audio classifier (SPEC.md, section 5b): Google's official YAMNet, converted to ONNX in this throwaway stage. The files
 # are downloaded once at build time and checked against pinned digests; TensorFlow never reaches the other stages.
+# The sources come from a fixed commit, so that a change upstream cannot break the build.
 FROM python:3.11-slim-bookworm AS yamnet-model
-ARG YAMNET_SOURCE=https://raw.githubusercontent.com/tensorflow/models/master/research/audioset/yamnet
+ARG YAMNET_SOURCE=https://raw.githubusercontent.com/tensorflow/models/2dd332f51fda25f291331af4dca125f5fb9674d6/research/audioset/yamnet
 ARG YAMNET_WEIGHTS=https://storage.googleapis.com/audioset/yamnet.h5
 RUN pip install --no-cache-dir tensorflow-cpu==2.16.2 tf_keras==2.16.0 tf2onnx==1.16.1 onnx==1.16.2 \
         onnxruntime==1.20.1 numpy==1.26.4 "protobuf<5"
