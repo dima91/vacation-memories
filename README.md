@@ -62,8 +62,9 @@ The same steps apply to the development PC and to the server; only `.env` differ
      size of the final video;
    - `COMPOSE_FILE`: remove `:compose.intel-gpu.yaml` on machines without `/dev/dri`; add
      `:compose.selinux.yaml` on hosts with SELinux;
-   - optional: `ASSUME_TZ`, the time zone of the files without a date in their metadata (for example
-     `Europe/Rome`), and `OLLAMA_MODEL`, the vision model (default `qwen3-vl:4b-instruct-q4_K_M`).
+   - optional: `ASSUME_TZ`, the time zone of the vacation (for example `Europe/Rome`), used for the files without
+     a date in their metadata and for Android clips (see "Time order"), and `OLLAMA_MODEL`, the vision model
+     (default `qwen3-vl:4b-instruct-q4_K_M`).
 
 2. Create the folders and the volume of the models, which the compose file does not create by itself:
 
@@ -107,7 +108,7 @@ are needed; the rest has a default.
 | `COMPOSE_FILE` | `compose.yaml:compose.intel-gpu.yaml` | the compose files in use (see "Docker") |
 | `OLLAMA_MODEL` | `qwen3-vl:4b-instruct-q4_K_M` | vision model |
 | `OLLAMA_VULKAN` | unset | `0` turns the Vulkan backend of Ollama off (see "Troubleshooting") |
-| `ASSUME_TZ` | unset | time zone of the files without a date in their metadata |
+| `ASSUME_TZ` | unset | time zone of the files without a date in their metadata, and of Android clips |
 | `EDITOR_ALLOWED_HOSTS` | `127.0.0.1:8080,localhost:8080` | `Host` values the editor accepts (SSH tunnel on another port) |
 | `APP_VERSION` | `dev` | version written in the image label |
 | `VM_IMAGE` | `vacation-memories:local` | image of `app` and `editor`; the launcher sets it to the one on Docker Hub |
@@ -174,7 +175,7 @@ docker compose run --rm --no-deps -T app --no-ai --duration 90s
 | `--ai-samples-per-segment` | frames of each part of a clip the vision model sees (default 1), in place of `ai_samples_per_segment` of the configuration |
 | `--ai-timeout` | seconds the vision model may take for one frame (default 120), with one retry |
 | `--ollama-url`, `--allow-remote-ollama` | address of Ollama; one that is not on this machine is refused unless allowed |
-| `--assume-tz` | time zone of the files without a date in their metadata, e.g. `Europe/Rome` (`ASSUME_TZ` in `.env`) |
+| `--assume-tz` | time zone of the files without a date in their metadata and of Android clips, e.g. `Europe/Rome` (`ASSUME_TZ` in `.env`) |
 | `--jobs`, `--hwaccel`, `--nice` | parallel FFmpeg processes (`auto` or a number), hardware encoder (default `none`), lower priority (0-19) |
 | `--input`, `--workdir` | media folder and working folder; with Compose they are already set |
 | `--log-file`, `--log-format`, `--quiet`, `--config` | see "Configuration" |
@@ -228,9 +229,12 @@ lists the options of each command.
 2. **Time order.** The capture time comes from EXIF `DateTimeOriginal` (then `DateTimeDigitized`, `DateTime`) for
    photos, and from `com.apple.quicktime.creationdate` or `creation_time`, the start of the recording, for clips. A
    part of a clip takes the start of the recording plus its position in the file. A file without a date in its
-   metadata takes the date of the file, in the `ASSUME_TZ` time zone. Embedded dates are used as written, without
-   converting time zones: what counts is the clock of the camera, and a `Z` suffix (as some action cameras write it)
-   is ignored.
+   metadata takes the date of the file, in the `ASSUME_TZ` time zone. Embedded dates are used as written, as the
+   local time of the camera: a `Z` suffix is ignored, because some action cameras write their local time with it.
+   The exception are the clips of Android devices (recognized by the `com.android.version` tag), whose
+   `creation_time` really is UTC: they are converted with the UTC offset written in the photo nearest in time, or
+   with `ASSUME_TZ` if no photo has one; with neither, they stay as written. A clip that lost that tag (e.g. through
+   a messaging app or a video editor) is not converted.
 3. **Structure** (`--structure narrative`, the default). Five sections, as shares of `--duration` that can move
    within a range to fit the material:
    - Opening (10%): the best moments of the whole vacation, as quick clips of at most 3 s, one per clip, in time

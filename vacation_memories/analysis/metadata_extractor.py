@@ -5,15 +5,16 @@ Capture date rules (documented fallback chain):
 2. Container tags `com.apple.quicktime.creationdate`, then `creation_time` (clips).
 3. The file's `mtime`, converted with the assumed time zone (`assume_tz`, default: the system's).
 
-Embedded dates are naive and kept exactly as written, so grouping by day never depends on the
-time zone of the machine that runs the job. Only the `mtime` fallback uses a time zone.
+Embedded dates are naive local times, kept as written, so grouping by day never depends on the
+time zone of the machine that runs the job. Two cases use a time zone: the `mtime` fallback, and the
+clips of Android devices, whose `creation_time` is real UTC and is converted to local time.
 """
 
 import json
 import logging
 from collections.abc import Callable
-from dataclasses import asdict, dataclass
-from datetime import datetime
+from dataclasses import asdict, dataclass, replace
+from datetime import datetime, timedelta, timezone
 from fractions import Fraction
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -35,7 +36,9 @@ logger = logging.getLogger(__name__)
 FFPROBE_TIMEOUT_SECONDS = 60
 EXIF_IFD = 0x8769
 EXIF_ORIENTATION = 0x0112
-EXIF_DATE_TAGS = ((EXIF_IFD, 0x9003), (EXIF_IFD, 0x9004), (None, 0x0132))  # original, digitized, generic
+# (IFD of the date, date tag, tag of its UTC offset in the Exif IFD): original, digitized, generic
+EXIF_DATE_TAGS = ((EXIF_IFD, 0x9003, 0x9011), (EXIF_IFD, 0x9004, 0x9012), (None, 0x0132, 0x9010))
+ANDROID_TAG = "com.android.version"  # written by Android, whose `creation_time` is real UTC
 CONTAINER_DATE_TAGS = ("com.apple.quicktime.creationdate", "creation_time")
 EARLIEST_PLAUSIBLE_YEAR = 1971  # containers without a clock write 1970-01-01
 
@@ -50,8 +53,8 @@ class MediaMetadata:
 
     `exif_orientation` (photos, 1-8) and `rotation` (clips, degrees from the display matrix, as
     reported by ffprobe) are kept for the renderer. `is_vfr` flags clips with a variable frame
-    rate (typical of phones), which the renderer converts to a constant one. `assumed_tz` is set
-    only when the date comes from `mtime`.
+    rate (typical of phones), which the renderer converts to a constant one. `assumed_tz` is the
+    time zone or offset used for the date: set for `mtime` and for a converted UTC date.
     """
 
     kind: str
@@ -66,6 +69,8 @@ class MediaMetadata:
     is_vfr: bool = False
     assumed_tz: str | None = None
     has_audio: bool = False  # a clip with an audio stream
+    utc_offset_minutes: int | None = None  # photos: the EXIF offset of the capture date
+    date_is_utc: bool = False  # clips: the date is in UTC, converted by `load_metadata`
 
     def to_dict(self) -> dict:
         data = asdict(self)
@@ -79,7 +84,7 @@ class MediaMetadata:
 
 def metadata_params(assume_tz: str | None) -> str:
     """Cache parameters that change the extraction result (`fields` changes with the stored fields)."""
-    return f"assume_tz={assume_tz or ''};fields=3"
+    return f"assume_tz={assume_tz or ''};fields=4"
 
 
 def extract_metadata(
@@ -110,7 +115,7 @@ def load_metadata(
     `check` is called before every file and may raise to stop; `progress` after every file. `log` keeps what was skipped
     and what came from the cache.
     """
-    _resolve_zone(assume_tz)
+    zone = _resolve_zone(assume_tz)
     params = metadata_params(assume_tz)
     loaded = []
     for media in files:
@@ -133,7 +138,30 @@ def load_metadata(
             continue
         cache.put_metadata(media, params, metadata.to_dict())
         loaded.append((media, metadata))
-    return loaded
+    return _localize_utc_dates(loaded, zone, assume_tz)
+
+
+def _localize_utc_dates(
+    loaded: list[tuple[MediaFile, MediaMetadata]], zone: ZoneInfo | None, assume_tz: str | None
+) -> list[tuple[MediaFile, MediaMetadata]]:
+    """UTC dates in local time: with the offset of the photo nearest in time, else `assume_tz`, else unchanged.
+
+    Applied after the cache, because the result depends on the other files of the run.
+    """
+    photos = [(info.capture_datetime - timedelta(minutes=info.utc_offset_minutes), info.utc_offset_minutes)
+              for _, info in loaded if info.utc_offset_minutes is not None]  # (UTC time, offset)
+    localized = []
+    for media, info in loaded:
+        target, label = zone, assume_tz
+        if info.date_is_utc and photos:
+            minutes = min(photos, key=lambda photo: abs(photo[0] - info.capture_datetime))[1]
+            target = timezone(timedelta(minutes=minutes))
+            label = str(target)
+        if info.date_is_utc and target:
+            local = info.capture_datetime.replace(tzinfo=timezone.utc).astimezone(target).replace(tzinfo=None)
+            info = replace(info, capture_datetime=local, assumed_tz=label)
+        localized.append((media, info))
+    return localized
 
 
 def _resolve_zone(assume_tz: str | None) -> ZoneInfo | None:
@@ -162,7 +190,7 @@ def _extract_photo(media: MediaFile, assume_tz: str | None, zone: ZoneInfo | Non
             width, height = image.size
             exif = image.getexif()
             orientation = _exif_orientation(exif)
-            captured = _exif_date(exif)
+            captured, offset = _exif_date(exif)
     except Exception as error:  # Pillow raises many types on corrupt data
         raise MetadataError(f"unreadable photo: {error}") from error
 
@@ -172,7 +200,8 @@ def _extract_photo(media: MediaFile, assume_tz: str | None, zone: ZoneInfo | Non
     if captured is None:
         captured, tz_label = _mtime_fallback(media, zone, assume_tz)
         source = "mtime"
-    return MediaMetadata("photo", width, height, captured, source, exif_orientation=orientation, assumed_tz=tz_label)
+    return MediaMetadata("photo", width, height, captured, source, exif_orientation=orientation, assumed_tz=tz_label,
+                         utc_offset_minutes=offset)
 
 
 def _exif_orientation(exif) -> int:
@@ -183,23 +212,33 @@ def _exif_orientation(exif) -> int:
     return value if 1 <= value <= 8 else 1
 
 
-def _exif_date(exif) -> datetime | None:
-    for ifd, tag in EXIF_DATE_TAGS:
+def _exif_date(exif) -> tuple[datetime | None, int | None]:
+    """The first plausible date and its UTC offset in minutes, if written."""
+    for ifd, tag, offset_tag in EXIF_DATE_TAGS:
         try:
-            raw = (exif.get_ifd(ifd) if ifd else exif).get(tag)
-        except Exception:
-            continue
-        if isinstance(raw, bytes):
-            raw = raw.decode("ascii", errors="ignore")
-        if not isinstance(raw, str):
-            continue
-        try:
-            moment = datetime.strptime(raw.strip("\x00 "), "%Y:%m:%d %H:%M:%S")
+            moment = datetime.strptime(_exif_text(exif, ifd, tag), "%Y:%m:%d %H:%M:%S")
         except ValueError:
             continue
         if _plausible(moment):
-            return moment
-    return None
+            return moment, _utc_offset(_exif_text(exif, EXIF_IFD, offset_tag))
+    return None, None
+
+
+def _exif_text(exif, ifd: int | None, tag: int) -> str:
+    try:
+        raw = (exif.get_ifd(ifd) if ifd else exif).get(tag)
+    except Exception:
+        return ""
+    if isinstance(raw, bytes):
+        raw = raw.decode("ascii", errors="ignore")
+    return raw.strip("\x00 ") if isinstance(raw, str) else ""
+
+
+def _utc_offset(text: str) -> int | None:
+    try:
+        return int(datetime.strptime(text, "%z").utcoffset().total_seconds() // 60)
+    except ValueError:
+        return None
 
 
 def _run_ffprobe(media: MediaFile, runner: ToolRunner) -> dict:
@@ -234,14 +273,15 @@ def _extract_video(media: MediaFile, assume_tz: str | None, zone: ZoneInfo | Non
     if rotation in (90, 270):
         width, height = height, width
 
-    captured = _container_date(info, video)
+    captured, is_utc = _container_date(info, video)
     source, tz_label = "container", None
     if captured is None:
         captured, tz_label = _mtime_fallback(media, zone, assume_tz)
         source = "mtime"
     return MediaMetadata("video", width, height, captured, source, duration=duration,
                          fps=_fps(video), rotation=rotation, is_vfr=_is_vfr(media, video, runner), assumed_tz=tz_label,
-                         has_audio=any(s.get("codec_type") == "audio" for s in info.get("streams", [])))
+                         has_audio=any(s.get("codec_type") == "audio" for s in info.get("streams", [])),
+                         date_is_utc=is_utc)
 
 
 def _first_float(*values) -> float | None:
@@ -274,21 +314,23 @@ def _is_vfr(media: MediaFile, video: dict, runner: ToolRunner) -> bool:
         return False
 
 
-def _container_date(info: dict, video: dict) -> datetime | None:
-    """The first plausible date: each tag of the video stream, then the same tag of the container.
+def _container_date(info: dict, video: dict) -> tuple[datetime | None, bool]:
+    """The first plausible date (each tag of the video stream, then of the container) and whether it is UTC.
 
     The two are kept apart, so an implausible date in one does not hide a good one in the other.
     """
     sources = [{k.lower(): v for k, v in source.get("tags", {}).items()} for source in (video, info.get("format", {}))]
+    android = any(ANDROID_TAG in tags for tags in sources)
     for name in CONTAINER_DATE_TAGS:
         for tags in sources:
             raw = tags.get(name)
             if not raw:
                 continue
             try:
-                moment = datetime.fromisoformat(raw).replace(tzinfo=None)
+                written = datetime.fromisoformat(raw)
             except ValueError:
                 continue
-            if _plausible(moment):
-                return moment
-    return None
+            if _plausible(written):
+                is_utc = android and name == "creation_time" and written.utcoffset() == timedelta(0)
+                return written.replace(tzinfo=None), is_utc
+    return None, False

@@ -118,7 +118,7 @@ If a detection fails: conservative values, a warning in the log, never a crash.
 
 **Environment, locale and time zone**
 - Works with `LANG=C`: text I/O is forced to UTF-8 (log, JSON, console, with `errors="backslashreplace"`). File names that cannot be decoded as UTF-8 neither crash the program nor get lost (`os.fsdecode`, `surrogateescape`, lossless serialization in the JSON files).
-- **Grouping by day does not depend on the server's time zone:** "naive" date and time are used as written in the metadata (EXIF, container tags). The `mtime` fallback uses `--assume-tz` (default: system time zone). The plan records `date_source` and the assumed time zone for each file. Moving the job to a UTC server does not change the division into days.
+- **Grouping by day does not depend on the server's time zone:** "naive" date and time are used as written in the metadata (EXIF, container tags). The one exception: a clip with the `com.android.version` tag and no `com.apple.quicktime.creationdate` has a `creation_time` in real UTC, converted to local time with the EXIF UTC offset of the photo nearest in time, else with `--assume-tz`, else left as written. The `mtime` fallback uses `--assume-tz` (default: system time zone). The plan records `date_source` and the assumed time zone for each file. Moving the job to a UTC server does not change the division into days.
 - **Private permissions:** `umask 077` at startup and `<workdir>` with `0700` permissions. It contains thumbnails, previews and metadata of private photos, and the server may be multi-user.
 
 **Installation check: `doctor`**
@@ -218,7 +218,7 @@ Configuration:
 - **User:** `app`, `dev` and `editor` run with the UID and GID of the host user, so the files in `/work` and in the repository belong to them.
 - **`app` and `editor` hardening:** read-only filesystem (everything lives in `/work`, see `TMPDIR` in the workdir), `cap_drop: ALL`, `no-new-privileges`. Never `--privileged`, never the Docker socket mounted, in any service.
 - **Resource limits:** the container's are read by the runtime profile's cgroup detection.
-- **Time zone:** in the container the system time zone is usually UTC. Grouping by day does not depend on it (naive dates from the metadata), but the `mtime` fallback does: in that case set `ASSUME_TZ` in `.env` or pass `--assume-tz` (e.g. `Europe/Rome`).
+- **Time zone:** in the container the system time zone is usually UTC. Grouping by day does not depend on it (dates from the metadata), but the `mtime` fallback and the Android clips without a photo offset do: in that case set `ASSUME_TZ` in `.env` or pass `--assume-tz` (e.g. `Europe/Rome`).
 - **Signals:** `init: true` to clean up child processes. Ctrl-C or `docker stop` cause an orderly shutdown (code 130 or 143) and resuming with `--resume`. Shutdown time granted: 30 s (`stop_grace_period`).
 - Video acceleration (FFmpeg on `/dev/dri`) is not included in the app image: the encoder stays software and `--hwaccel auto` falls back to software. The integrated Intel GPU is used by Ollama (see below).
 
@@ -436,7 +436,7 @@ Configuration and CLI:
 - Phased implementation: **basic version** in Step 6 of Milestone 1 (budget per section, best-of Opening, calm Closing, chronological body, redistribution, compressed structure); **refinements** in Milestone 2 (section-specific rhythm and Finale crescendo, band boundaries anchored to day or place changes).
 
 ### 7. Edit plan
-`edit_plan.json` with, for each element: source file (path relative to `--input`), type (photo/video), start/end, duration, final score with `technical_score` and `narrative_score` (and their components), `moment_type`, `category`, `section` (narrative section), description, selection reason, `effects` (the transitions, see section 8), destination timestamp. It must be hand-editable and re-runnable with `--render-only` without repeating the analysis. Loading is strict: unknown keys and source paths that are absolute or climb out of `--input` are rejected (code 2). Each element also records the capture date (`captured_at`, naive, as written in the metadata), its `date_source` (`exif`, `container` or `mtime`) and, for the `mtime` fallback, the assumed time zone.
+`edit_plan.json` with, for each element: source file (path relative to `--input`), type (photo/video), start/end, duration, final score with `technical_score` and `narrative_score` (and their components), `moment_type`, `category`, `section` (narrative section), description, selection reason, `effects` (the transitions, see section 8), destination timestamp. It must be hand-editable and re-runnable with `--render-only` without repeating the analysis. Loading is strict: unknown keys and source paths that are absolute or climb out of `--input` are rejected (code 2). Each element also records the capture date (`captured_at`, naive local time), its `date_source` (`exif`, `container` or `mtime`) and, for the `mtime` fallback and a converted UTC date, the time zone or offset used (`assumed_tz`).
 
 At plan level: `schema_version`, `requested_duration`, `planned_duration`, `output` (`width`, `height`, `fps`), time zone assumed for dates and the `runtime` block (see "Runtime profile"). A plan with an unsupported `schema_version` is rejected with a clear error (code 2).
 

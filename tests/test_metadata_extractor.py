@@ -268,3 +268,80 @@ def test_a_stop_ends_an_ffprobe_that_hangs(tmp_path):
     finally:
         stop.cancel()
     assert time.monotonic() - began < 10
+
+
+ANDROID_TAG = "com.android.version=13"
+
+
+def make_dated_photo(path: Path, stamp: str, offset: str | None = None, tags=(0x9003, 0x9011)) -> None:
+    date_tag, offset_tag = tags
+    exif = Image.Exif()
+    sub = exif.get_ifd(0x8769)
+    (exif if date_tag == 0x0132 else sub)[date_tag] = stamp
+    if offset:
+        sub[offset_tag] = offset
+    Image.new("RGB", (8, 6)).save(path, exif=exif)
+
+
+def load_folder(root: Path, work: Path, assume_tz: str | None = None) -> dict:
+    with CacheManager(work) as cache:
+        loaded = me.load_metadata(scan_media(root), cache, assume_tz)
+    return {media.rel_path.name: (info.capture_datetime, info.assumed_tz) for media, info in loaded}
+
+
+@pytest.fixture()
+def vacation(tmp_path):
+    root = tmp_path / "media"
+    root.mkdir()
+    make_tagged_mov(root / "android.mov", "creation_time=2023-07-15T13:05:00Z", ANDROID_TAG)
+    return root
+
+
+def test_android_clip_takes_the_offset_of_the_photo_nearest_in_time(vacation, tmp_path):
+    make_dated_photo(vacation / "near.jpg", "2023:07:15 15:00:00", "+02:00")
+    make_dated_photo(vacation / "far.jpg", "2023:07:20 15:00:00", "+09:00")
+    found = load_folder(vacation, tmp_path / "work", assume_tz="Pacific/Auckland")
+    assert found["android.mov"] == (datetime(2023, 7, 15, 15, 5), "UTC+02:00")
+
+
+@pytest.mark.parametrize("tags", [(0x9004, 0x9012), (0x0132, 0x9010)])
+def test_the_photo_offset_is_the_one_of_the_date_tag_used(vacation, tmp_path, tags):
+    make_dated_photo(vacation / "a.jpg", "2023:07:15 09:35:00", "-03:30", tags)
+    found = load_folder(vacation, tmp_path / "work")
+    assert found["android.mov"] == (datetime(2023, 7, 15, 9, 35), "UTC-03:30")
+
+
+def test_android_clip_without_photo_offsets_uses_the_assumed_zone(vacation, tmp_path):
+    make_dated_photo(vacation / "no_offset.jpg", "2023:07:15 15:00:00")
+    make_dated_photo(vacation / "blank.jpg", "2023:07:15 15:00:00", "   :  ")
+    make_tagged_mov(vacation / "night.mov", "creation_time=2023-07-15T22:30:00Z", ANDROID_TAG)
+    found = load_folder(vacation, tmp_path / "work", assume_tz="Europe/Rome")
+    assert found["android.mov"] == (datetime(2023, 7, 15, 15, 5), "Europe/Rome")
+    assert found["night.mov"] == (datetime(2023, 7, 16, 0, 30), "Europe/Rome")
+
+
+def test_android_clip_stays_as_written_without_any_zone(vacation, tmp_path):
+    make_dated_photo(vacation / "no_offset.jpg", "2023:07:15 15:00:00")
+    assert load_folder(vacation, tmp_path / "work")["android.mov"] == (datetime(2023, 7, 15, 13, 5), None)
+
+
+@pytest.mark.parametrize(("tags", "expected"), [
+    (("creation_time=2023-07-15T13:05:00Z",), datetime(2023, 7, 15, 13, 5)),
+    (("creation_time=2023-07-15T13:05:00Z", ANDROID_TAG,
+      "com.apple.quicktime.creationdate=2023-07-15T13:05:00+0000"), datetime(2023, 7, 15, 13, 5)),
+])
+def test_only_android_utc_dates_are_converted(tmp_path, tags, expected):
+    root = tmp_path / "media"
+    root.mkdir()
+    make_tagged_mov(root / "clip.mov", *tags)
+    make_dated_photo(root / "a.jpg", "2023:07:15 15:00:00", "+02:00")
+    assert load_folder(root, tmp_path / "work", assume_tz="Europe/Rome")["clip.mov"] == (expected, None)
+
+
+def test_the_zone_of_a_cached_clip_follows_the_photos_of_the_run(vacation, tmp_path):
+    work = tmp_path / "work"
+    assert load_folder(vacation, work)["android.mov"] == (datetime(2023, 7, 15, 13, 5), None)
+    make_dated_photo(vacation / "a.jpg", "2023:07:15 15:00:00", "+02:00")
+    assert load_folder(vacation, work)["android.mov"] == (datetime(2023, 7, 15, 15, 5), "UTC+02:00")
+    (vacation / "a.jpg").unlink()
+    assert load_folder(vacation, work)["android.mov"] == (datetime(2023, 7, 15, 13, 5), None)

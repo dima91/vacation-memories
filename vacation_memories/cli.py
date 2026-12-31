@@ -51,7 +51,7 @@ def _common_options() -> argparse.ArgumentParser:
     parser.add_argument("--log-format", default=unset, help="text or json")
     parser.add_argument("--quiet", action="store_const", const=True, default=unset, help="only warnings on the console")
     parser.add_argument("--nice", default=unset, help="lower the priority of the process and its children (0-19)")
-    parser.add_argument("--assume-tz", default=unset, help="time zone for the mtime fallback, e.g. Europe/Rome")
+    parser.add_argument("--assume-tz", default=unset, help="time zone for files without a date and for Android clips, e.g. Europe/Rome")
     parser.add_argument("--jobs", default=unset, help="parallel processes: auto or a number")
     parser.add_argument("--hwaccel", default=unset, help="auto, none or an accelerator name")
     parser.add_argument("--ollama-url", default=unset, help="Ollama server URL")

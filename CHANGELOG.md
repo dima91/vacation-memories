@@ -9,6 +9,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Fixed
 
+- Android clips are no longer placed 1 or 2 hours away (or on the day before) from the photos taken at the
+  same moment: their date is UTC and is now converted to local time.
 - Stopping an analysis no longer waits up to 60 s when a clip blocks `ffprobe`.
 - Editor: the preview of a new plan no longer fails to start, now and then, because two
   requests at the same time found the project busy.

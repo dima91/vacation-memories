@@ -40,7 +40,7 @@ class RankedCandidate:
     """A candidate that passed the technical threshold and the duplicate grouping, with its scores."""
 
     candidate: Candidate
-    captured_at: datetime  # naive, as written in the metadata, plus the offset of the segment in its clip
+    captured_at: datetime  # naive local time of the metadata, plus the offset of the segment in its clip
     date_source: str
     assumed_tz: str | None
     ai: VisionResult | None

@@ -235,9 +235,9 @@ class PlanElement:
     section: str | None = None
     description: str | None = None
     reason: str | None = None
-    captured_at: str | None = None  # naive ISO date and time, as written in the metadata
+    captured_at: str | None = None  # naive ISO date and time, local
     date_source: str | None = None  # "exif", "container" or "mtime"
-    assumed_tz: str | None = None  # only for the mtime fallback
+    assumed_tz: str | None = None  # for the mtime fallback and a converted UTC date
     timestamp: float | None = None  # destination, computed by `finalize_timeline`
     id: str = ""  # unique in the plan; the candidate id, or `user-<n>`; it does not change when the clip is trimmed
     origin: str = PLANNER
