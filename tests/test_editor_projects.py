@@ -2,10 +2,12 @@
 
 import json
 import os
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 from editor_fakes import editor_settings, make_media
 
+from vacation_memories.core.workdir import LOCK_NAME, WorkdirLock
 from vacation_memories.editor.errors import ApiError
 from vacation_memories.editor.projects import Projects, project_id
 
@@ -172,3 +174,17 @@ class TestSettings:
         project.save_settings({"duration": "1:00"})
         assert [path.name for path in project.workdir.glob(".project.json*")] == []
         assert os.stat(project.workdir / "project.json").st_mode & 0o077 == 0
+
+
+def test_requests_checking_a_free_project_at_the_same_time_do_not_find_it_busy(projects):
+    project = projects.open("trip")
+    (project.workdir / LOCK_NAME).touch()
+
+    def check(_):
+        return any(project.busy_elsewhere() for _ in range(500))
+
+    with ThreadPoolExecutor(8) as pool:
+        assert not any(pool.map(check, range(8)))
+    with WorkdirLock(project.workdir):
+        assert project.busy_elsewhere()  # a job of the CLI still shows
+
