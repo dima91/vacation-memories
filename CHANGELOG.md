@@ -13,6 +13,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - The temporary files of a render that was killed are removed by the next render.
 - The working folder no longer keeps every segment ever made: after a successful export only
   those of that video and of the last preview are left.
+- Editor: the previews of single clips and stretches are deleted when the editor starts, and
+  made again when asked for.
 
 ### Added
 

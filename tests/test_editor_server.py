@@ -2,12 +2,16 @@
 
 import http.client
 import json
+import signal
 import socket
+import threading
+import time
 
 import pytest
 from editor_fakes import HOST, JSON_HEADERS, RunningEditor, editor_settings, make_media
 
-from vacation_memories.editor.server import EditorApp, parse_range, plan_error_field
+from vacation_memories.core.process import ShutdownController
+from vacation_memories.editor.server import EditorApp, parse_range, plan_error_field, serve
 
 
 PAGE = "<!doctype html><title>Vacation Memories</title><div id=root></div>"
@@ -21,6 +25,27 @@ def editor(tmp_path_factory):
     app = EditorApp(editor_settings(media, tmp_path_factory.mktemp("server-work")), static_dir=static)
     with RunningEditor(app) as running:
         yield running
+
+
+def test_the_start_of_the_server_empties_the_clip_previews_only(tmp_path):
+    (tmp_path / "media").mkdir()
+    app = EditorApp(editor_settings(tmp_path / "media", tmp_path / "work"))
+    ui = app.projects.root / "trip-0123" / "ui"
+    preview, thumbnail = ui / "clips" / "a-b.mp4", ui / "thumbs" / "a.jpg"
+    for path in (preview, thumbnail):
+        path.parent.mkdir(parents=True)
+        path.write_bytes(b"x")
+    controller = ShutdownController()
+    running = threading.Thread(target=serve, args=(app, "127.0.0.1", 0, controller), daemon=True)
+    running.start()
+    try:
+        deadline = time.monotonic() + 5
+        while preview.exists() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert not preview.exists() and thumbnail.exists()
+    finally:
+        controller.request(signal.SIGTERM)
+        running.join(10)
 
 
 class TestRange:

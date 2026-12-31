@@ -11,6 +11,7 @@ import json
 import logging
 import math
 import os
+import shutil
 import threading
 from pathlib import Path
 
@@ -144,6 +145,12 @@ def waveform(workdir: Path, track: Path, runner: ToolRunner, buckets: int = WAVE
     finally:
         with contextlib.suppress(FileNotFoundError):
             temporary.unlink()
+
+
+def clear_clip_previews(projects_root: Path) -> None:
+    """Delete the clip previews of every project: a cache, made again on demand. Only for the start of the server."""
+    for folder in Path(projects_root).glob(f"*/{UI_DIR}/clips"):
+        shutil.rmtree(folder, ignore_errors=True)
 
 
 def clip_size(output: OutputSpec) -> tuple[int, int]:

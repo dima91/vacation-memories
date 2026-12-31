@@ -816,6 +816,7 @@ def serve(app: EditorApp, host: str, port: int, controller: ShutdownController) 
     """Serve until a signal arrives, then stop the job in an orderly way; the exit code is 128 + the signal."""
     server = make_server(app, host, port)
     controller.on_shutdown(lambda: threading.Thread(target=server.shutdown, name="shutdown", daemon=True).start())
+    media.clear_clip_previews(app.projects.root)  # before serving: no request is reading them
     logger.info("the editor listens on %s:%d (allowed hosts: %s)", host, port, ", ".join(sorted(app.allowed_hosts)))
     try:
         server.serve_forever(poll_interval=0.2)
