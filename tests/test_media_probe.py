@@ -20,7 +20,7 @@ def test_probe_reads_a_clip(tmp_path):
     assert video.r_frame_rate == 25 and video.avg_frame_rate == 25
     assert video.sample_aspect_ratio == 1 and video.rotation == 0 and not video.has_rotation_metadata
     assert video.displayed_size == (320, 180)
-    assert not video.is_hdr and not video.is_high_bit_depth and not video.frame_rate_is_irregular
+    assert not video.is_hdr and not video.frame_rate_is_irregular
     assert info.audio is None
     assert info.format_duration == pytest.approx(1.0, abs=0.05)
 
@@ -50,12 +50,12 @@ def test_non_square_pixels_are_stretched_in_the_displayed_size(tmp_path):
     assert video.displayed_size == (320, 180)
 
 
-def test_high_bit_depth_and_hdr_flags(tmp_path):
+def test_hdr_flag(tmp_path):
     path = tmp_path / "hlg.mp4"
     ffmpeg("-f", "lavfi", "-i", "color=c=gray:s=64x64:r=10:d=1", "-c:v", "libx264", "-pix_fmt", "yuv420p10le",
            "-color_trc", "arib-std-b67", "-colorspace", "bt2020nc", "-color_primaries", "bt2020", str(path))
     video = probe(path, RUNNER).video
-    assert video.is_high_bit_depth and video.is_hdr
+    assert video.is_hdr
 
 
 def test_unreadable_file_raises_probe_error(tmp_path):

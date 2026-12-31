@@ -102,7 +102,6 @@ def test_duration_is_checked_against_the_plan_with_a_tolerance(tmp_path):
 
 def test_missing_or_wrong_audio_is_reported(tmp_path):
     assert names(final_checks(final_file(tmp_path, audio=False))) == ["audio-stream"]
-    assert failed(final_checks(final_file(tmp_path, audio=False, name="silent.mp4"), expect_audio=False)) == []
     assert names(final_checks(final_file(tmp_path, name="mono.mp4", channels=1))) == ["audio-format"]
     assert names(final_checks(final_file(tmp_path, name="44k.mp4", rate=44100))) == ["audio-format"]
 

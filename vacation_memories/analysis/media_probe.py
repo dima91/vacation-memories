@@ -6,7 +6,6 @@ it, for the variable-frame-rate detection and for the cheap timestamp check of t
 """
 
 import json
-import re
 import statistics
 from dataclasses import dataclass
 from fractions import Fraction
@@ -43,7 +42,6 @@ class VideoStream:
     color_primaries: str | None
     color_space: str | None
     codec: str | None
-    bit_depth: int | None
 
     @property
     def displayed_size(self) -> tuple[int, int]:
@@ -54,12 +52,6 @@ class VideoStream:
     @property
     def is_hdr(self) -> bool:
         return self.color_transfer in HDR_TRANSFERS
-
-    @property
-    def is_high_bit_depth(self) -> bool:
-        return bool(self.bit_depth and self.bit_depth > 8) or bool(
-            self.pix_fmt and re.search(r"(9|10|12|14|16)(le|be)$", self.pix_fmt)
-        )
 
     @property
     def frame_rate_is_irregular(self) -> bool:
@@ -188,7 +180,6 @@ def parse_video_stream(stream: dict) -> VideoStream:
         raise ProbeError("the video stream has no size")
     sar = _fraction(str(stream.get("sample_aspect_ratio", "1:1")).replace(":", "/"), Fraction(1))
     rotation, has_rotation = stream_rotation(stream)
-    bits = stream.get("bits_per_raw_sample")
     return VideoStream(
         index=int(stream.get("index", 0)),
         width=int(stream["width"]),
@@ -206,7 +197,6 @@ def parse_video_stream(stream: dict) -> VideoStream:
         color_primaries=stream.get("color_primaries"),
         color_space=stream.get("color_space"),
         codec=stream.get("codec_name"),
-        bit_depth=int(bits) if str(bits).isdigit() else None,
     )
 
 

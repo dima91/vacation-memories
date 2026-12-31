@@ -29,10 +29,6 @@ class Encoder:
     input_args: list[str] = field(default_factory=list)  # before the inputs (e.g. the VAAPI device)
     filter_suffix: str = ""  # appended to the video chain (e.g. the upload to the GPU)
 
-    @property
-    def is_software(self) -> bool:
-        return self.name == SOFTWARE_ENCODER
-
 
 def thread_args(threads: int | None) -> tuple[list[str], list[str], list[str]]:
     """Thread options for decoders (before each input), filters (global) and the encoder (before the output)."""

@@ -14,7 +14,6 @@ from vacation_memories.planning.edit_plan import (
     MusicTrack,
     OutputSpec,
     PlanElement,
-    PlanError,
     finalize_timeline,
     plan_from_dict,
     plan_layout,
@@ -29,14 +28,11 @@ from vacation_memories.planning.plan_rules import (
     PHOTO_MIN_SECONDS,
     check_plan,
     effect_room,
-    ensure_valid,
     music_length,
     music_offset_limits,
-    music_slots,
     photo_limits,
     plan_duration,
     plan_limits,
-    remove_part,
     trim_limits,
 )
 from vacation_memories.planning.transitions import USER, TransitionRules, layout_timeline, seconds_to_frames
@@ -269,37 +265,9 @@ class TestMusic:
     def two_tracks(self, offset=0.0):
         return MusicPlan((track("a.mp3", (0, 10), (20, 25, True)), track("b.mp3", (5, 15))), offset)
 
-    def test_the_parts_follow_one_another_on_the_axis_of_the_video(self):
-        slots = music_slots(self.two_tracks())
-        assert [(s.track, s.part, s.file, s.start, s.end, s.muted) for s in slots] == [
-            (0, 0, "a.mp3", 0, 10, False), (0, 1, "a.mp3", 10, 15, True), (1, 0, "b.mp3", 15, 25, False)]
+    def test_the_length_of_the_music_is_the_sum_of_its_parts_muted_ones_included(self):
         assert music_length(self.two_tracks()) == 25
-
-    def test_a_positive_offset_starts_the_music_later_and_a_negative_one_skips_its_beginning(self):
-        assert [s.start for s in music_slots(self.two_tracks(offset=3.5))] == [3.5, 13.5, 18.5]
-        assert [s.start for s in music_slots(self.two_tracks(offset=-4.0))] == [-4.0, 6.0, 11.0]  # the first part begins before 0
-
-    def test_no_tracks_no_slots(self):
-        assert music_slots(MusicPlan()) == [] and music_length(MusicPlan()) == 0
-
-    def test_deleting_a_part_shifts_the_following_ones(self):
-        music = remove_part(self.two_tracks(), 0, 0)
-        assert [(s.file, s.start, s.end) for s in music_slots(music)] == [("a.mp3", 0, 5), ("b.mp3", 5, 15)]
-        assert music.tracks[0].parts == (MusicPart(20, 25, True),)
-
-    def test_deleting_the_last_part_of_a_track_removes_the_track(self):
-        music = remove_part(self.two_tracks(), 1, 0)
-        assert [t.file for t in music.tracks] == ["a.mp3"]
-        assert music_length(music) == 15
-
-    def test_deleting_the_only_part_leaves_a_video_without_music(self):
-        music = remove_part(MusicPlan((track("a.mp3", (0, 10)),), 2.0), 0, 0)
-        assert music.tracks == () and music.offset == 2.0 and music_slots(music) == []
-
-    def test_deleting_a_part_does_not_touch_the_original(self):
-        original = self.two_tracks()
-        remove_part(original, 0, 0)
-        assert len(original.tracks[0].parts) == 2
+        assert music_length(MusicPlan()) == 0
 
     def test_the_shift_leaves_at_least_a_second_of_music_in_the_video(self):
         limits = music_offset_limits(self.two_tracks(), 120.0)  # 25 s of music, a 120 s video
@@ -419,12 +387,6 @@ class TestChecks:
     def test_every_problem_is_listed_with_its_place(self):
         plan = plan_of(photo(0.5, duration_origin="user"), moment(0.0, 0.5), photo(40.0, name="q.jpg", duration_origin="user"))
         assert [p.split(":")[0] for p in problems(plan)] == ["elements[0].duration", "elements[1]", "elements[2].duration"]
-
-    def test_ensure_valid_names_the_first_problem_and_counts_the_others(self):
-        plan = plan_of(photo(0.5, duration_origin="user"), photo(40.0, name="q.jpg", duration_origin="user"))
-        with pytest.raises(PlanError, match=r"elements\[0\]\.duration: a photo lasts between 1 and 30 s, got 0\.5 \(and 1 more\)"):
-            ensure_valid(plan, RULES)
-        ensure_valid(plan_of(photo(4.0)), RULES)
 
     def test_a_plan_that_passes_checks_gives_the_same_layout_for_the_renderer_and_the_editor(self):
         plan = plan_of(photo(4.0), photo(4.0, name="q.jpg"), moment(0.0, 6.0))

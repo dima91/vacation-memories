@@ -27,7 +27,7 @@ def test_fps_mode_depends_on_the_ffmpeg_version():
 
 def test_software_encoder_arguments():
     encoder = software_encoder("veryfast", 16)
-    assert encoder.is_software and encoder.name == SOFTWARE_ENCODER
+    assert encoder.name == SOFTWARE_ENCODER
     args = encoder.codec_args
     assert args[args.index("-preset") + 1] == "veryfast" and args[args.index("-crf") + 1] == "16"
     assert args[args.index("-pix_fmt") + 1] == "yuv420p"
@@ -47,7 +47,7 @@ def test_hardware_candidates():
 
 def test_default_is_software_with_no_reason_to_explain():
     encoder, reason = choose_assembly_encoder("none", HW, RUNNER, CONFIG, preview=False)
-    assert encoder.is_software and reason is None
+    assert encoder.name == SOFTWARE_ENCODER and reason is None
 
 
 def test_preview_uses_the_fast_preset():
@@ -57,7 +57,7 @@ def test_preview_uses_the_fast_preset():
 
 def test_no_matching_encoder_falls_back_to_software():
     encoder, reason = choose_assembly_encoder("vaapi", ("h264_nvenc",), RUNNER, CONFIG, preview=False)
-    assert encoder.is_software and "no hardware H.264 encoder matches --hwaccel vaapi" in reason
+    assert encoder.name == SOFTWARE_ENCODER and "no hardware H.264 encoder matches --hwaccel vaapi" in reason
 
 
 def test_hardware_that_does_not_work_falls_back_to_software():
@@ -65,7 +65,7 @@ def test_hardware_that_does_not_work_falls_back_to_software():
     info = detect_ffmpeg(DetectionEnv(), lambda message: None)
     assert "h264_vaapi" in info.hw_encoders
     encoder, reason = choose_assembly_encoder("auto", info.hw_encoders, RUNNER, CONFIG, preview=False)
-    assert encoder.is_software
+    assert encoder.name == SOFTWARE_ENCODER
     assert reason.startswith("hardware encoding does not work here (") and "h264_vaapi" in reason
 
 

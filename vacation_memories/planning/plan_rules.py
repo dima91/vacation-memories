@@ -35,9 +35,7 @@ from vacation_memories.planning.edit_plan import (
     VIDEO,
     EditPlan,
     MusicPlan,
-    MusicTrack,
     PlanElement,
-    PlanError,
     plan_layout,
 )
 from vacation_memories.planning.transitions import USER, TransitionRules
@@ -104,18 +102,6 @@ class Violation:
 
     def __str__(self) -> str:
         return f"{self.path}: {self.message}"
-
-
-@dataclass(frozen=True)
-class MusicSlot:
-    """A part of a track on the video's time axis (after the shift): it may start before 0 or end after the video."""
-
-    track: int
-    part: int
-    file: str
-    start: float
-    end: float
-    muted: bool
 
 
 @dataclass(frozen=True)
@@ -221,19 +207,6 @@ def _gaps(taken: list[Window], length: float) -> list[Window]:
 # --- music -----------------------------------------------------------------------------------------------
 
 
-def music_slots(music: MusicPlan) -> list[MusicSlot]:
-    """The parts one after the other on the video's time axis, the shift (`offset`) applied.
-
-    Muted parts take their time: they only make no sound. Deleting a part shifts the following ones.
-    """
-    slots, cursor = [], music.offset
-    for number, track in enumerate(music.tracks):
-        for position, part in enumerate(track.parts):
-            slots.append(MusicSlot(number, position, track.file, cursor, cursor + part.length, part.muted))
-            cursor += part.length
-    return slots
-
-
 def music_length(music: MusicPlan) -> float:
     return sum(part.length for track in music.tracks for part in track.parts)
 
@@ -243,19 +216,6 @@ def music_offset_limits(music: MusicPlan, video_duration: float) -> Limits:
     low = -max(0.0, music_length(music) - MUSIC_MIN_AUDIBLE_SECONDS)
     high = max(0.0, video_duration - MUSIC_MIN_AUDIBLE_SECONDS)
     return Limits(low, high)
-
-
-def remove_part(music: MusicPlan, track: int, part: int) -> MusicPlan:
-    """Delete a part: the following ones shift to fill its place, and a track left without parts goes away."""
-    tracks = []
-    for number, current in enumerate(music.tracks):
-        if number != track:
-            tracks.append(current)
-            continue
-        parts = tuple(item for position, item in enumerate(current.parts) if position != part)
-        if parts:
-            tracks.append(MusicTrack(current.file, parts))
-    return MusicPlan(tuple(tracks), music.offset)
 
 
 # --- limits of a whole plan ---------------------------------------------------------------------------------
@@ -319,14 +279,6 @@ def check_plan(
     if plan.music is not None:
         _check_music(plan, rules, track_durations or {}, violations)
     return violations
-
-
-def ensure_valid(plan: EditPlan, rules: TransitionRules, **known_lengths) -> None:
-    """Raise a `PlanError` (exit code 2) naming the first rule the plan breaks."""
-    violations = check_plan(plan, rules, **known_lengths)
-    if violations:
-        more = f" (and {len(violations) - 1} more)" if len(violations) > 1 else ""
-        raise PlanError(f"{violations[0]}{more}")
 
 
 def _check_photo(element: PlanElement, where: str, violations: list[Violation]) -> None:

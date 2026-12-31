@@ -108,9 +108,6 @@ class CacheManager:
                 (os.fsencode(media.rel_path), media.size, media.mtime_ns, params, json.dumps(data)),
             )
 
-    def count_metadata(self) -> int:
-        return self._conn.execute("SELECT COUNT(*) FROM metadata").fetchone()[0]
-
     def get_technical(self, media: MediaFile, params: str) -> list | None:
         """Return the cached candidates of one file (technical analysis), or None if missing or stale.
 
@@ -130,9 +127,6 @@ class CacheManager:
                 "INSERT OR REPLACE INTO technical (rel_path, size, mtime_ns, params, data) VALUES (?, ?, ?, ?, ?)",
                 (os.fsencode(media.rel_path), media.size, media.mtime_ns, params, json.dumps(data)),
             )
-
-    def count_technical(self) -> int:
-        return self._conn.execute("SELECT COUNT(*) FROM technical").fetchone()[0]
 
     def get_vision(self, media: MediaFile, timestamp: float | None, params: str) -> dict | None:
         """Return the cached answer of the vision model for one frame, or None if missing or stale.
@@ -173,9 +167,6 @@ class CacheManager:
                 "VALUES (?, ?, ?, ?, ?, ?)",
                 (os.fsencode(media.rel_path), _timestamp_ms(timestamp), params, media.size, media.mtime_ns, failures),
             )
-
-    def count_vision(self) -> int:
-        return self._conn.execute("SELECT COUNT(*) FROM vision").fetchone()[0]
 
     def close(self) -> None:
         self._conn.close()

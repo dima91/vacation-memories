@@ -10,6 +10,11 @@ def media_file(rel="day1/a.jpg", size=10, mtime_ns=1_000, root=Path("/media")) -
     return MediaFile(path=root / rel, rel_path=Path(rel), kind="photo", size=size, mtime_ns=mtime_ns)
 
 
+def rows(cache: CacheManager, table: str) -> int:
+    with sqlite3.connect(cache.path) as conn:
+        return conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+
+
 def test_miss_then_hit_after_put(tmp_path):
     with CacheManager(tmp_path) as cache:
         assert cache.get_metadata(media_file(), "tz=") is None
@@ -38,7 +43,7 @@ def test_put_replaces_the_previous_entry_of_the_same_file(tmp_path):
         cache.put_metadata(media_file(size=11), "", {"a": 2})
         assert cache.get_metadata(media_file(), "") is None
         assert cache.get_metadata(media_file(size=11), "") == {"a": 2}
-        assert cache.count_metadata() == 1
+        assert rows(cache, "metadata") == 1
 
 
 def test_key_is_relative_so_a_moved_media_folder_still_hits(tmp_path):
@@ -104,7 +109,7 @@ class TestVisionResults:
             cache.put_vision(media_file("v.mp4"), 4.0, self.PARAMS, {"a": 2})
             assert cache.get_vision(media_file("v.mp4"), 1.0, self.PARAMS) == {"a": 1}
             assert cache.get_vision(media_file("v.mp4"), 4.0, self.PARAMS) == {"a": 2}
-            assert cache.count_vision() == 2
+            assert rows(cache, "vision") == 2
 
     def test_a_timestamp_differing_by_less_than_a_millisecond_is_the_same_frame(self, tmp_path):
         with CacheManager(tmp_path) as cache:
@@ -141,7 +146,7 @@ class TestTechnicalAnalysis:
             assert cache.get_technical(media_file(), "p1") == [{"start": None}]
             assert cache.get_technical(media_file(), "p2") is None
             assert cache.get_technical(media_file(size=11), "p1") is None
-            assert cache.count_technical() == 1
+            assert rows(cache, "technical") == 1
 
 
 class TestVisionFailures:

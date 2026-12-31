@@ -86,14 +86,13 @@ def check_final(
     size: tuple[int, int],
     fps: Fraction,
     planned_duration: float,
-    expect_audio: bool = True,
 ) -> list[Check]:
     """The checks listed for the final file: duration, codecs, sync, timestamps."""
     try:
         info = probe(path, runner)
     except ProbeError as error:
         return [_check("readable", False, str(error))]
-    checks = _stream_checks(info, config, size, fps, planned_duration, expect_audio)
+    checks = _stream_checks(info, config, size, fps, planned_duration)
     try:
         packets = video_packet_times(path, runner, seconds=None)
     except ProbeError as error:
@@ -103,7 +102,7 @@ def check_final(
     return checks
 
 
-def _stream_checks(info: Probe, config: RenderConfig, size, fps, planned: float, expect_audio: bool) -> list[Check]:
+def _stream_checks(info: Probe, config: RenderConfig, size, fps, planned: float) -> list[Check]:
     video, audio = info.video, info.audio
     if video is None:
         return [_check("video-stream", False, "no video stream")]
@@ -123,8 +122,6 @@ def _stream_checks(info: Probe, config: RenderConfig, size, fps, planned: float,
             f"r_frame_rate {video.r_frame_rate}, avg_frame_rate {video.avg_frame_rate}, expected {fps}",
         ),
     ]
-    if not expect_audio:
-        return checks
     if audio is None:
         checks.append(_check("audio-stream", False, "no audio stream"))
         return checks
