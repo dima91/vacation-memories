@@ -174,6 +174,7 @@ docker compose run --rm --no-deps -T app --no-ai --duration 90s
 | `--model`, `--ai-frames`, `--ai-time-budget` | vision model, a fixed number of analyzed photos and clip segments, or the seconds the AI may take (default 3000) |
 | `--ai-samples-per-segment` | frames of each part of a clip the vision model sees (default 1), in place of `ai_samples_per_segment` of the configuration |
 | `--ai-timeout` | seconds the vision model may take for one frame (default 120), with one retry |
+| `--no-audio-analysis` | do not analyze the sound of the clips: it does not count in the choice, and the plan leaves every clip silent |
 | `--ollama-url`, `--allow-remote-ollama` | address of Ollama; one that is not on this machine is refused unless allowed |
 | `--assume-tz` | time zone of the files without a date in their metadata and of Android clips, e.g. `Europe/Rome` (`ASSUME_TZ` in `.env`) |
 | `--jobs`, `--hwaccel`, `--nice` | parallel FFmpeg processes (`auto` or a number), hardware encoder (default `none`), lower priority (0-19) |
@@ -209,7 +210,7 @@ docker compose run --rm -T app --duration 3m --music /music/track.mp3
 
 | Command | What it does |
 | --- | --- |
-| `doctor` | checks the installation and exits with 0 unless a check fails: Python, the image version, FFmpeg with the encoders and filters it needs, the Python libraries, the HEIC decoder (a warning if missing), that the working folder is writable and has free space, the container limits, and Ollama with the model (not with `--no-ai`) |
+| `doctor` | checks the installation and exits with 0 unless a check fails: Python, the image version, FFmpeg with the encoders and filters it needs, the Python libraries, the HEIC decoder (a warning if missing), that the working folder is writable and has free space, the container limits, Ollama with the model (not with `--no-ai`), and the model that classifies the sound of the clips (a warning if missing) |
 | `bench vision` | seconds per frame of the vision model on this machine; `--images <folder>` uses your own photos, `--count N` how many (default 5) |
 | `serve` | the editor's web server (see "Editor"); `--host` (default `127.0.0.1`), `--port` (default 8000) and `--allowed-host HOST:PORT`, repeatable. Compose already runs it behind `nginx` |
 | `evaluate synthetic`, `prepare`, `report` | the measurement of the edit (see "Evaluation") |
@@ -224,8 +225,10 @@ lists the options of each command.
    exposure, contrast, black frames): below the threshold it is discarded, and of a group of near-duplicates only
    the best is kept. With the AI, the vision model gives each analyzed photo or part a moment type (`scenery`, `social`,
    `action`, `detail`, `transition`, `other`) and a value from 1 to 5. The final score weighs the narrative side
-   (AI value, uniqueness, variety, motion, spread over time) more than the technical one. Without the AI there are
-   no moment types, and the narrative side uses only uniqueness, motion and spread over time.
+   (AI value, uniqueness, variety, motion, spread over time, sound) more than the technical one. Without the AI there
+   are no moment types, and the narrative side uses only uniqueness, motion, spread over time and sound. The sound of
+   the clips is classified by a small local model in the image, with or without the AI: speech, laughter, applause or
+   live music raise the score, and a part with interesting sound is kept even below the technical threshold.
 2. **Time order.** The capture time comes from EXIF `DateTimeOriginal` (then `DateTimeDigitized`, `DateTime`) for
    photos, and from `com.apple.quicktime.creationdate` or `creation_time`, the start of the recording, for clips. A
    part of a clip takes the start of the recording plus its position in the file. A file without a date in its
@@ -354,8 +357,8 @@ the same value as the interrupted run.
 
 The editor is a local web server on top of the CLI: the analysis, the plan and the rendering stay the CLI, run as
 child processes on the same files, so a project can be continued from either. The interface is in Italian, in React and
-TypeScript (`frontend/`). It shows the analysis and the plan, and lets you edit the clips, the transitions and the music,
-preview the result and export the video.
+TypeScript (`frontend/`). It shows the analysis and the plan, and lets you edit the clips, their sound, the transitions
+and the music, preview the result and export the video.
 
 ```sh
 docker compose build editor           # after every change of the code
@@ -376,16 +379,17 @@ other web page open in your browser can use it.
 
 - **The flow.** The first page lists the folders under `MEDIA_DIR` with the number of photos and videos and the state of
   their project. A folder without a plan opens the settings (duration, structure, format, music, AI) and, with
-  "Analizza", the analysis with its progress and a stop button; if Ollama is not available the page offers to wait or to
-  continue without AI. A folder with a plan opens the editor: the Media panel (photos by interest score, videos with
+  "Analizza", the analysis with its progress and a stop button, then its report; if you asked for the AI and Ollama is not
+  available, the page offers to wait or to continue without it. A new project has the defaults of the CLI, except 1440p
+  instead of 1080p and hardware acceleration `auto`. A folder with a plan opens the editor: the Media panel (photos by interest score, videos with
   their moments, transitions, music), the Detail panel (preview, scores, limits, the summary of the whole video) and the
-  timeline with zoom, scrolling, the playhead, the transitions on the clips and the music. The settings stay reachable
+  timeline with zoom (also Ctrl and the mouse wheel), scrolling, the playhead, the transitions on the clips and the music. The settings stay reachable
   from the top bar. The address holds the project (`#/p/<id>`), so a reload comes back to it.
 - **Editing the clips.** Photos and moments go into the timeline by dragging them from the Media panel (or with "Aggiungi
   alla timeline", "Aggiungi tutte" for a group and "Aggiungi i momenti" for a video); a clip is reordered by dragging it
   (or with the "Sposta prima" and "Sposta dopo" buttons, or Alt and the arrows). A photo lasts 1 to 30 seconds: drag the
-  two handles of the selected photo, use the slider of the Detail panel or the arrow keys (0.1 s, Shift 1 s). "Nascondi"
-  (a photo) and "Elimina" (a moment) take an item out of the timeline and tell the planner not to choose it again;
+  two handles of the selected photo, use the slider of the Detail panel or the arrow keys (0.1 s, Shift 1 s). "Nascondi la
+  foto" and "Elimina il momento" take an item out of the timeline and tell the planner not to choose it again;
   "Ripristina" brings a photo back, a deleted moment only returns with Undo. Every limit comes from the server, which
   checks the plan again on every save.
 - **Moments and clips.** The bar of a video in the Videos tab shows its moments (dashed: what passed the analysis), the
@@ -402,8 +406,8 @@ other web page open in your browser can use it.
   the selection. While another process uses the project, or the analysis runs, the plan is read-only.
 - **A new plan.** "Rigenera il piano…" in the settings builds the plan again, after a confirmation. A copy of the
   current plan always goes into `plan_history/` (the last 30), and the hidden photos and deleted moments are not chosen
-  again. A clip only taken out of the timeline can be chosen again: for what must not come back use "Nascondi" or
-  "Elimina".
+  again. A clip only taken out of the timeline can be chosen again: for what must not come back use "Nascondi la
+  foto" or "Elimina il momento".
 - **Problems of the analysis.** When something failed that a new run may solve (a file that could not be read, an AI frame
   that timed out or was left out of the time budget), the report button, at the end of the analysis and in the top bar,
   shows a warning, and its tooltip says what and how many. The report explains each problem and what to do, and offers two
@@ -433,7 +437,7 @@ other web page open in your browser can use it.
   leave uncovered). The whole music is shifted against the video by dragging the body of a part, the arrow keys on it
   (0.1 s, Shift 1 s) or the Detail slider, and "Riporta la musica all'inizio" brings it back; the part beyond the end of the
   video is dimmed, and the export cuts it there with the final fade-out. Once the plan has a `music` block it replaces the
-  `--music` option.
+  `--music` option and the music chosen in the settings, of which only the first track is used.
 - **Editing the sound of the clips.** The "Audio video" lane, under the clips, shows the sound of every video clip: what
   is heard is in color. A click on it selects the sound apart from the clip: the Detail panel has the volume (0 to 150%),
   the fade-in, the fade-out and "Disattiva audio" ("Attiva audio" on a silent clip, which makes the whole clip heard); the
@@ -523,19 +527,20 @@ chmod +x vacation-memories-X.Y.Z-linux-x86_64
 The menu entry points to the file where it is, so run `--install-desktop` again if you move it. Then a double click
 works.
 
-On the first start the window asks the folders (the vacations, where to write the projects and videos, the music), saves
-the answers in `~/.config/vacation-memories/`, downloads the application image from Docker Hub (a few minutes, once),
-starts the editor and shows it. To finish, press "Esci" in the editor (it asks first) or close the window: either way
+On the first start the window asks the folders (the vacations, where to write the projects and videos, the music), the
+time zone, the vision model and whether to use the Intel GPU and the SELinux setting (both already set to what it finds on
+the machine), and saves the answers in `~/.config/vacation-memories/`. Then it downloads the application image from Docker
+Hub, starts the editor and Ollama, downloads the vision model (about 3.3 GB) and shows the editor when all is ready: the
+downloads happen once and can take many minutes. If Ollama does not start or the model cannot be downloaded, the window
+says so and opens the editor anyway, which works without it. To finish, press "Esci" in the editor (it asks first) or close the window: either way
 the containers are stopped, even while they are still starting, and a dialog shows them stopping. "Esci" keeps the same
 window; after you close the window a small one takes its place. It goes away only when every container is stopped; if
-some may still be running it stays and says so: then run `--stop`. `--reconfigure` (or the "Change folders and settings" action of the menu entry) asks the folders again; `--stop` stops a running launcher and its containers;
+some may still be running it stays and says so: then run `--stop`. `--reconfigure` (or the "Change folders and settings" action of the menu entry) asks the folders and settings again; `--stop` stops a running launcher and its containers;
 `--browser PATH` chooses another Chrome; the log is
 `~/.config/vacation-memories/launcher.log`. The folder for the projects and videos must be new, empty or already used by
 the application, not the home folder itself and not inside the folder of the vacations. Your repository `.env` is not
-used by the launcher. The launcher runs the editor (and Ollama, in the background, with the Intel GPU if `/dev/dri`
-exists) and creates the volume
-`vacation-ollama-models` if it is missing (`docker volume create`, harmless when it exists); if that fails, Ollama is
-not started and the editor works without it. For the command line and the `evaluate` commands use the repository (see
+used by the launcher. The launcher creates the volume `vacation-ollama-models` if it is missing (`docker volume create`,
+harmless when it exists). For the command line and the `evaluate` commands use the repository (see
 "Installation").
 
 To remove what the launcher left on the computer, run `--uninstall`: it stops the launcher, removes the containers and
@@ -934,11 +939,11 @@ other modules by role:
 | Subpackage | Contents |
 | --- | --- |
 | `core/` | configuration, `doctor`, runtime profile, FFmpeg runner and orderly shutdown, workdir lock and `status.json`, atomic writes, logging, exit codes |
-| `analysis/` | scanning, metadata, probing, scenes, frame sampling, technical quality, duplicates, analysis cache; `runner` runs the whole analysis of a folder |
+| `analysis/` | scanning, metadata, probing, scenes, frame sampling, technical quality, duplicates, classifier of the sound of the clips, analysis cache; `runner` runs the whole analysis of a folder |
 | `ai/` | Ollama client, vision prompt and schema, vision analyzer, `bench vision` |
 | `planning/` | selection weights, ranking, narrative planner, edit plan, transitions, `--duration`/`--resolution`/`--aspect`, estimates |
-| `rendering/` | segments (phase A), assembly (phase B), effects of the clips, music, filters, encoders, checks of the output |
-| `editor/` | the `serve` subcommand: HTTP server and API, projects, jobs, catalog, thumbnails, waveforms and per-clip previews, and `static/` (the built interface: it exists only in the image) |
+| `rendering/` | segments (phase A), assembly (phase B), effects and sound of the clips, music, filters, encoders, checks of the output |
+| `editor/` | the `serve` subcommand: HTTP server and API, projects, jobs, catalog, report of the analysis, thumbnails, waveforms and per-clip previews, and `static/` (the built interface: it exists only in the image) |
 | `evaluate/` | the `evaluate` subcommand and the synthetic media generator (`synthetic_media`) |
 
 The tests stay flat in `tests/`, one `test_<module>.py` per module. The sources of the interface are in `frontend/`,
@@ -959,14 +964,14 @@ The GitHub Actions workflow `.github/workflows/ci.yml` runs the same commands as
 On a tag `vX.Y.Z` the workflow also checks that `X.Y.Z` is the `__version__` of the package. The tests with the real
 model (`-m ollama`) do not run in CI: `scripts/test-all.sh` runs them only with `--with-ollama`, which needs the model in the Docker volume.
 
-**Releasing.** The `publish-image` job builds the `runtime` target and pushes `<IMAGE_NAME>:X.Y.Z`, plus
-`<IMAGE_NAME>:X.Y`, `:X`, `:latest` and `:sha-<commit>` unless the version is a pre-release (`X.Y.Z-rc1`). Both jobs call
+**Releasing.** The `publish-image` job builds the `runtime` target and pushes `<IMAGE_NAME>:X.Y.Z` and
+`:sha-<commit>`, plus `:X.Y`, `:X` and `:latest` unless the version is a pre-release (`X.Y.Z-rc1`). Both jobs call
 `scripts/build.sh`; the tags come from `scripts/ci_image_tags.sh`, which also refuses an unusable name or tag. Set up once, on GitHub (Settings → Secrets and
 variables → Actions) and on Docker Hub:
 
 | Where | Name | Value |
 | --- | --- | --- |
-| Variable | `IMAGE_NAME` | `<namespace>/<image_name>`, lowercase, **without** `docker.io/` (e.g. `yourname/vacation-memories`) |
+| Variable | `IMAGE_NAME` | `<namespace>/vacation-memories`, lowercase, **without** `docker.io/`. Only the namespace is read: `scripts/build.sh` always names the image `vacation-memories` |
 | Secret | `DOCKERHUB_USERNAME` | your Docker Hub user |
 | Secret | `DOCKERHUB_TOKEN` | an access token of that account with read and write permission |
 
@@ -1050,7 +1055,6 @@ To go back to the GPU, comment out `OLLAMA_VULKAN=0` again (or restore the overr
 | `UI-SPEC.md` | the specification of the editor: API, plan schema, interface and launcher |
 | `CHANGELOG.md` | the changes of every version (it is also the text of the GitHub releases) |
 | `frontend/THIRD-PARTY.md` | versions and licenses of the interface's dependencies and fonts |
-| `docs/ui-mockup/` | the interface mockup the editor was built from |
 
 ## License
 

@@ -33,6 +33,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
   settings. Photos are unchanged, and `--ai-frames` still counts photos and segments.
   More frames take longer; with a time budget, fewer candidates may be analyzed.
 
+### Changed
+
+- The preview is much quicker to update: only the clips that changed are encoded again, and the video
+  is joined without encoding it a second time.
+- The zoom of a photo no longer depends on its place in the video, so moving or removing a clip does
+  not encode the photos after it again. Two photos in a row may now zoom the same way.
+
 ### Upgrade notes
 
 - Update the image together with `docker/compose.toml`: an older image rejects the new key.
