@@ -122,6 +122,16 @@ def test_temporary_files_are_removed_but_segments_are_kept(media, tmp_path):
     assert list((work / "segments").glob(".*")) == []
 
 
+def test_a_render_removes_what_killed_renders_left_behind(media, tmp_path):
+    work = tmp_path / "work"
+    for leftover in ("tmp/render-dead/block-0000.mp4", "tmp/estimate-dead/sample.mp4", "segments/.abc.7.0.tmp.mp4"):
+        (work / leftover).parent.mkdir(parents=True, exist_ok=True)
+        (work / leftover).write_bytes(b"x")
+    render(make_plan([video_element("red.mp4", 0, 2)]), media, tmp_path)
+    assert list((work / "tmp").iterdir()) == []
+    assert list((work / "segments").glob(".*")) == []
+
+
 # --- final dimensions ---------------------------------------------------------------------------
 
 

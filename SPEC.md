@@ -455,7 +455,7 @@ At plan level: `schema_version`, `requested_duration`, `planned_duration`, `outp
 - Uniform resolution and fps according to `--resolution`/`--aspect`; sources with proportions different from the output (e.g. vertical videos in a 16:9 edit, or the reverse) are placed on a blurred background, without distorting or cropping by default.
 - Photos into clips with a slight Ken Burns (`zoompan`), EXIF orientation respected. Each photo zooms in or out according to its path, so a photo that moves in the plan keeps its segment (two photos in a row may zoom the same way).
 - H.264 + AAC encoding. Default encoder `libx264` (software, more predictable); hardware acceleration is optional and chosen with `--hwaccel` (see "Runtime profile"). The fades and the cuts follow the rules in "Transitions" below.
-- Intermediate files in the working folder. The normalized segments (`<workdir>/segments/`) remain as a cache for later renders and can be deleted by hand to free space, because they are regenerated; the other temporary files are cleaned up at the end of rendering. On error, what is needed to resume is kept.
+- Intermediate files in the working folder. The normalized segments (`<workdir>/segments/`) remain as a cache for later renders and can be deleted by hand to free space, because they are regenerated; the other temporary files are cleaned up at the end of rendering, and those of a render that was killed at the start of the next one. On error, what is needed to resume is kept.
 
 #### Two-phase rendering and normalization
 
