@@ -101,6 +101,7 @@ class SegmentBuilder:
         )
         self._probes: dict[Path, Probe] = {}
         self._variable_rate: dict[Path, bool] = {}
+        self.used: set[str] = set()  # names, without suffix, of the segments and pieces this render needs
 
     def frames_for(self, element: PlanElement) -> int:
         return max(1, seconds_to_frames(element.duration, self.fps))
@@ -115,6 +116,7 @@ class SegmentBuilder:
         except OSError as error:
             return self._skip(result, f"source not readable: {error.strerror or error}")
         path = self.segments_dir / f"{self._key(element, stat, frames)}.mp4"
+        self.used.add(path.stem)
 
         if path.exists() and not failed(self._check(path, frames)):
             result.status, result.path = REUSED, path
@@ -155,6 +157,7 @@ class SegmentBuilder:
         identity = [segment.stem, [astuple(fade) for fade in fades]]
         name = hashlib.sha256(json.dumps(identity).encode()).hexdigest()[:24]
         path = self.segments_dir / f"{name}.mp4"
+        self.used.add(name)
         if path.exists() and not failed(self._check(path, frames)):
             return path
         candidate = self.segments_dir / f".{name}.{os.getpid()}.{index}.tmp.mp4"

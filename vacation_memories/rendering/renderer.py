@@ -19,6 +19,8 @@ Nothing is written outside the workdir except the output file. A failed check le
 and raises `Interrupted` (exit code 128 + signal), with the finished segments kept for the next run.
 """
 
+import contextlib
+import json
 import logging
 import os
 import shutil
@@ -229,6 +231,7 @@ def _render(plan, input_dir, workdir, output, options, ffmpeg, controller, statu
     segments_dir, tmp_root = workdir / "segments", workdir / "tmp"
     for folder in (segments_dir, tmp_root):
         folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    _remove_leftovers(segments_dir, tmp_root)
     work = Path(tempfile.mkdtemp(prefix="render-", dir=tmp_root))
     partial = final_path.with_name(final_path.stem + PARTIAL_SUFFIX + final_path.suffix)
     progress = Progress(status)
@@ -337,11 +340,37 @@ def _render(plan, input_dir, workdir, output, options, ffmpeg, controller, statu
             plan, options, final_path if ok else partial, ok, spec, layout, results, usable, blocks,
             checks, music, audio_fades, effects, encoder_name, fallback, warnings, time.monotonic() - started, sound_report,
         )
+        report["segments"]["files"] = sorted(builder.used)
         atomic_write_json(report_path, report)
+        if ok and not options.preview:
+            _prune_segments(segments_dir, builder.used, workdir / PREVIEW_REPORT_NAME)
         _log_outcome(report)
         return RenderResult(ok, final_path if ok else partial, report)
     finally:
         shutil.rmtree(work, ignore_errors=True)
+
+
+def _remove_leftovers(segments_dir: Path, tmp_root: Path) -> None:
+    """Delete what killed renders had no chance to clean up. Safe because the caller holds the work folder lock."""
+    for pattern in ("render-*", "estimate-*"):
+        for folder in tmp_root.glob(pattern):
+            shutil.rmtree(folder, ignore_errors=True)
+    for partial in segments_dir.glob(".*.tmp*"):
+        with contextlib.suppress(OSError):
+            partial.unlink()
+
+
+def _prune_segments(segments_dir: Path, used: set[str], preview_report: Path) -> None:
+    """After an export: delete what neither it nor the last preview uses, notes included. All of it can be made again."""
+    keep = set(used)
+    try:
+        keep.update(json.loads(preview_report.read_text(encoding="utf-8"))["segments"]["files"])
+    except (OSError, ValueError, KeyError, TypeError):
+        pass  # no preview, or a report older than this list: its segments are made again
+    for path in segments_dir.iterdir():
+        if path.suffix in (".mp4", ".json") and path.stem not in keep:
+            with contextlib.suppress(OSError):
+                path.unlink()
 
 
 def _join_preview(

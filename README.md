@@ -610,7 +610,8 @@ rsync -av server:/path/to/vacation-memories/work/{edit_plan.json,render_report.j
 
 The working folder has private permissions (`0700`): it holds thumbnails and metadata of private photos. The cache
 (`cache.sqlite3`) and the segments (`segments/`) can be deleted once the video is done; they only make later runs
-faster.
+faster. After a successful export only the segments of that video and of the last preview are kept, so going back to
+an earlier cut or resolution encodes its segments again.
 
 ## Privacy
 
