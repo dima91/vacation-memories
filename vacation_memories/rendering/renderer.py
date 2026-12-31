@@ -20,6 +20,7 @@ and raises `Interrupted` (exit code 128 + signal), with the finished segments ke
 """
 
 import contextlib
+import json
 import logging
 import os
 import shutil
@@ -339,7 +340,10 @@ def _render(plan, input_dir, workdir, output, options, ffmpeg, controller, statu
             plan, options, final_path if ok else partial, ok, spec, layout, results, usable, blocks,
             checks, music, audio_fades, effects, encoder_name, fallback, warnings, time.monotonic() - started, sound_report,
         )
+        report["segments"]["files"] = sorted(builder.used)
         atomic_write_json(report_path, report)
+        if ok and not options.preview:
+            _prune_segments(segments_dir, builder.used, workdir / PREVIEW_REPORT_NAME)
         _log_outcome(report)
         return RenderResult(ok, final_path if ok else partial, report)
     finally:
@@ -354,6 +358,19 @@ def _remove_leftovers(segments_dir: Path, tmp_root: Path) -> None:
     for partial in segments_dir.glob(".*.tmp*"):
         with contextlib.suppress(OSError):
             partial.unlink()
+
+
+def _prune_segments(segments_dir: Path, used: set[str], preview_report: Path) -> None:
+    """After an export: delete what neither it nor the last preview uses, notes included. All of it can be made again."""
+    keep = set(used)
+    try:
+        keep.update(json.loads(preview_report.read_text(encoding="utf-8"))["segments"]["files"])
+    except (OSError, ValueError, KeyError, TypeError):
+        pass  # no preview, or a report older than this list: its segments are made again
+    for path in segments_dir.iterdir():
+        if path.suffix in (".mp4", ".json") and path.stem not in keep:
+            with contextlib.suppress(OSError):
+                path.unlink()
 
 
 def _join_preview(

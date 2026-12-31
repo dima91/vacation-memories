@@ -20,7 +20,7 @@ from render_fakes import (
 from vacation_memories.analysis.media_probe import video_packet_times
 from vacation_memories.core.process import ToolError, ToolRunner
 from vacation_memories.planning.edit_plan import DIP, FADE_IN, FADE_OUT, Effect
-from vacation_memories.rendering import segments
+from vacation_memories.rendering import renderer, segments
 from vacation_memories.rendering.assembly import Assembler
 from vacation_memories.rendering.render_checks import Check
 from vacation_memories.rendering.render_config import RenderConfig
@@ -185,3 +185,39 @@ def test_only_the_preview_uses_the_fast_aac_coder(media, tmp_path, monkeypatch, 
     (final,) = finals
     coder = final[final.index("-aac_coder") + 1] if "-aac_coder" in final else None
     assert coder == (None if path == "export" else "fast")
+
+
+def export(plan, media, tmp_path):
+    work = tmp_path / "work"
+    work.mkdir(exist_ok=True)
+    return render_plan(plan, input_dir=media, workdir=work, output=tmp_path / "final.mp4",
+                       options=RenderOptions(config=NO_FADES))
+
+
+def cached(tmp_path) -> set[str]:
+    return {path.name for path in (tmp_path / "work" / "segments").iterdir()}
+
+
+def test_an_export_keeps_only_its_segments_and_those_of_the_preview(media, tmp_path, encodes):
+    export(make_plan([video_element("blue4.mp4", 0, 2)]), media, tmp_path)
+    superseded = cached(tmp_path)
+    preview(faded_plan(), media, tmp_path)
+    of_the_preview = cached(tmp_path) - superseded
+    assert superseded <= cached(tmp_path)  # a preview deletes nothing
+
+    assert export(make_plan([clip("red4.mp4")]), media, tmp_path).ok
+    assert len(superseded) == 2 and not superseded & cached(tmp_path)  # the segment and its notes
+    assert of_the_preview <= cached(tmp_path)
+    assert len(cached(tmp_path) - of_the_preview) == 2  # the segment of the export and its notes
+
+    encodes.clear()
+    assert preview(faded_plan(), media, tmp_path).ok and encodes == []
+
+
+def test_a_failed_export_deletes_no_segment(media, tmp_path, monkeypatch):
+    export(make_plan([clip("red4.mp4")]), media, tmp_path)
+    before = cached(tmp_path)
+    monkeypatch.setattr(renderer, "check_final", lambda *args, **kwargs: [Check("duration", False, "forced")])
+    assert not export(make_plan([clip("blue4.mp4")]), media, tmp_path).ok
+    assert before <= cached(tmp_path)
+
