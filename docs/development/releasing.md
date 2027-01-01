@@ -38,6 +38,16 @@ To release:
 1. rename `[Unreleased]` in `CHANGELOG.md` to `[X.Y.Z] - date`, and raise `__version__` to `X.Y.Z`;
 2. merge into `main`, tag `vX.Y.Z` and push the tag.
 
+To try a version before it is final, release a candidate first, from the branch `release/X.Y.Z`:
+
+1. do step 1 above with the version `X.Y.Z-rc1`;
+2. tag `vX.Y.Z-rc1` on that branch, without merging it into `main`, and push the branch and the tag. `main`, the
+   documentation site and the `latest` image stay on the last final version;
+3. fix on the same branch what the trial finds, and make an `-rc2` if the fix touches
+   [what stays compatible](../reference/stability.md);
+4. when it is good, set the version to `X.Y.Z`, rename the same changelog section to `[X.Y.Z] - date`, and go on with
+   step 2 above. Then merge the branch into `develop` too.
+
 The `tests` job fails right away, before anything is published, if the tag does not match `__version__` or the changelog
 has no section with content for the version (`scripts/ci_release_notes.sh`).
 
@@ -61,7 +71,7 @@ The image carries its version in the label `org.opencontainers.image.version` an
 `doctor` prints it with the FFmpeg version. Set it at build time:
 
 ```sh
-APP_VERSION=0.5.0 docker compose build app      # or APP_VERSION in .env
+APP_VERSION=1.0.0 docker compose build app      # or APP_VERSION in .env
 docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.version"}}' vacation-memories:local
 ```
 
@@ -79,8 +89,8 @@ To build them yourself, use `scripts/build.sh` (the same script the CI runs). It
 `dev` profile of `compose.yaml`:
 
 ```sh
-scripts/build.sh yourname v0.5.0                  # image yourname/vacation-memories + dist/vacation-memories-0.5.0-linux-x86_64
-docker login && scripts/build.sh yourname v0.5.0 --push   # also push every image tag
+scripts/build.sh yourname v1.0.0                  # image yourname/vacation-memories + dist/vacation-memories-1.0.0-linux-x86_64
+docker login && scripts/build.sh yourname v1.0.0 --push   # also push every image tag
 scripts/build.sh yourname develop --skip-launcher        # only the image, tagged :develop
 scripts/build.sh --clean-by-ns yourname                  # remove the local yourname/vacation-memories:* tags (asks first)
 scripts/build.sh --clean-by-version develop --yes        # remove every */vacation-memories:develop; with both flags, only their AND
