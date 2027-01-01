@@ -100,6 +100,15 @@ class TestSettings:
         assert saved["duration"] == "2:00" and saved["resolution"] == "720p" and saved["ai_time_budget"] == 120
         assert saved["structure"] == "narrative"  # what was not sent stays
 
+    def test_a_project_of_another_version_opens_with_its_settings(self, projects):
+        """Promised by `docs/reference/stability.md`: same folder, same id; unknown settings are left out, new ones get the default."""
+        assert project_id("a/beach") == "beach-f954b1c7"
+        project = projects.open("trip")
+        stored = {"version": 1, "input": "trip", "settings": {"duration": "2:00", "gone": True}}
+        (project.workdir / "project.json").write_text(json.dumps(stored))
+        settings = projects.open("trip").settings()
+        assert settings["duration"] == "2:00" and settings["structure"] == "narrative" and "gone" not in settings
+
     def test_music_alone_requires_only_the_music_block(self, projects):
         project = projects.open("trip")
         assert project.save_settings({"music": ["album/song.mp3"]})["requires"] == ["music"]

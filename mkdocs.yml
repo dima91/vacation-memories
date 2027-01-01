@@ -27,6 +27,7 @@ nav:
       - The working folder: reference/working-folder.md
       - The API of the editor: reference/api.md
       - Docker: reference/docker.md
+      - What stays compatible: reference/stability.md
   - Develop it:
       - Architecture: architecture.md
       - Testing: development/testing.md

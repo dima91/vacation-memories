@@ -109,6 +109,19 @@ def test_cli_options_documented():
     assert undocumented(set(parser_options(build_parser())), "reference/cli.md") == []
 
 
+def test_documented_options_exist():
+    """An option or a key removed by mistake breaks the promise of `reference/stability.md`."""
+    options = re.findall(r"^\| `(--[\w-]+)", (DOCS / "reference/cli.md").read_text(encoding="utf-8"), re.M)
+    assert options and set(options) <= set(parser_options(build_parser()))
+
+    cells = re.findall(r"^\| (`[^|]+) \|", (DOCS / "reference/configuration.md").read_text(encoding="utf-8"), re.M)
+    names = set(re.findall(r"`(\w+)`", " ".join(cells)))
+    compose = "".join((ROOT / name).read_text(encoding="utf-8") for name in ("compose.yaml", ".env.example"))
+    known = {*config._PARSERS, *(item.name for item in dataclasses.fields(SelectionConfig)),
+             *re.findall(r"[A-Z][A-Z_]+", compose)}
+    assert names and names <= known
+
+
 def test_configuration_keys_documented():
     template = (ROOT / ".env.example").read_text(encoding="utf-8")
     names = {*config._PARSERS, *(item.name for item in dataclasses.fields(SelectionConfig)),
@@ -126,12 +139,14 @@ def test_configuration_defaults_documented():
 def test_exit_codes_documented():
     codes = {value for name, value in vars(exit_codes).items() if name.isupper() and isinstance(value, int)}
     rows = re.findall(r"^\| `(\d+)", (DOCS / "reference/cli.md").read_text(encoding="utf-8"), re.M)
-    assert codes <= {int(row) for row in rows}
+    assert codes == {int(row) for row in rows}
 
 
 def test_launcher_options_documented():
     options = re.findall(r"add_argument\(\"(--[\w-]+)\"", (ROOT / "scripts/launcher.py").read_text(encoding="utf-8"))
     assert options and undocumented(options, "guides/launcher.md") == []
+    rows = re.findall(r"^\| `(--[\w-]+)", (DOCS / "guides/launcher.md").read_text(encoding="utf-8"), re.M)
+    assert set(rows) <= set(options)
 
 
 def test_api_routes_documented():
