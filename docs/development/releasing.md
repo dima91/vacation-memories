@@ -41,6 +41,20 @@ To release:
 The `tests` job fails right away, before anything is published, if the tag does not match `__version__` or the changelog
 has no section with content for the version (`scripts/ci_release_notes.sh`).
 
+## Documentation site
+
+`.github/workflows/docs.yml` builds the site from `docs/` and `mkdocs.yml` with Zensical, in the `docs` container. A pull
+request that touches them only builds it, and a broken link fails the build; a push to `main` also publishes it on
+<https://dima91.github.io/vacation-memories/>. So the site describes what is on `main`. Set up once, on GitHub: Settings →
+Pages → Source: "GitHub Actions". To publish again without a change, run the workflow by hand ("Run workflow", on `main`).
+
+To build it on your PC, into `./site`:
+
+```sh
+docker compose --profile dev build docs      # once, and after changing requirements-docs.txt
+docker compose run --rm -T docs
+```
+
 ## Image version
 
 The image carries its version in the label `org.opencontainers.image.version` and in `IMAGE_VERSION`, and

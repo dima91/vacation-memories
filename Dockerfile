@@ -100,6 +100,15 @@ ENV HOME=/tmp \
     PYTHONDONTWRITEBYTECODE=1
 WORKDIR /src
 
+# `docs`: builds the documentation site (`mkdocs.yml`, `docs/`) with Zensical. Only the tool is in the image; the
+# repository is mounted when it runs. Never part of `runtime`.
+FROM ${PYTHON_IMAGE} AS docs
+COPY requirements-docs.txt /tmp/requirements-docs.txt
+RUN pip install --no-cache-dir -r /tmp/requirements-docs.txt && rm /tmp/requirements-docs.txt
+ENV HOME=/tmp \
+    PYTHONDONTWRITEBYTECODE=1
+WORKDIR /src
+
 FROM base AS runtime
 ARG APP_VERSION=dev
 LABEL org.opencontainers.image.title="vacation-memories" \

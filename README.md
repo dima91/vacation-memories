@@ -70,7 +70,7 @@ More in [Privacy](docs/privacy.md).
 
 ## Documentation
 
-- [All the documentation](docs/README.md), by what you want to do
+- [Documentation site](https://dima91.github.io/vacation-memories/), with search; the same pages are in [`docs/`](docs/README.md)
 - [How the video is built](docs/guides/how-the-video-is-built.md), and the known limits
 - [Troubleshooting](docs/troubleshooting.md)
 - [Architecture](docs/architecture.md) and [testing](docs/development/testing.md), to work on the code

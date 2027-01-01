@@ -1,0 +1,72 @@
+# The documentation site, built by Zensical: `docker compose run --rm -T docs` writes it into ./site.
+# The CI publishes it on GitHub Pages from `main` (.github/workflows/docs.yml).
+site_name: Vacation Memories
+site_description: A memory video from the photos and clips of a vacation, made on your own computer
+site_url: https://dima91.github.io/vacation-memories/
+repo_url: https://github.com/dima91/vacation-memories
+repo_name: dima91/vacation-memories
+use_directory_urls: false  # the site also works opened from disk, without a server
+
+# Same order as the index, docs/README.md; tests/test_docs.py checks that no page is missing.
+nav:
+  - Home: README.md
+  - Use it:
+      - Your first video: tutorials/first-video.md
+      - Installation: guides/installation.md
+      - Launcher: guides/launcher.md
+      - Editor: guides/editor.md
+      - Command line: guides/command-line.md
+      - How the video is built: guides/how-the-video-is-built.md
+      - Troubleshooting: troubleshooting.md
+      - Privacy: privacy.md
+  - Server and reference:
+      - Running on a server: guides/server.md
+      - Command-line reference: reference/cli.md
+      - Configuration: reference/configuration.md
+      - The edit plan: reference/edit-plan.md
+      - The working folder: reference/working-folder.md
+      - The API of the editor: reference/api.md
+      - Docker: reference/docker.md
+  - Develop it:
+      - Architecture: architecture.md
+      - Testing: development/testing.md
+      - Evaluation: guides/evaluation.md
+      - Releasing: development/releasing.md
+      - Specification: specs/SPEC.md
+      - Specification of the editor: specs/UI-SPEC.md
+
+theme:
+  name: material
+  language: en
+  font: false  # no request to Google Fonts
+  features:
+    - navigation.tabs
+    - navigation.top
+    - content.code.copy
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      toggle:
+        icon: lucide/moon
+        name: Switch to the dark theme
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      toggle:
+        icon: lucide/sun
+        name: Switch to the light theme
+
+markdown_extensions:
+  - tables
+  - toc:
+      permalink: true
+      # The same anchors as GitHub, so that a link works in both places.
+      slugify: !!python/object/apply:pymdownx.slugs.slugify
+        kwds:
+          case: lower
+  - pymdownx.highlight
+  - pymdownx.inlinehilite
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format

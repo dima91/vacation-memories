@@ -5,7 +5,7 @@ serves both; only `.env` changes.
 
 | File | Purpose |
 | --- | --- |
-| `compose.yaml` | the services `editor`, `nginx`, `ollama`, `ollama-pull`, `app` (profile `cli`), `dev`, `ui-dev`, `e2e` and `launcher-build` (profile `dev`) |
+| `compose.yaml` | the services `editor`, `nginx`, `ollama`, `ollama-pull`, `app` (profile `cli`), `dev`, `ui-dev`, `e2e`, `launcher-build` and `docs` (profile `dev`) |
 | `compose.intel-gpu.yaml` | gives `ollama` the Intel GPU (`/dev/dri`, `OLLAMA_IGPU_ENABLE=1`) |
 | `compose.selinux.yaml` | `label=disable` for `app`, `dev` and `editor` |
 | `compose.test.yaml` | for `scripts/test-docker.sh` only: a simulated Ollama, no model downloaded |
@@ -31,6 +31,8 @@ serves both; only `.env` changes.
   `frontend/e2e/results/`.
 - `launcher-build` is the PyInstaller image that builds the launcher into `./dist`. Like `ui-dev` it has the repository
   mounted, no network and no media.
+- `docs` is the Zensical image that builds the documentation site (`mkdocs.yml`) into `./site`. Like `launcher-build` it
+  has the repository mounted, no network and no media.
 - `app`, `editor` and `dev` sit only on the internal network `backend`, which has no route to the Internet: they
   reach Ollama and nothing else. Only `ollama` is also on `egress`, to download models. `nginx` is on `backend` and on
   `frontend`, an ordinary network with nothing else on it (an internal network cannot publish a port). The only

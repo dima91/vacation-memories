@@ -41,7 +41,7 @@ On a machine without `/dev/dri`, remove `:compose.intel-gpu.yaml` from `COMPOSE_
 | The interface (`frontend/`) | `docker compose run --rm -T ui-dev npm run check` and `… npm test` | `docker compose build editor`, then `docker compose up -d editor nginx` |
 | The API, or how the page behaves | the [browser tests](docs/development/testing.md#browser-tests) too | the same |
 | `Dockerfile`, compose files, `docker/` | `scripts/test-docker.sh` | |
-| The documentation | `docker compose run --rm -T dev pytest tests/test_docs.py` | |
+| The documentation | `docker compose run --rm -T dev pytest tests/test_docs.py` and `docker compose run --rm -T docs` | open `site/index.html` |
 
 One test file or one test: `docker compose run --rm -T dev pytest tests/test_cli.py -k duration`. Everything in one go:
 `scripts/test-all.sh`. The details are in [Testing](docs/development/testing.md), and
@@ -68,7 +68,10 @@ Change the documentation in the same pull request as the code. Each fact has one
 | What a user sees or does | the guide in `docs/guides/`, and a line under `[Unreleased]` in [the changelog](CHANGELOG.md) |
 
 `tests/test_docs.py` fails when an option, a key, an endpoint or an error code is missing from its page, or when a link is
-broken. A new page also goes in the [index](docs/README.md).
+broken. A new page also goes in the [index](docs/README.md) and in the menu of the site (`nav` in `mkdocs.yml`).
+
+`docs/` is also the [documentation site](https://dima91.github.io/vacation-memories/), so a page in `docs/` links to a file
+outside it with the full address, `https://github.com/dima91/vacation-memories/blob/main/…`.
 
 ## Branches, commits and pull requests
 

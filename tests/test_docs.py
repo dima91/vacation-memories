@@ -16,6 +16,8 @@ from vacation_memories.planning.edit_plan import plan_from_dict
 from vacation_memories.planning.selection_config import SelectionConfig
 
 DOCS = ROOT / "docs"
+# A page of `docs/` links to a file outside it with the full address: the site has only `docs/`.
+REPOSITORY = "https://github.com/dima91/vacation-memories/blob/main/"
 ROOT_PAGES = ("README.md", "CHANGELOG.md", "CONTRIBUTING.md", "SECURITY.md", "CLAUDE.md")
 DOCS_PAGES = sorted(
     page for page in DOCS.rglob("*.md") if "ui-mockup" not in page.parts and not page.name.endswith(".it.md")
@@ -60,10 +62,12 @@ def test_slug():
 def test_relative_links_resolve(page):
     broken = []
     for target in links(page):
+        folder = ROOT if target.startswith(REPOSITORY) else page.parent
+        target = target.removeprefix(REPOSITORY)
         if re.match(r"(https?|mailto):", target):
             continue
         path, _, fragment = target.partition("#")
-        linked = (page.parent / path).resolve() if path else page
+        linked = (folder / path).resolve() if path else page
         if not linked.exists() or (fragment and fragment not in anchors(linked)):
             broken.append(target)
     assert not broken
@@ -73,6 +77,11 @@ def test_every_page_is_in_the_index():
     index = DOCS / "README.md"
     linked = {(DOCS / target.partition("#")[0]).resolve() for target in links(index)}
     assert [str(page.relative_to(DOCS)) for page in DOCS_PAGES if page != index and page not in linked] == []
+
+
+def test_every_page_is_in_the_menu_of_the_site():
+    menu = re.findall(r"^ +- [^:\n]+: (\S+\.md)$", (ROOT / "mkdocs.yml").read_text(encoding="utf-8"), re.M)
+    assert sorted(menu) == sorted(str(page.relative_to(DOCS)) for page in DOCS_PAGES)
 
 
 # --- the reference pages name everything the code has ---------------------------------------------

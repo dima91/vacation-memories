@@ -13,6 +13,9 @@ eval/
 *.partial.mp4
 docs/
 CLAUDE.md
+mkdocs.yml
+site/
+.cache/
 tests/
 docker/
 frontend/node_modules/

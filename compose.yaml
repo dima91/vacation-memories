@@ -127,6 +127,33 @@ services:
     security_opt:
       - no-new-privileges:true
 
+  # Builds the documentation site into ./site: `docker compose run --rm -T docs`. Like `launcher-build`: the repository is
+  # mounted, the tool is in the image and there is no network and no media.
+  docs:
+    profiles: [dev]
+    build:
+      context: .
+      target: docs
+    image: vacation-memories-docs:local
+    user: "${HOST_UID:?set HOST_UID in .env}:${HOST_GID:?set HOST_GID in .env}"
+    working_dir: /src
+    environment:
+      HOME: /tmp
+      NO_COLOR: "1"
+    command: ["zensical", "build", "--clean", "--strict"]
+    volumes:
+      - type: bind
+        source: .
+        target: /src
+        bind:
+          create_host_path: false
+    tmpfs:
+      - /tmp
+    network_mode: none
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+
   # The browser tests of the editor (UI-SPEC.md, D14): Chromium in the nginx container's network, so the page is
   # `http://localhost:8080` as in the user's browser (the editor checks `Host` and `Origin`). It has no network of its
   # own, no port and no media; `docker compose run --rm -T e2e` starts the editor and nginx it depends on.

@@ -64,7 +64,7 @@ The message names the option or the key. Some that are less obvious:
 
 The video was made, but something in it is not as expected, such as its duration. It is left as `<name>.partial.mp4`. The
 failed check is in `run.log` and in `render_report.json`. Run the same command again with `--render-only`; if it happens again,
-please [report it](../CONTRIBUTING.md#before-you-start).
+please [report it](https://github.com/dima91/vacation-memories/blob/main/CONTRIBUTING.md#before-you-start).
 
 ### Code 4: something is missing
 

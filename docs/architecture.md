@@ -90,7 +90,7 @@ Paths are inside `vacation_memories/`, unless they start with `frontend/`, `test
 | A setting of a project | `editor/projects.py` (`DEFAULT_SETTINGS`, `_REQUIRES`), `editor/jobs.py` (the option for the CLI), `frontend/src/screens/SettingsScreen.tsx` |
 | A text of the interface | `frontend/src/i18n/it.ts` |
 
-The documentation to update with each of them is in [Contributing](../CONTRIBUTING.md#documentation).
+The documentation to update with each of them is in [Contributing](https://github.com/dima91/vacation-memories/blob/main/CONTRIBUTING.md#documentation).
 
 ## Code layout
 
