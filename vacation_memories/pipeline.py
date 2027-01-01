@@ -237,7 +237,6 @@ def _params(settings: Settings, request: RunRequest) -> tuple[RunParams, set[str
         selection=settings.selection.to_dict(),
         rendering={
             "transition_duration": settings.transition_duration,
-            "transition_max_fraction": settings.transition_max_fraction,
             "transition_min_duration": settings.transition_min_duration,
             "fade_in_seconds": settings.fade_in_seconds,
             "fade_out_seconds": settings.fade_out_seconds,

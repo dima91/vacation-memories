@@ -108,8 +108,8 @@ def config_hash(settings: Settings) -> str:
     data = {
         "selection": settings.selection.to_dict(),
         "structure": settings.structure,
-        "rendering": [settings.transition_duration, settings.transition_max_fraction,
-                      settings.transition_min_duration, settings.fade_in_seconds, settings.fade_out_seconds],
+        "rendering": [settings.transition_duration, settings.transition_min_duration, settings.fade_in_seconds,
+                      settings.fade_out_seconds],
         "ai": None if settings.no_ai else [settings.model, settings.ai_resolution],
     }
     return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()[:12]

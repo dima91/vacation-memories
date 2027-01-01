@@ -32,6 +32,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
   `--ai-samples-per-segment`, or "Fotogrammi per momento video" in a project's advanced
   settings. Photos are unchanged, and `--ai-frames` still counts photos and segments.
   More frames take longer; with a time budget, fewer candidates may be analyzed.
+- A page that says what stays compatible in every 1.x version, and what may change: `docs/reference/stability.md`.
 
 ### Changed
 
@@ -43,8 +44,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
   architecture, the complete reference of options, configuration, plan and API, and how to contribute. The same
   pages are on <https://dima91.github.io/vacation-memories/>, with search.
 
+### Removed
+
+- The configuration keys `cache_memory_mb` and `transition_max_fraction`, which had no effect.
+- The name `closing_dissolve_seconds`, in `[selection]`: the key is now `closing_fade_seconds`.
+
 ### Upgrade notes
 
+- A configuration file with one of the three names above stops the program with code 2: delete the first two and rename
+  the third. A `VACATION_MEMORIES_…` variable left for the first two is ignored.
+- `evaluate report` shows the cycles made with an earlier version as made with another configuration.
 - Update the image together with `docker/compose.toml`: an older image rejects the new key.
 - A run interrupted with an earlier version cannot be continued with `--resume`.
 

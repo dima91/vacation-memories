@@ -755,7 +755,7 @@ class _Planner:
 
     def _closing_fades(self, elements: list[PlanElement], sequence: list[Clip]) -> list[PlanElement]:
         """The only transition the planner puts between two clips: to black and from black into the Closing."""
-        wanted = self.config.closing_dissolve_seconds / 2
+        wanted = self.config.closing_fade_seconds / 2
         for position in range(1, len(sequence)):
             if sequence[position].section == "closing" and sequence[position - 1].section != "closing":
                 for index, kind in ((position - 1, FADE_OUT), (position, FADE_IN)):

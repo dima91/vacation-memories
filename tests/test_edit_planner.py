@@ -130,7 +130,7 @@ class TestNarrativeStructure:
         assert closing and all(e.moment_type in ("scenery", "social") for e in closing)
         assert all(e.duration >= CONFIG.closing_photo_min_seconds - 0.05 for e in closing)
         previous = result.plan.elements[result.plan.elements.index(closing[0]) - 1]
-        half = CONFIG.closing_dissolve_seconds / 2
+        half = CONFIG.closing_fade_seconds / 2
         [fade_in] = [e for e in closing[0].effects if e.type == "fade_in"]
         [fade_out] = [e for e in previous.effects if e.type == "fade_out"]
         assert fade_in.offset == 0.0 and fade_in.duration == pytest.approx(half)

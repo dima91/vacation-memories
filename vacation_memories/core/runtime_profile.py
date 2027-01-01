@@ -37,9 +37,7 @@ RESERVED_RAM_MIB = 1024
 RAM_PER_JOB_MIB = 1024
 # Upper bounds of the values that shrink on small machines.
 MAX_BLOCK_SIZE = 40
-MAX_CACHE_MEMORY_MB = 1024
 RAM_MIB_PER_BLOCK_CLIP = 100
-RAM_FRACTION_FOR_CACHE = 8
 UNLIMITED_CGROUP_BYTES = 2**60
 
 
@@ -136,7 +134,6 @@ class RuntimeProfile:
     jobs: int
     threads_per_job: int
     block_size: int
-    cache_memory_mb: int
     hwaccel: str  # what the renderer may use: "none", "auto" or an accelerator FFmpeg has
     hwaccel_requested: str
     overrides: dict[str, object] = field(default_factory=dict)
@@ -163,7 +160,6 @@ class RuntimeProfile:
                 "jobs": self.jobs,
                 "threads_per_job": self.threads_per_job,
                 "block_size": self.block_size,
-                "cache_memory_mb": self.cache_memory_mb,
                 "hwaccel": self.hwaccel,
                 "hwaccel_requested": self.hwaccel_requested,
             },
@@ -195,7 +191,7 @@ def detect_profile(settings: Settings, env: DetectionEnv | None = None) -> Runti
     if headroom is not None:
         usable_ram = min(usable_ram, headroom)
 
-    jobs, threads, block_size, cache_mb, overrides = _derive(settings, usable_cores, usable_ram, warn)
+    jobs, threads, block_size, overrides = _derive(settings, usable_cores, usable_ram, warn)
     return RuntimeProfile(
         usable_cores=usable_cores,
         cpu_affinity=affinity,
@@ -211,7 +207,6 @@ def detect_profile(settings: Settings, env: DetectionEnv | None = None) -> Runti
         jobs=jobs,
         threads_per_job=threads,
         block_size=block_size,
-        cache_memory_mb=cache_mb,
         hwaccel=_resolve_hwaccel(settings.hwaccel, ffmpeg, warn),
         hwaccel_requested=settings.hwaccel,
         overrides=overrides,
@@ -246,7 +241,7 @@ def format_profile(profile: RuntimeProfile) -> list[str]:
     requested = "" if profile.hwaccel_requested == profile.hwaccel else f" (requested {profile.hwaccel_requested})"
     lines.append(
         f"Derived: jobs {profile.jobs} x {profile.threads_per_job} thread(s), block size {profile.block_size}, "
-        f"memory cache {profile.cache_memory_mb} MB, hwaccel {profile.hwaccel}{requested}"
+        f"hwaccel {profile.hwaccel}{requested}"
     )
     if profile.overrides:
         lines.append("Overridden by configuration: " + ", ".join(f"{k}={v}" for k, v in profile.overrides.items()))
@@ -518,10 +513,10 @@ def _resolve_hwaccel(requested: str, ffmpeg: FFmpegInfo, warn: Callable[[str], N
 
 def _derive(
     settings: Settings, cores: int, usable_ram: int, warn: Callable[[str], None]
-) -> tuple[int, int, int, int, dict[str, object]]:
+) -> tuple[int, int, int, dict[str, object]]:
     ram_mib = usable_ram // MIB
     overrides: dict[str, object] = {}
-    for key in ("jobs", "threads_per_job", "block_size", "cache_memory_mb"):
+    for key in ("jobs", "threads_per_job", "block_size"):
         value = getattr(settings, key)
         if value is not None and value != "auto":
             overrides[key] = value
@@ -531,5 +526,4 @@ def _derive(
     if jobs * threads > cores:
         warn(f"jobs x threads ({jobs} x {threads}) exceeds the {cores} usable cores: expect oversubscription")
     block_size = overrides.get("block_size") or max(1, min(MAX_BLOCK_SIZE, ram_mib // RAM_MIB_PER_BLOCK_CLIP))
-    cache_mb = overrides.get("cache_memory_mb") or max(1, min(MAX_CACHE_MEMORY_MB, ram_mib // RAM_FRACTION_FOR_CACHE))
-    return jobs, threads, block_size, cache_mb, overrides
+    return jobs, threads, block_size, overrides
