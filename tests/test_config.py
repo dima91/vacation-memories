@@ -220,7 +220,7 @@ def test_rendering_defaults_come_from_one_place():
     from vacation_memories.rendering.render_config import RenderConfig
 
     settings = resolve()
-    assert (settings.transition_duration, settings.transition_max_fraction, settings.transition_min_duration) == (0.8, 0.25, 0.2)
+    assert (settings.transition_duration, settings.transition_min_duration) == (0.8, 0.2)
     assert (settings.fade_in_seconds, settings.fade_out_seconds, settings.duration_tolerance) == (1.0, 3.0, 0.2)
     assert RenderConfig.from_settings(settings) == RenderConfig()
     assert RenderConfig().rules == TransitionRules()
@@ -240,11 +240,20 @@ def test_rendering_options_follow_the_usual_precedence(tmp_path):
 
 @pytest.mark.parametrize(
     "text",
-    ["transition_duration = -1\n", "transition_max_fraction = 0\n", "transition_max_fraction = 0.6\n",
-     'transition_min_duration = "short"\n', "fade_in_seconds = -0.5\n", "duration_tolerance = nan\n"],
+    ["transition_duration = -1\n", 'transition_min_duration = "short"\n', "fade_in_seconds = -0.5\n", "duration_tolerance = nan\n"],
 )
 def test_invalid_rendering_options_are_config_errors(tmp_path, text):
     with pytest.raises(ConfigError):
+        resolve(cli={"config": write_config(tmp_path, text)})
+
+
+@pytest.mark.parametrize("text, key", [
+    ("cache_memory_mb = 99\n", "cache_memory_mb"),
+    ("transition_max_fraction = 0.25\n", "transition_max_fraction"),
+    ("[selection]\nclosing_dissolve_seconds = 1.5\n", "closing_dissolve_seconds"),
+])
+def test_removed_keys_are_rejected(tmp_path, text, key):
+    with pytest.raises(ConfigError, match=key):
         resolve(cli={"config": write_config(tmp_path, text)})
 
 

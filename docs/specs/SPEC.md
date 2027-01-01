@@ -57,7 +57,7 @@ If a detection fails: conservative values, a warning in the log, never a crash.
 
 **Derived parameters** (default `auto` unless stated otherwise, overridable):
 - `--jobs`: number of FFmpeg and analysis processes in parallel, depending on cores and RAM. Threads per process are chosen so that jobs × threads does not exceed the cores (no oversubscription). The AI has a separate concurrency (`ai_max_concurrency`, default 1).
-- Size of the assembly blocks (section 8) and memory limits for decoding and in-memory cache, reduced if available RAM is low.
+- Size of the assembly blocks (section 8), reduced if available RAM is low.
 - `--hwaccel auto|none|<name>` (default `none`): with `auto` a hardware encoder is used only if a short test encode succeeds and produces a valid file; otherwise fall back to software with a warning.
 - Disk space: at startup, less than 512 MiB free in the workdir or in its `tmp` is a clear error (code 4), before any work. The space a render needs is only estimated, from a test encode, and shown by `--dry-run`: it is not compared with the free space.
 - **Not derived from hardware**, for reproducibility: model, prompt, image resolution for the AI, thresholds and weights.
@@ -497,10 +497,10 @@ Decision D16 of `UI-SPEC.md`: every transition lives inside one clip. Clips neve
 - **The colour** (D17 of `UI-SPEC.md`) is the optional `color` of an effect: a colour name of FFmpeg's list (`ffmpeg -colors`) or `#RRGGBB`; black when absent, and written to the plan only when it is not black. It is the `color` option of the `fade` filter, so a transition stays inside one clip: no filter that blends two clips (`xfade`) is used. The loader accepts only a name made of letters or a hex code, because the value goes into a filter graph; the editor server also refuses, on save, a name FFmpeg does not list. The schema stays 5. The planner writes black.
 - **What the planner writes:**
   - the fade from black at the start of the video (at most 1 s) and to black at the end (longer, in sync with the music's fade-out) become a `fade_in` effect of the first clip and a `fade_out` effect of the last one. Defaults: fade in 1 s, fade out 3 s;
-  - around the Closing, the last clip before it gets a `fade_out` and its first clip a `fade_in`, each half of `closing_dissolve_seconds`.
+  - around the Closing, the last clip before it gets a `fade_out` and its first clip a `fade_in`, each half of `closing_fade_seconds`.
 - **Limits always applied.** An effect stays inside its clip, does not overlap another effect of the clip and lasts at least 0.2 s (configurable threshold). The renderer applies these rules also to effects written by hand in the plan (`--render-only`): if they exceed the limits it reduces them or leaves them out, with a warning in the log and the effective value recorded in the report.
 - **Duration accounting.** Timeline duration = sum of the clip durations. The destination timestamps in the plan are computed by **a single function shared between planner and renderer**, with frame rounding, to avoid drift between plan and video.
-- Default durations and the minimum threshold (0.2 s) live in the single configuration. `transition_max_fraction` was the limit of the cross-dissolve: it is still accepted, so existing configuration files load, and it is ignored.
+- Default durations and the minimum threshold (0.2 s) live in the single configuration. `transition_max_fraction`, the limit of the cross-dissolve, was accepted and ignored until 1.0.0, which removed it.
 - **Schema 5** (D16):
   - `dissolve` is no longer a type of effect: a plan that has one is refused with a hint, except when it is read from a schema 1 to 4 file;
   - **migration.** A schema 1 to 4 plan with a dissolve of `d` seconds into clip B becomes a `fade_out` at the end of the clip before it and a `fade_in` at the start of B, `d/2` seconds each, with the `origin` of the dissolve. Each is shortened to the free space of its clip and left out below 0.2 s. The video gets longer by the length the dissolves had, since the clips no longer overlap; `planned_duration` and the timestamps are computed again and a warning says so once. A schema 1 `transition_in` follows the same path;

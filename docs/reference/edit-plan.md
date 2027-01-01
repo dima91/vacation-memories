@@ -156,8 +156,9 @@ one). Music that is shorter leaves the rest silent.
 
 ## Older plans
 
-Plans of schema 1 to 4 are still read and rendered, and are written as schema 5 the next time they are saved. Versions of
-the program before schema 5 do not read the new ones. What changes in the conversion:
+Plans of schema 1 to 4 are still read and rendered, and are written as schema 5 the next time they are saved. This stays so
+in every 1.x version (see [What stays compatible](stability.md)). Versions of the program before schema 5 do not read the
+new ones. What changes in the conversion:
 
 - a cross-dissolve of `d` seconds becomes a `fade_out` and a `fade_in` of `d/2` each. The clips no longer overlap, so the
   video gets longer by the length of its dissolves, and a warning says so;

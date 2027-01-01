@@ -36,7 +36,8 @@ the first of these wins:
 The `app` and `editor` services read `docker/compose.toml`, and the editor passes the settings of each project on the command
 line, so they win over the file. Compose hands over to the containers only the variables named in `compose.yaml`: for a
 single run use the options, for a lasting change edit `docker/compose.toml`. An unknown key, or a value out of range, stops
-the program with code 2 and a message that names it.
+the program with code 2 and a message that names it. The names of the keys are
+[stable](stability.md); their default values may change.
 
 ```toml
 duration = "4m"
@@ -73,13 +74,11 @@ These keys have no option:
 | `ai_unload_model` | `true` | `true`, `false` | free the memory of the vision model at the end of the AI analysis |
 | `threads_per_job` | from the cores | at least 1 | threads of each parallel process |
 | `block_size` | from the memory, at most 40 | at least 1 | clips assembled together in the last phase of the rendering; lower it if the memory is not enough |
-| `cache_memory_mb` | from the memory, at most 1024 | at least 1 | memory for a cache, in MB. `doctor` shows it, but no part of the program uses it yet |
 | `fade_in_seconds` | `1.0` | 0 or more | fade from black at the start of the video |
 | `fade_out_seconds` | `3.0` | 0 or more | fade to black, and of the music, at the end |
 | `transition_duration` | `0.8` | 0 or more | length the editor gives to a new "Passaggio per un colore" |
 | `transition_min_duration` | `0.2` | 0 or more | shortest transition: a shorter one is left out |
 | `duration_tolerance` | `0.2` | 0 or more | seconds the final file may differ from the planned duration before the checks fail |
-| `transition_max_fraction` | `0.25` | above 0, up to 0.5 | accepted and **ignored**: it has no effect since schema 5 of the plan. Old files still load |
 
 `OLLAMA_HOST`, a variable of Ollama itself, gives the address when nothing else does.
 
@@ -162,7 +161,7 @@ All in seconds. Every minimum must be at least `min_clip_seconds` and at most it
 | `closing_video_min_seconds` | 5.0 | moment of a clip in the closing, shortest |
 | `closing_video_max_seconds` | 8.0 | moment of a clip in the closing, longest |
 | `closing_short_min_seconds` | 3.0 | shortest clip in the closing of a short video |
-| `closing_dissolve_seconds` | 1.5 | the fade to black and back before the closing, half of it on each side |
+| `closing_fade_seconds` | 1.5 | the fade to black and back before the closing, half of it on each side |
 | `short_target_seconds` | 60.0 | a video shorter than this uses the `short_…` values, and the compressed structure |
 | `short_photo_min_seconds` | 2.0 | photo in a short video, shortest |
 | `short_photo_max_seconds` | 3.0 | photo in a short video, longest |

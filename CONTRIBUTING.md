@@ -54,6 +54,7 @@ One test file or one test: `docker compose run --rm -T dev pytest tests/test_cli
 - A new behavior, and a fixed bug, comes with a test. Tests use synthetic media and need no network.
 - Nothing may need a display or an interactive terminal, write in the media folder, or contact anything but Ollama.
 - A new dependency needs a concrete reason, a pinned version and a license compatible with MIT.
+- A change that breaks [what stays compatible](docs/reference/stability.md) waits for the next major version.
 
 ## Documentation
 

@@ -65,7 +65,6 @@ class Settings:
     hwaccel: str
     threads_per_job: int | None
     block_size: int | None
-    cache_memory_mb: int | None
     ollama_url: str
     allow_remote_ollama: bool
     require_ai: bool
@@ -80,7 +79,6 @@ class Settings:
     ai_unload_model: bool
     ai_samples_per_segment: int | None  # given: it replaces the one of `selection`
     transition_duration: float
-    transition_max_fraction: float
     transition_min_duration: float
     fade_in_seconds: float
     fade_out_seconds: float
@@ -169,13 +167,6 @@ def _ai_resolution(value: object) -> int:
     return number
 
 
-def _fraction(value: object) -> float:
-    number = _float(value)
-    if not 0 < number <= 0.5:
-        raise ValueError("must be greater than 0 and at most 0.5")
-    return number
-
-
 def _nice(value: object) -> int:
     number = _integer(value)
     if not 0 <= number <= MAX_NICE:
@@ -246,7 +237,6 @@ _PARSERS: dict[str, Callable[[object], object]] = {
     "hwaccel": _hwaccel,
     "threads_per_job": _positive_integer,
     "block_size": _positive_integer,
-    "cache_memory_mb": _positive_integer,
     "ollama_url": _ollama_url,
     "allow_remote_ollama": _boolean,
     "require_ai": _boolean,
@@ -261,7 +251,6 @@ _PARSERS: dict[str, Callable[[object], object]] = {
     "ai_max_concurrency": _positive_integer,
     "ai_unload_model": _boolean,
     "transition_duration": _non_negative_float,
-    "transition_max_fraction": _fraction,
     "transition_min_duration": _non_negative_float,
     "fade_in_seconds": _non_negative_float,
     "fade_out_seconds": _non_negative_float,
@@ -299,9 +288,7 @@ _DEFAULTS: dict[str, object] = {
     "assume_tz": None,
     "threads_per_job": None,
     "block_size": None,
-    "cache_memory_mb": None,
     "transition_duration": DEFAULT_TRANSITION_SECONDS,
-    "transition_max_fraction": 0.25,  # shortcut: ignored since schema 5, kept so existing configuration files still load
     "transition_min_duration": MIN_TRANSITION_SECONDS,
     "fade_in_seconds": DEFAULT_FADE_IN_SECONDS,
     "fade_out_seconds": DEFAULT_FADE_OUT_SECONDS,

@@ -27,6 +27,7 @@ New here? Start with the [README](https://github.com/dima91/vacation-memories/bl
 | [The working folder](reference/working-folder.md) | the files the program writes |
 | [The API of the editor](reference/api.md) | endpoints, settings, jobs and error codes |
 | [Docker](reference/docker.md) | compose files, services, networks and hardening |
+| [What stays compatible](reference/stability.md) | what an update does not break, and what may change |
 
 ## Develop it
 

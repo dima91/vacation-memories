@@ -302,7 +302,6 @@ class TestDerivedParameters:
         large = profile_for(tmp_path, make_env(tmp_path / "l", cores=32, mem_available_bytes=64 * GIB))
         assert large.jobs > small.jobs
         assert large.jobs <= 32
-        assert large.cache_memory_mb > small.cache_memory_mb
 
     def test_little_ram_limits_the_jobs_even_with_many_cores(self, tmp_path):
         profile = profile_for(tmp_path, make_env(tmp_path / "sys", cores=32, mem_available_bytes=2 * GIB))
@@ -311,14 +310,14 @@ class TestDerivedParameters:
     def test_very_little_ram_still_gives_a_usable_profile(self, tmp_path):
         profile = profile_for(tmp_path, make_env(tmp_path / "sys", cores=1, mem_available_bytes=64 * 1024**2))
         assert (profile.jobs, profile.threads_per_job) == (1, 1)
-        assert profile.block_size >= 1 and profile.cache_memory_mb >= 1
+        assert profile.block_size >= 1
 
     def test_overrides_replace_the_derived_values_and_are_recorded(self, tmp_path):
         profile = profile_for(
-            tmp_path, make_env(tmp_path / "sys", cores=8), jobs="2", threads_per_job=3, block_size=7, cache_memory_mb=99
+            tmp_path, make_env(tmp_path / "sys", cores=8), jobs="2", threads_per_job=3, block_size=7
         )
-        assert (profile.jobs, profile.threads_per_job, profile.block_size, profile.cache_memory_mb) == (2, 3, 7, 99)
-        assert profile.overrides == {"jobs": 2, "threads_per_job": 3, "block_size": 7, "cache_memory_mb": 99}
+        assert (profile.jobs, profile.threads_per_job, profile.block_size) == (2, 3, 7)
+        assert profile.overrides == {"jobs": 2, "threads_per_job": 3, "block_size": 7}
 
     def test_override_of_jobs_alone_adapts_the_threads(self, tmp_path):
         profile = profile_for(tmp_path, make_env(tmp_path / "sys", cores=8), jobs="4")
