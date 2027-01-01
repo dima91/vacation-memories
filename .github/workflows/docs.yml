@@ -1,0 +1,59 @@
+name: Documentation
+
+# A pull request only builds the site (a broken link fails it); a push to `main` also publishes it on GitHub Pages.
+# Needs Settings → Pages → Source: "GitHub Actions" (docs/development/releasing.md, "Documentation site").
+on:
+  push:
+    branches: [main]
+    paths: ["docs/**", mkdocs.yml, requirements-docs.txt, Dockerfile, compose.yaml, .github/workflows/docs.yml]
+  pull_request:
+    paths: ["docs/**", mkdocs.yml, requirements-docs.txt, Dockerfile, compose.yaml, .github/workflows/docs.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Prepare the environment
+        run: |
+          cp .env.example .env
+          sed -i \
+            -e "s/^HOST_UID=.*/HOST_UID=$(id -u)/" \
+            -e "s/^HOST_GID=.*/HOST_GID=$(id -g)/" \
+            -e "s/^COMPOSE_FILE=.*/COMPOSE_FILE=compose.yaml/" \
+            .env
+
+      - name: Build the site
+        run: |
+          docker compose --profile dev build docs
+          docker compose run --rm -T docs
+
+      - uses: actions/upload-pages-artifact@v4
+        if: github.ref == 'refs/heads/main'
+        with:
+          path: site
+
+  publish:
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

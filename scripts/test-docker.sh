@@ -234,7 +234,7 @@ import sys
 problems = []
 
 # Nothing of the repository, of the local configuration or of the media is in the image.
-unwanted_names = {".git", ".env", "tests", "fixtures", "dev-media", "eval", "SPEC.md", "CLAUDE.md", "compose.yaml", "Dockerfile"}
+unwanted_names = {".git", ".env", "tests", "fixtures", "dev-media", "eval", "docs", "CLAUDE.md", "compose.yaml", "Dockerfile"}
 for top in ("/", "/app", "/work", "/src", "/media", "/music", "/root", "/home", "/srv", "/tmp"):
     try:
         problems += [os.path.join(top, name) for name in os.listdir(top) if name in unwanted_names]
@@ -481,6 +481,18 @@ assert c["services"]["editor"]["image"] == "vacation-memories:local", c["service
 assert c["services"]["editor"]["image"] == "example/vacation-memories:9.9.9", c["services"]["editor"]["image"]
 assert c["services"]["app"]["image"] == c["services"]["editor"]["image"]
 ' compose_files || return 1
+}
+
+# `docs`: builds the documentation site; repository mounted, no network, no media.
+check_config_docs() {
+    config_assert '
+service = c["services"]["docs"]
+assert service.get("profiles") == ["dev"], service.get("profiles")
+assert service.get("network_mode") == "none" and not service.get("networks"), "docs must have no network"
+assert [volume["target"] for volume in service["volumes"]] == ["/src"], service["volumes"]
+assert service["user"].count(":") == 1 and not service["user"].startswith("0"), service["user"]
+assert service["cap_drop"] == ["ALL"], service.get("cap_drop")
+' compose_files
 }
 
 # `e2e` (UI-SPEC.md, D14): the browser tests. It shares the network of nginx (so it is not on `frontend` itself), publishes
@@ -1004,6 +1016,7 @@ run_check "app: reaches Ollama, not the Internet" check_app_network
 run_check "dev: no media, no Internet, reaches Ollama, files owned by the host user" check_dev_isolation
 run_check "config: ui-dev in the dev profile, no network, only the repository mounted" check_config_ui_dev
 run_check "config: launcher-build in the dev profile, no network; VM_IMAGE sets the image of app and editor" check_config_launcher_build
+run_check "config: docs in the dev profile, no network, only the repository mounted" check_config_docs
 run_check "config: e2e in the dev profile, in the network of nginx, no port, only the repository mounted" check_config_e2e
 run_check "ui-dev: no network, no media, files owned by the host user" check_ui_dev_isolation
 run_check "ui-dev: npm run check (tsc) and npm test pass" check_ui_dev_checks

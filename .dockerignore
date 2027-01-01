@@ -11,8 +11,11 @@ eval/
 .pytest_cache/
 *.pyc
 *.partial.mp4
-SPEC*.md
+docs/
 CLAUDE.md
+mkdocs.yml
+site/
+.cache/
 tests/
 docker/
 frontend/node_modules/
