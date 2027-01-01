@@ -234,7 +234,7 @@ import sys
 problems = []
 
 # Nothing of the repository, of the local configuration or of the media is in the image.
-unwanted_names = {".git", ".env", "tests", "fixtures", "dev-media", "eval", "SPEC.md", "CLAUDE.md", "compose.yaml", "Dockerfile"}
+unwanted_names = {".git", ".env", "tests", "fixtures", "dev-media", "eval", "docs", "CLAUDE.md", "compose.yaml", "Dockerfile"}
 for top in ("/", "/app", "/work", "/src", "/media", "/music", "/root", "/home", "/srv", "/tmp"):
     try:
         problems += [os.path.join(top, name) for name in os.listdir(top) if name in unwanted_names]

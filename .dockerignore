@@ -11,7 +11,7 @@ eval/
 .pytest_cache/
 *.pyc
 *.partial.mp4
-SPEC*.md
+docs/
 CLAUDE.md
 tests/
 docker/
