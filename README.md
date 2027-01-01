@@ -11,8 +11,7 @@ After a trip, most photos and clips are never looked at again, because sorting t
 first cut for you, and lets you change it. Everything happens on your own computer: nothing is uploaded, and your
 originals are only read, never changed.
 
-<!-- Screenshot of the editor: add docs/images/editor.png, then replace this comment with
-![The editor: media, timeline and preview](docs/images/editor.png) -->
+![The editor: media, timeline and preview](docs/images/editor.png)
 
 ## Three ways to use it
 
