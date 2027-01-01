@@ -39,6 +39,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
   is joined without encoding it a second time.
 - The zoom of a photo no longer depends on its place in the video, so moving or removing a clip does
   not encode the photos after it again. Two photos in a row may now zoom the same way.
+- The documentation is now in `docs/`, with an index: the README is a short introduction. New pages: a tutorial, the
+  architecture, the complete reference of options, configuration, plan and API, and how to contribute.
 
 ### Upgrade notes
 

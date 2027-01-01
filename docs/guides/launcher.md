@@ -39,10 +39,18 @@ some may still be running it stays and says so: then run `--stop`.
 
 ## Options
 
-`--reconfigure` (or the "Change folders and settings" action of the menu entry) asks the folders and settings again;
-`--stop` stops a running launcher and its containers;
-`--browser PATH` chooses another Chrome; the log is
-`~/.config/vacation-memories/launcher.log`.
+| Option | What it does |
+| --- | --- |
+| (none) | starts the editor and opens its window |
+| `--reconfigure` | asks the folders and settings again; the same as "Change folders and settings" in the menu entry |
+| `--stop` | stops a running launcher and its containers; the same as "Stop Vacation Memories" in the menu entry |
+| `--browser PATH` | uses another Chrome: a command or a path (or the `LAUNCHER_BROWSER` variable) |
+| `--install-desktop` | adds the launcher to the applications menu |
+| `--uninstall` | removes what the launcher left on the computer (see below); `--remove-images`, `--remove-models`, `--remove-work-data`, `--all` and `--yes` go with it |
+| `--self-check` | checks that the files it carries are all there |
+| `--version` | prints the version |
+
+The log is `~/.config/vacation-memories/launcher.log`.
 
 ## Uninstall
 

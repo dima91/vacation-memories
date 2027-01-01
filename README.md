@@ -55,6 +55,8 @@ On a machine without an Intel GPU (`/dev/dri`), first remove `:compose.intel-gpu
 To do without the vision model, and its download, add `--no-deps` after `--rm` and `--no-ai` at the end of the last two
 commands. The details are in [Installation](docs/guides/installation.md).
 
+To try it first on a made-up vacation, follow [Your first video](docs/tutorials/first-video.md).
+
 ## Requirements
 
 - Linux with Docker; Python, FFmpeg and the libraries are in the images. Google Chrome is optional, for the launcher.
@@ -73,6 +75,7 @@ More in [Privacy](docs/privacy.md).
 - [How the video is built](docs/guides/how-the-video-is-built.md), and the known limits
 - [Troubleshooting](docs/troubleshooting.md)
 - [Architecture](docs/architecture.md) and [testing](docs/development/testing.md), to work on the code
+- [Contributing](CONTRIBUTING.md) and [reporting a vulnerability](SECURITY.md)
 - [Changelog](CHANGELOG.md)
 
 ## License

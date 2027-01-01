@@ -136,30 +136,7 @@ Notes:
 
 ## 9. API
 
-All under `/api`, JSON. `{p}` is the project id.
-
-| Method | Path | Use |
-|---|---|---|
-| GET | `/health` | The editor responds (healthcheck, launcher) |
-| GET | `/ai` | Ollama reachable and model present, as `doctor` |
-| GET | `/folders` | Folders under the media root (relative paths), number of photos and videos, state of the project |
-| POST | `/projects` | Opens or creates the project of a folder; returns its id |
-| GET | `/projects/{p}` | State: settings, analysis (files analyzed out of total, new or changed files, AI coverage, and `problems`: `code`, `severity` and `count` of those of the report that a new run may solve), plan present or edited, preview present or outdated, exported videos, running job |
-| PUT | `/projects/{p}/settings` | Saves the settings, all or some of them; returns them with `requires`, what the change needs (`analysis`, `plan`, `render`, `music`: section 7); errors with the field |
-| GET | `/projects/{p}/plan` | Current plan, `revision` and `limits` (an object next to the plan, keyed by element and effect id) |
-| PUT | `/projects/{p}/plan` | Saves the whole plan. Requires `If-Match: <revision>`; returns the normalized plan, the limits and the warnings. Validation errors with message and field path. Atomic write. 409 with an outdated `revision`, during "Analysis and plan" or while another process uses the project; 428 without `If-Match`. `If-Match: *` overwrites whatever is on disk, after a copy in `plan_history/` |
-| GET | `/projects/{p}/report` | The report of the analysis, built from `candidates.json` (`editor/report.py`): `present`, `recorded` (false for a file older than version 3), `summary`, `timing`, `discards`, `duplicates`, `quality`, `ai`, `audio`, `dates`, `formats`, `problems` (each with `code`, `severity` error/warning/info, `count` and the files it names with the tool's message) and one row per file with its candidates, discard reasons and AI outcomes. `{present: false}` before the first analysis |
-| GET | `/projects/{p}/catalog` | From `candidates.json` and the plan: photos (groups by score, duplicates grouped, hidden, discarded), videos with their moments and `has_audio`, transition library, tracks of the music root, the colours of FFmpeg (`colors`: `name` and `hex`, D17) |
-| GET | `/projects/{p}/thumb/{media}` | Thumbnail (`ui/thumbs/`, cache) |
-| GET | `/projects/{p}/waveform/{track}` | Peaks of the waveform of a music track (`ui/waveforms/`, cache) |
-| GET | `/projects/{p}/sound/{media}` | Peaks of the sound of a whole video, 10 per second up to 12000, on the video's own time (`ui/waveforms/`, cache); 404 for a photo, 422 `no_sound` for a video without an audio stream |
-| GET | `/projects/{p}/clip/{element}` | Low-resolution preview of one element (`ui/clips/`, cache), with `Range`; a clip with `audio` plays its stretch with its volume and fades, without music and without the video's transitions |
-| GET | `/projects/{p}/stretch/{media}?start=&end=` | Low-resolution preview of any range of a video, in the plan or not, in seconds of the video (`ui/clips/`, cache), with `Range`; `end` may pass the declared duration by 0.5 s; 400 `invalid_time` for a bad range, 404 for a photo |
-| GET | `/projects/{p}/source/{media}` | Low-resolution preview of a whole video of the folder (`ui/clips/`, cache, made on first use), with `Range`; 404 for a photo |
-| POST | `/projects/{p}/jobs` | Starts a job (`plan`, `analysis`, `preview`, `export` with the file name); returns its id; 409 if a job is running |
-| GET | `/projects/{p}/status` | `status.json`, job type, exit code at the end |
-| POST | `/projects/{p}/jobs/cancel` | Orderly stop |
-| GET | `/projects/{p}/video/{name}` | Preview or exported video, with `Range`; download with `Content-Disposition` |
+The endpoints, the fields and the error codes are in the [API reference](../reference/api.md), which a test keeps equal to the code. This section keeps the rules they follow.
 
 Rules:
 - **Only requests from the editor's own page**: the server checks `Host` (`127.0.0.1:8080` and `localhost:8080`, configurable for a tunnel on another port), checks `Origin` on every non-GET request and requires `Content-Type: application/json`; no CORS headers. This protects against other web pages open in the same browser (DNS rebinding, cross-site POST).
