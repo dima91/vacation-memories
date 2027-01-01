@@ -1,0 +1,81 @@
+# Releasing
+
+## Continuous integration
+
+The GitHub Actions workflow `.github/workflows/ci.yml` runs the same commands as [Testing](testing.md), in the same containers:
+
+| When | What runs |
+| --- | --- |
+| push to `main`, `develop`, `release/**`; every pull request; tags `v*` | three jobs in parallel, `scripts/test-all.sh --only <step>`: `pytest`; the interface (`npm run check` and `npm test`); the browser tests (Playwright) |
+| pull requests; tags `v*` | also `scripts/test-docker.sh` |
+| tags `v*`, after both of the above pass | publishes the `runtime` image on Docker Hub (`publish-image` job) |
+| tags `v*`, after the image | builds the launcher and creates the GitHub release with it (`release` job) |
+
+On a tag `vX.Y.Z` the workflow also checks that `X.Y.Z` is the `__version__` of the package. The tests with the real
+model (`-m ollama`) do not run in CI: `scripts/test-all.sh` runs them only with `--with-ollama`, which needs the model in the Docker volume.
+
+**Releasing.** The `publish-image` job builds the `runtime` target and pushes `<IMAGE_NAME>:X.Y.Z` and
+`:sha-<commit>`, plus `:X.Y`, `:X` and `:latest` unless the version is a pre-release (`X.Y.Z-rc1`). Both jobs call
+`scripts/build.sh`; the tags come from `scripts/ci_image_tags.sh`, which also refuses an unusable name or tag. Set up once, on GitHub (Settings → Secrets and
+variables → Actions) and on Docker Hub:
+
+| Where | Name | Value |
+| --- | --- | --- |
+| Variable | `IMAGE_NAME` | `<namespace>/vacation-memories`, lowercase, **without** `docker.io/`. Only the namespace is read: `scripts/build.sh` always names the image `vacation-memories` |
+| Secret | `DOCKERHUB_USERNAME` | your Docker Hub user |
+| Secret | `DOCKERHUB_TOKEN` | an access token of that account with read and write permission |
+
+The Docker Hub repository must exist and be public, so that the launcher pulls without a login. The `release` job needs
+nothing else: it uses the token of the workflow.
+
+Then the `release` job builds the launcher with `IMAGE_REPO` set to `IMAGE_NAME` and the version of the tag, and creates
+the GitHub release `vX.Y.Z` with the files `vacation-memories-X.Y.Z-linux-x86_64` and `….sha256`. The notes of the
+release are the section `## [X.Y.Z]` of `CHANGELOG.md`; a version with a hyphen (`0.2.0-rc1`) is marked as a
+pre-release. If the release already exists, its notes are replaced and its files are uploaded again.
+
+To release:
+
+1. rename `[Unreleased]` in `CHANGELOG.md` to `[X.Y.Z] - date`, and raise `__version__` to `X.Y.Z`;
+2. merge into `main`, tag `vX.Y.Z` and push the tag.
+
+The `tests` job fails right away, before anything is published, if the tag does not match `__version__` or the changelog
+has no section with content for the version (`scripts/ci_release_notes.sh`).
+
+## Image version
+
+The image carries its version in the label `org.opencontainers.image.version` and in `IMAGE_VERSION`, and
+`doctor` prints it with the FFmpeg version. Set it at build time:
+
+```sh
+APP_VERSION=0.5.0 docker compose build app      # or APP_VERSION in .env
+docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.version"}}' vacation-memories:local
+```
+
+Without `APP_VERSION` the label is `dev`. The base image is pinned by tag, not by digest: the `PYTHON_IMAGE` default
+of the `Dockerfile` is `python:3.12-slim-bookworm`, so a new build picks up the security updates of that tag, and two
+builds of the same version can differ in the base layers. To pin an exact base, build with `docker build --target runtime --build-arg
+PYTHON_IMAGE=python:3.12-slim-bookworm@sha256:<digest> .` (read the digest with
+`docker buildx imagetools inspect python:3.12-slim-bookworm`). The image is built for the
+architecture of the machine; for another one use `docker buildx build --platform linux/arm64 --target runtime ...`. A dependency
+without a wheel for that architecture makes the build fail.
+
+## Building the image and the launcher
+
+To build them yourself, use `scripts/build.sh` (the same script the CI runs). It needs the Docker CLI, git and the
+`dev` profile of `compose.yaml`:
+
+```sh
+scripts/build.sh yourname v0.5.0                  # image yourname/vacation-memories + dist/vacation-memories-0.5.0-linux-x86_64
+docker login && scripts/build.sh yourname v0.5.0 --push   # also push every image tag
+scripts/build.sh yourname develop --skip-launcher        # only the image, tagged :develop
+scripts/build.sh --clean-by-ns yourname                  # remove the local yourname/vacation-memories:* tags (asks first)
+scripts/build.sh --clean-by-version develop --yes        # remove every */vacation-memories:develop; with both flags, only their AND
+```
+
+`--skip-image` builds only the launcher, which pulls `yourname/vacation-memories:<version>`, so that image must exist
+on Docker Hub. The image tags are: for `vX.Y.Z` the tags `X.Y.Z`, `X.Y`, `X` and `latest`; for a pre-release
+(`vX.Y.Z-rc1`) only `X.Y.Z-rc1`; for any other ref (`develop`, `feature/x`) its name made usable as a tag
+(`feature-x`); and always `sha-<commit>`. The launcher file and its `.sha256` are written in `dist/`.
+
+A change to `requirements-launcher.txt` needs
+`docker compose --profile dev build launcher-build`.
